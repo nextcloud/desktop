@@ -12,6 +12,7 @@
 #include <QImage>
 #include <QPointer>
 #include <QQuickImageProvider>
+#include <QSet>
 #include <QStringList>
 #include <QTimer>
 #include <QVariantMap>
@@ -20,6 +21,7 @@
 #include "accountmanager.h"
 #include "activity/activitydata.h"
 #include "activity/activitylistmodel.h"
+#include "activity/syncconflicttracker.h"
 #include "folderman.h"
 #include "userinfo.h"
 #include "userstatusconnector.h"
@@ -227,6 +229,7 @@ private:
     void updateSyncStatus();
     [[nodiscard]] QVariantMap buildAccountAlert() const;
     void refreshAccountAlert();
+    void removeOutdatedErrors(const Folder &folder);
 
     bool notificationAlreadyShown(const qint64 notificationId);
     bool canShowNotification(const qint64 notificationId);
@@ -234,8 +237,9 @@ private:
     AccountStatePtr _account;
     bool _isCurrentUser;
     ActivityListModel *_activityModel;
+    SyncConflictTracker _syncConflictTracker;
     QVariantMap _accountAlert;
-    
+
     QVariantList _trayFolderInfos;
 
     QTimer _expiredActivitiesCheckTimer;

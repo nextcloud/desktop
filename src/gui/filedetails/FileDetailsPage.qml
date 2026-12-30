@@ -6,6 +6,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 
 import com.nextcloud.desktopclient
 import Style
@@ -13,17 +14,14 @@ import "../tray"
 
 Page {
     id: root
+    objectName: "fileDetailsPage"
 
     signal closeButtonClicked
 
     property var accountState: ({})
     property string localPath: ""
 
-    // We want the SwipeView to "spill" over the edges of the window to really
-    // make it look nice. If we apply page-wide padding, however, the swipe
-    // contents only go as far as the page contents, clipped by the padding.
-    // This property reflects the padding we intend to display, but not the real
-    // padding, which we have to apply selectively to achieve our desired effect.
+    // Pad the header and rows individually so the swipe area spans the window.
     property int intendedPadding: Style.standardSpacing * 2
     property int iconSize: 32
     property StackView rootStackView: StackView {}
@@ -32,27 +30,16 @@ Page {
     property color accentColor: Style.ncBlue
 
     property FileDetails fileDetails: FileDetails {
-        id: fileDetails
         localPath: root.localPath
     }
 
     Connections {
         target: Systray
         function onShowFileDetailsPage(fileLocalPath, page) {
-            if (!root.fileDetails.sharingAvailable && page == Systray.FileDetailsPage.Sharing) {
-                return;
+            if (fileLocalPath !== root.localPath || (page === Systray.FileDetailsPage.Sharing && !root.fileDetails.sharingAvailable)) {
+                return
             }
-
-            if (fileLocalPath === root.localPath) {
-                switch(page) {
-                case Systray.FileDetailsPage.Activity:
-                    swipeView.currentIndex = fileActivityView.swipeIndex;
-                    break;
-                case Systray.FileDetailsPage.Sharing:
-                    swipeView.currentIndex = shareViewLoader.swipeIndex;
-                    break;
-                }
-            }
+            viewBar.setCurrentIndex(page)
         }
     }
 
@@ -60,75 +47,131 @@ Page {
     bottomPadding: intendedPadding
 
     background: Rectangle {
-        color: palette.base
+        color: palette.window
         visible: root.backgroundsVisible
     }
 
     header: ColumnLayout {
         spacing: root.intendedPadding
 
-        GridLayout {
-            id: headerGridLayout
-
-            readonly property bool showFileLockedString: root.fileDetails.lockExpireString !== ""
-            readonly property int textRightMargin: root.showCloseButton ? root.intendedPadding : 0
-
-            Layout.fillWidth: parent
+        RowLayout {
+            Layout.fillWidth: true
             Layout.topMargin: root.topPadding
+            Layout.leftMargin: root.intendedPadding
+            Layout.rightMargin: root.intendedPadding
 
-            columns: root.showCloseButton ? 3 : 2
-            rows: {
-                let rows = 2;
+            spacing: root.intendedPadding
 
-                if (showFileLockedString) {
-                    rows++;
-                }
+            FileDetailsThumbnail {
+                Layout.alignment: Qt.AlignVCenter
 
-                if (root.fileDetails.fileTagModel.totalTags > 0) {
-                    rows++;
-                }
-
-                return rows;
+                iconSource: root.fileDetails.iconUrl
+                thumbnailSource: root.fileDetails.thumbnailUrl
             }
 
-            rowSpacing: Style.standardSpacing / 2
-            columnSpacing: Style.standardSpacing
+            ColumnLayout {
+                id: headerTextLayout
 
-            Image {
-                id: fileIcon
-
-                Layout.rowSpan: headerGridLayout.rows
-                Layout.preferredWidth: Style.trayListItemIconSize
-                Layout.leftMargin: root.intendedPadding
-                Layout.fillHeight: true
-
-                verticalAlignment: Image.AlignVCenter
-                horizontalAlignment: Image.AlignHCenter
-                source: root.fileDetails.iconUrl
-                sourceSize.width: Style.trayListItemIconSize
-                sourceSize.height: Style.trayListItemIconSize
-                fillMode: Image.PreserveAspectFit
-            }
-
-            EnforcedPlainTextLabel {
-                id: fileNameLabel
+                readonly property color secondaryTextColor: Style.secondaryTextColor(root.palette.windowText)
 
                 Layout.fillWidth: true
-                Layout.rightMargin: headerGridLayout.textRightMargin
+                Layout.alignment: Qt.AlignVCenter
 
-                text: root.fileDetails.name
-                font.bold: true
-                wrapMode: Text.Wrap
+                spacing: Style.extraSmallSpacing
+
+                EnforcedPlainTextLabel {
+                    Layout.fillWidth: true
+
+                    text: root.fileDetails.name
+                    color: palette.windowText
+                    font.pointSize: Style.subheaderFontPtSize
+                    font.bold: true
+                    wrapMode: Text.Wrap
+                }
+
+                EnforcedPlainTextLabel {
+                    Layout.fillWidth: true
+
+                    text: `${root.fileDetails.sizeString} · ${root.fileDetails.lastChangedString}`
+                    color: headerTextLayout.secondaryTextColor
+                    wrapMode: Text.Wrap
+                }
+
+                EnforcedPlainTextLabel {
+                    objectName: "fileDetailsSyncStatus"
+
+                    Layout.fillWidth: true
+
+                    text: root.fileDetails.syncStatusString
+                    color: headerTextLayout.secondaryTextColor
+                    wrapMode: Text.Wrap
+                    visible: text !== ""
+                }
+
+                EnforcedPlainTextLabel {
+                    Layout.fillWidth: true
+
+                    text: root.fileDetails.lockExpireString
+                    color: headerTextLayout.secondaryTextColor
+                    wrapMode: Text.Wrap
+                    visible: text !== ""
+                }
+
+                Row {
+                    id: tagRow
+
+                    Layout.fillWidth: true
+                    Layout.topMargin: Style.extraSmallSpacing
+
+                    visible: overflowTag.totalFileTags > 0
+
+                    Repeater {
+                        id: tagRepeater
+
+                        readonly property var fileTagModel: root.fileDetails.fileTagModel
+                        readonly property int maxTags: 3
+
+                        model: fileTagModel
+                        delegate: FileTag {
+                            readonly property int availableLayoutSpace: tagRow.width - tagRow.spacing - overflowTag.width
+                            readonly property int maxWidth: (availableLayoutSpace / tagRepeater.maxTags) - tagRow.spacing
+
+                            width: Math.min(maxWidth, implicitWidth)
+                            text: model.display
+                        }
+
+                        onFileTagModelChanged: {
+                            if (fileTagModel) {
+                                fileTagModel.maxTags = maxTags
+                            }
+                        }
+                    }
+
+                    FileTag {
+                        id: overflowTag
+
+                        readonly property int totalFileTags: tagRepeater.fileTagModel?.totalTags ?? 0
+
+                        visible: totalFileTags > tagRepeater.maxTags
+                        text: "+" + String(totalFileTags - tagRepeater.maxTags)
+
+                        HoverHandler {
+                            id: hoverHandler
+                        }
+
+                        ToolTip {
+                            popupType: Qt.platform.os === "windows" ? Popup.Item : Popup.Native
+                            visible: hoverHandler.hovered
+                            text: tagRepeater.fileTagModel?.overflowTagsString ?? ""
+                        }
+                    }
+                }
             }
 
             Button {
-                id: closeButton
-
-                Layout.rowSpan: headerGridLayout.rows
                 Layout.preferredWidth: Style.activityListButtonWidth
                 Layout.preferredHeight: Style.activityListButtonHeight
                 Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
-                Layout.rightMargin: headerGridLayout.textRightMargin
 
                 icon.source: "image://svgimage-custom-color/clear.svg" + "/" + palette.buttonText
                 icon.width: Style.activityListButtonIconSize
@@ -136,100 +179,35 @@ Page {
                 visible: root.showCloseButton
                 onClicked: root.closeButtonClicked()
             }
-
-            EnforcedPlainTextLabel {
-                id: fileDetailsLabel
-
-                Layout.fillWidth: true
-                Layout.rightMargin: headerGridLayout.textRightMargin
-
-                text: `${root.fileDetails.sizeString} · ${root.fileDetails.lastChangedString}`
-                wrapMode: Text.Wrap
-            }
-
-            EnforcedPlainTextLabel {
-                id: fileLockedLabel
-
-                Layout.fillWidth: true
-                Layout.rightMargin: headerGridLayout.textRightMargin
-
-                text: root.fileDetails.lockExpireString
-                wrapMode: Text.Wrap
-                visible: headerGridLayout.showFileLockedString
-            }
-
-            Row {
-                id: tagRow
-
-                Layout.fillWidth: true
-                Layout.rightMargin: headerGridLayout.textRightMargin
-
-                Repeater {
-                    id: tagRepeater
-
-                    readonly property var fileTagModel: root.fileDetails.fileTagModel
-                    readonly property int maxTags: 3
-
-                    model: fileTagModel
-                    delegate: FileTag {
-                        readonly property int availableLayoutSpace: tagRow.width - tagRow.spacing - overflowTag.width
-                        readonly property int maxWidth: (availableLayoutSpace / tagRepeater.maxTags) - tagRow.spacing
-
-                        width: Math.min(maxWidth, implicitWidth)
-                        text: model.display
-                    }
-
-                    Component.onCompleted: fileTagModel.maxTags = 3
-                }
-
-                FileTag {
-                    id: overflowTag
-
-                    readonly property int totalFileTags: tagRepeater.fileTagModel.totalTags
-                    readonly property int maxFileTags: tagRepeater.fileTagModel.maxTags
-
-                    visible: totalFileTags > maxFileTags
-                    text: "+" + String(totalFileTags - maxFileTags)
-
-                    HoverHandler {
-                        id: hoverHandler
-                    }
-
-                    ToolTip {
-                        popupType: Qt.platform.os === "windows" ? Popup.Item : Popup.Native
-                        visible: hoverHandler.hovered
-                        text: tagRepeater.fileTagModel.overflowTagsString
-                    }
-                }
-            }
         }
 
-        TabBar {
+        Basic.TabBar {
             id: viewBar
+            currentIndex: swipeView.currentIndex
 
             Layout.leftMargin: root.intendedPadding
             Layout.rightMargin: root.intendedPadding
+            Layout.alignment: Qt.AlignHCenter
 
-            padding: 0
-            background: null
-
-            NCTabButton {
-                objectName: "fileDetailsActivityTab"
-                svgCustomColorSource: "image://svgimage-custom-color/activity.svg"
-                //: Name of the Activity feature.
-                text: qsTr("Activity")
-                checked: swipeView.currentIndex === fileActivityView.swipeIndex
-                onClicked: swipeView.currentIndex = fileActivityView.swipeIndex
+            padding: Style.extraSmallSpacing
+            spacing: 0
+            background: Rectangle {
+                radius: height / 2
+                color: Style.separatorColor(palette.windowText)
             }
 
             NCTabButton {
+                objectName: "fileDetailsActivityTab"
+                //: Name of the Activity feature.
+                text: qsTr("Activity")
+            }
+
+            NCTabButton {
+                objectName: "fileDetailsSharingTab"
                 width: visible ? implicitWidth : 0
                 height: visible ? implicitHeight : 0
-                svgCustomColorSource: "image://svgimage-custom-color/share.svg"
                 //: Name of the Sharing feature.
                 text: qsTr("Sharing")
-                checked: swipeView.currentIndex === shareViewLoader.swipeIndex
-                onClicked: swipeView.currentIndex = shareViewLoader.swipeIndex
                 visible: root.fileDetails.sharingAvailable
             }
         }
@@ -237,36 +215,23 @@ Page {
 
     SwipeView {
         id: swipeView
+        objectName: "fileDetailsSwipeView"
 
         anchors.fill: parent
         clip: true
+        currentIndex: viewBar.currentIndex
+        interactive: root.fileDetails.sharingAvailable
 
         FileActivityView {
-            id: fileActivityView
-
-            readonly property int swipeIndex: SwipeView.index
-
-            delegateHorizontalPadding: root.intendedPadding
-
             accountState: root.accountState
             localPath: root.localPath
             iconSize: root.iconSize
         }
 
         Loader {
-            id: shareViewLoader
-
-            readonly property int swipeIndex: SwipeView.index
-
-            width: swipeView.width
-            height: swipeView.height
             active: root.fileDetails.sharingAvailable
 
             sourceComponent: ShareView {
-                id: shareView
-
-                anchors.fill: parent
-
                 accountState: root.accountState
                 localPath: root.localPath
                 fileDetails: root.fileDetails

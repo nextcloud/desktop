@@ -2,10 +2,9 @@
 # SPDX-FileCopyrightText: 2018 ownCloud GmbH
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+# These DLLs are loaded into arbitrary host processes, which may ship an older, incompatible MSVC runtime.
 # Use static runtime for all subdirectories
-foreach(buildType "" "_DEBUG" "_MINSIZEREL" "_RELEASE" "_RELWITHDEBINFO")
-    string(REPLACE "/MD" "/MT" "CMAKE_CXX_FLAGS${buildType}" "${CMAKE_CXX_FLAGS${buildType}}")
-endforeach()
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 include_directories(
     ${CMAKE_CURRENT_BINARY_DIR}

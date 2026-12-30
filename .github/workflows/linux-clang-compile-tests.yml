@@ -33,9 +33,12 @@ jobs:
           chown -R test:test .
           su -c 'ctest --output-on-failure --parallel 4' test
       - name: Analyze C++ code with clang-tidy
+        env:
+          # Each worker parses a full translation unit, including Qt headers.
+          CLANG_TIDY_JOBS: '2'
         run: |
           mkdir clang-tidy-result
-          run-clang-tidy -p build -header-filter='.*' -config-file .clang-tidy -export-fixes clang-tidy-result/fixes.yml || true
+          run-clang-tidy -j "$CLANG_TIDY_JOBS" -p build -header-filter='.*' -config-file .clang-tidy -export-fixes clang-tidy-result/fixes.yml || true
       - name: Publish clang-tidy review
         uses: platisd/clang-tidy-pr-comments@28cfb84edafa771c044bde7e4a2a3fae57463818 # v1.6.1 # >1.4.3 switches to composite method w/ a forced python version and breaks things: https://github.com/actions/setup-python/issues/871
         with:

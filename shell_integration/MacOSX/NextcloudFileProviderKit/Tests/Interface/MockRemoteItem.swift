@@ -24,6 +24,8 @@ public class MockRemoteItem: Equatable {
     public var locked: Bool
     public var lockOwner: String
     public var lockTimeOut: Date?
+    /// The file ID the server reports, when it differs from the identifier, as for an identifier that is the zero-padded file ID followed by the server's instance ID.
+    public var fileId: String?
     /// The permissions the item's own listing reports.
     public var permissions = "RGDNVW"
     /// The permissions the parent's listing reports for the item, when they differ, as the server does for a mount point.
@@ -188,6 +190,10 @@ public class MockRemoteItem: Equatable {
         }
     }
 
+    private var reportedFileId: String {
+        fileId ?? identifier.replacingOccurrences(of: trashedItemIdSuffix, with: "")
+    }
+
     public func toNKFile(asListedByParent: Bool = false) -> NKFile {
         let isRoot = identifier == NSFileProviderItemIdentifier.rootContainer.rawValue
         var file = NKFile()
@@ -202,7 +208,7 @@ public class MockRemoteItem: Equatable {
         file.mountType = mountType
         file.etag = asListedByParent ? versionIdentifierAsListedByParent ?? versionIdentifier : versionIdentifier
         file.ocId = identifier
-        file.fileId = identifier.replacingOccurrences(of: trashedItemIdSuffix, with: "")
+        file.fileId = reportedFileId
         file.serverUrl = isRoot ? "\(serverUrl)/remote.php/dav/files/\(userId)" : parent?.remotePath ?? serverUrl
         file.account = account
         file.user = username
@@ -221,13 +227,13 @@ public class MockRemoteItem: Equatable {
     public func toNKTrash() -> NKTrash {
         var trashItem = NKTrash()
         trashItem.ocId = identifier
-        trashItem.fileId = identifier.replacingOccurrences(of: trashedItemIdSuffix, with: "")
+        trashItem.fileId = reportedFileId
         trashItem.fileName = name
         trashItem.directory = directory
         trashItem.trashbinOriginalLocation = trashbinOriginalLocation ?? ""
         trashItem.trashbinFileName = trashbinOriginalLocation?.split(separator: "/").last?.toString() ?? name
         trashItem.size = size
-        trashItem.filePath = (parent?.remotePath ?? "") + "/" + name
+        trashItem.filePath = (parent?.remotePath ?? "") + "/"
         return trashItem
     }
 
@@ -255,7 +261,7 @@ public class MockRemoteItem: Equatable {
             directory: directory,
             e2eEncrypted: false, // Default as not set in original code
             etag: versionIdentifier,
-            fileId: identifier.replacingOccurrences(of: trashedItemIdSuffix, with: ""),
+            fileId: reportedFileId,
             fileName: name,
             fileNameView: name,
             hasPreview: false, // Default as not set in original code

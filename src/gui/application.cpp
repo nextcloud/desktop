@@ -42,6 +42,7 @@
 #include <windows.h>
 #include "shellextensionsserver.h"
 #elif defined(Q_OS_MACOS)
+#include "foregroundbackground_interface.h"
 #include "macOS/fileprovider.h"
 #include "macOS/fileprovidersettingscontroller.h"
 #include "macOS/findersyncbrokerregistrar.h"
@@ -72,6 +73,8 @@ class QSocket;
 
 namespace OCC {
 
+using namespace Qt::StringLiterals;
+
 Q_LOGGING_CATEGORY(lcApplication, "nextcloud.gui.application", QtInfoMsg)
 
 namespace {
@@ -94,7 +97,6 @@ static const char optionsC[] =
     "  --reverse                         Reverse the interface layout direction for this run.\n"
     "\n"
     "Logging options:\n"
-    "  --logwindow, -l                  Open the log output window.\n"
     "  --logfile <filename>             Write logs to this file. Use '-' for standard output.\n"
     "                                     Takes precedence over --logdir.\n"
     "  --logdir <directory>             Write rotating log files to this directory.\n"
@@ -237,10 +239,17 @@ Mac::FinderSyncXPC *Application::finderSyncXPC() const
 #endif
 
 Application::Application(int &argc, char **argv)
+    : Application(argc, argv, StartupMode::Desktop)
+{
+}
+
+Application::Application(int &argc, char **argv, StartupMode startupMode)
     : QApplication{argc, argv}
     , _gui(nullptr)
 #if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
-    , _dbusService{KDBusService::StartupOption::Unique}
+    , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>(KDBusService::StartupOption::Unique) : nullptr)
+#else
+    , _singleInstanceService(startupMode == StartupMode::Desktop ? std::make_unique<SingleInstanceService>() : nullptr)
 #endif
     , _theme(Theme::instance())
 {
@@ -270,6 +279,7 @@ Application::Application(int &argc, char **argv)
 #elif defined(Q_OS_MACOS)
     // Must run before the tray creates any Qt Quick window.
     Mac::preferLowPowerGpu(this);
+    installEventFilter(new ForegroundBackground(this));
 #endif
 
     // TODO: Can't set this without breaking current config paths
@@ -282,8 +292,9 @@ Application::Application(int &argc, char **argv)
     setWindowIcon(_theme->applicationIcon());
 
     parseOptions(arguments());
+    _startupCommandLineOptions = summarizeCommandLineOptions();
     //no need to waste time;
-    if (_helpOnly || _versionOnly) {
+    if (_helpOnly || _versionOnly || startupMode == StartupMode::OptionsOnly) {
         return;
     }
 
@@ -293,11 +304,11 @@ Application::Application(int &argc, char **argv)
     }
 
 #if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
-    if (!_dbusService.isRegistered()) {
+    if (!_singleInstanceService->isRegistered()) {
         return;
     }
 #else
-    if (!_singleApp.isPrimaryInstance()) {
+    if (!_singleInstanceService->isPrimaryInstance()) {
         return;
     }
 #endif
@@ -432,12 +443,10 @@ Application::Application(int &argc, char **argv)
     _shellExtensionsServer.reset(new ShellExtensionsServer);
 #endif
 
-#ifdef Q_OS_MACOS
-    connect(&_singleApp, &OCC::SingleInstanceManager::messageReceived, this, &Application::slotParseMessage);
-#elif defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
-    connect(&_dbusService, &KDBusService::activateRequested, this, &Application::slotActivateRequestedMessage);
+#if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
+    connect(_singleInstanceService.get(), &SingleInstanceService::activateRequested, this, &Application::slotActivateRequestedMessage);
 #else
-    connect(&_singleApp, &KDSingleApplication::messageReceived, this, &Application::slotParseMessage);
+    connect(_singleInstanceService.get(), &SingleInstanceService::messageReceived, this, &Application::slotParseMessage);
 #endif
 
     // create accounts and folders from a legacy desktop client or from the current config file
@@ -461,9 +470,6 @@ Application::Application(int &argc, char **argv)
     // setup that follows, like folder setup
     _gui = new ownCloudGui(this);
     connect(_theme, &Theme::systrayUseMonoIconsChanged, _gui, &ownCloudGui::slotComputeOverallSyncStatus);
-    if (_showLogWindow) {
-        _gui->slotToggleLogBrowser(); // _showLogWindow is set in parseOptions.
-    }
 
 #if WITH_LIBCLOUDPROVIDERS
     _gui->setupCloudProviders();
@@ -755,13 +761,9 @@ void Application::showMainDialogRemoteCommand()
 
 void Application::parseOptionsRemoteCommand(const QStringList &options)
 {
-    _showLogWindow = false;
     _requestedSyncPaused.reset();
     parseOptions(options);
     setupLogging();
-    if (_showLogWindow) {
-        _gui->slotToggleLogBrowser(); // _showLogWindow is set in parseOptions.
-    }
     applyRequestedSyncPaused();
     if (_quitInstance) {
         qCInfo(lcApplication) << "Quitting because another instance was started with --quit";
@@ -960,40 +962,17 @@ void Application::slotownCloudWizardDone(int res)
     }
 }
 
-bool Application::hasLogOutputOverride() const
-{
-    return !_logFile.isEmpty() || !_logDir.isEmpty();
-}
-
-void Application::setTemporaryFolderLoggingEnabled(bool enabled)
-{
-    if (hasLogOutputOverride()) {
-        return;
-    }
-    setupLogOutput(enabled);
-    ConfigFile().setAutomaticLogDir(Logger::instance()->isLoggingToTemporaryFolder());
-}
-
-void Application::setupLogOutput(bool temporaryFolder)
-{
-    const auto config = ConfigFile();
-    const auto expiry = _logExpire > 0 ? _logExpire : config.logExpire();
-    auto logger = Logger::instance();
-    _logFile = logger->configureLogOutput(_logFile, config.logDir(), expiry, temporaryFolder, _logDir);
-    _logDir = logger->explicitLogDir();
-    Q_EMIT logOutputChanged();
-}
-
 void Application::setupLogging()
 {
     // might be called from second instance
+    const auto config = ConfigFile();
     auto logger = Logger::instance();
 #if defined NEXTCLOUD_DEV && NEXTCLOUD_DEV
     logger->setLogFlush(true);
     logger->setLogDebug(true);
 #else
-    logger->setLogFlush(_logFlush || ConfigFile().logFlush());
-    logger->setLogDebug(_logDebug || ConfigFile().logDebug());
+    logger->setLogFlush(_logFlush || config.logFlush());
+    logger->setLogDebug(_logDebug || config.logDebug());
 #endif
 
 #if defined QT_DEBUG
@@ -1001,7 +980,9 @@ void Application::setupLogging()
     logger->setLogDebug(true);
 #endif
 
-    setupLogOutput(ConfigFile().automaticLogDir());
+    const auto expiry = _logExpire > 0 ? _logExpire : config.logExpire();
+    _logFile = logger->configureLogOutput(_logFile, config.logDir(), expiry, _logDir);
+    _logDir = logger->explicitLogDir();
 
     qCInfo(lcApplication) << "##################" << _theme->appName()
                           << "locale:" << QLocale::system().name()
@@ -1009,12 +990,35 @@ void Application::setupLogging()
                           << "version:" << _theme->version()
                           << "os:" << Utility::platformName()
                           << "platform:" << QApplication::platformName();
-    qCInfo(lcApplication) << "Arguments:" << qApp->arguments();
+    qCInfo(lcApplication) << "Command-line options:" << diagnosticCommandLineOptions();
+}
+
+const QStringList &Application::diagnosticCommandLineOptions() const
+{
+    return _startupCommandLineOptions;
+}
+
+QStringList Application::summarizeCommandLineOptions() const
+{
+    // Command-line values can contain credentials. Report only selected parsed flags.
+    auto options = QStringList{};
+    if (_backgroundMode) {
+        options.append(u"--background"_s);
+    }
+    if (_logFlush) {
+        options.append(u"--logflush"_s);
+    }
+    if (_debugMode) {
+        options.append(u"--debug"_s);
+    } else if (_logDebug) {
+        options.append(u"--logdebug"_s);
+    }
+    return options;
 }
 
 void Application::slotParseMessage(const QByteArray &message)
 {
-    const auto msg = QString::fromLatin1(message);
+    const auto msg = QString::fromUtf8(message);
     if (msg.startsWith(QLatin1String("MSG_PARSEOPTIONS:"))) {
         const int lengthOfMsgPrefix = 17;
         const auto options = msg.mid(lengthOfMsgPrefix).split(QLatin1Char{'|'});
@@ -1058,8 +1062,9 @@ void Application::parseOptions(const QStringList &options)
             _quitInstance = true;
         } else if (const auto requestedSyncPaused = requestedSyncPausedForOption(option); requestedSyncPaused.has_value()) {
             _requestedSyncPaused = requestedSyncPaused;
-        } else if (option == QLatin1String("--logwindow") || option == QLatin1String("-l")) {
-            _showLogWindow = true;
+        } else if (option == "--logwindow"_L1 || option == "-l"_L1) {
+            // Older launchers can forward these flags to the running client, where unknown options are fatal.
+            continue;
         } else if (option == QLatin1String("--logfile")) {
             if (it.hasNext() && !it.peekNext().startsWith(QLatin1String("--"))) {
                 _logFile = it.next();
@@ -1239,7 +1244,7 @@ bool Application::isRunning() const
 #if defined KF6DBusAddons_FOUND && KF6DBusAddons_FOUND
     return false;
 #else
-    return !_singleApp.isPrimaryInstance();
+    return _singleInstanceService && !_singleInstanceService->isPrimaryInstance();
 #endif
 }
 
@@ -1250,7 +1255,7 @@ bool Application::sendMessage(const QString &message)
 
     return true;
 #else
-    return _singleApp.sendMessage(message.toLatin1());
+    return _singleInstanceService && _singleInstanceService->sendMessage(message.toUtf8());
 #endif
 }
 

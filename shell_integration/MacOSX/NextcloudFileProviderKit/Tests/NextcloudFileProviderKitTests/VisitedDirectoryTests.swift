@@ -46,12 +46,17 @@ final class VisitedDirectoryTests: XCTestCase {
     }()
 
     private func ingest() -> ChangeSet? {
-        dbManager.depth1ReadUpdateItemMetadatas(
+        try? dbManager.reconcileDepth1Read(
             account: Self.account.ncKitAccount,
             serverUrl: Self.account.davFilesUrl + "/2026_Project",
             updatedMetadatas: [folder],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
     }
 
     /// The regression: the row already exists with the same remote state, and the visit must

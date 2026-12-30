@@ -107,6 +107,19 @@ public protocol RemoteInterface: Sendable {
         taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void
     ) async -> (account: String, files: [NKFile], data: AFDataResponse<Data>?, error: NKError)
 
+    func getFileFromFileIdAsync(
+        fileId: String?,
+        link: String?,
+        account: String,
+        options: NKRequestOptions,
+        taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void
+    ) async -> (
+        account: String,
+        file: NKFile?,
+        responseData: AFDataResponse<Data>?,
+        error: NKError
+    )
+
     func delete(
         remotePath: String,
         account: Account,

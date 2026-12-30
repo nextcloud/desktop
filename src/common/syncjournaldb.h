@@ -427,7 +427,7 @@ private:
     [[nodiscard]] std::optional<QByteArray> readDataFingerprint();
 
     // Same as forceRemoteDiscoveryNextSync but without acquiring the lock
-    void forceRemoteDiscoveryNextSyncLocked();
+    [[nodiscard]] bool forceRemoteDiscoveryNextSyncLocked();
 
     // Returns the integer id of the checksum type
     //

@@ -151,6 +151,8 @@ int FolderMan::unloadAndDeleteAllFolders()
 {
     int cnt = 0;
 
+    _foldersPendingWipe.clear();
+
     // clear the list of existing folders.
     Folder::MapIterator i(_folderMap);
     while (i.hasNext()) {
@@ -1287,6 +1289,9 @@ void FolderMan::runEtagJobIfPossible(Folder *folder)
 
 void FolderMan::slotAccountRemoved(AccountState *accountState)
 {
+    _foldersPendingWipe.removeIf([accountState](decltype(_foldersPendingWipe)::iterator it) {
+        return it.value().accountState == accountState;
+    });
     QVector<Folder *> foldersToRemove;
     for (const auto &folder : std::as_const(_folderMap)) {
         if (folder->accountState() == accountState) {
@@ -1447,6 +1452,8 @@ void FolderMan::slotFolderSyncFinished(const SyncResult &)
     }
 }
 
+static QString canonicalPath(const QString &path);
+
 Folder *FolderMan::addFolder(AccountState *accountState, const FolderDefinition &folderDefinition)
 {
 #ifdef BUILD_FILE_PROVIDER_MODULE
@@ -1457,6 +1464,16 @@ Folder *FolderMan::addFolder(AccountState *accountState, const FolderDefinition 
         return nullptr;
     }
 #endif
+
+    if (!_foldersPendingWipe.isEmpty()) {
+        const auto path = canonicalPath(folderDefinition.localPath);
+        for (const auto &pending : std::as_const(_foldersPendingWipe)) {
+            if (FileSystem::isChildPathOf(path, pending.path) || FileSystem::isChildPathOf(pending.path, path)) {
+                qCWarning(lcFolderMan) << "Cannot use a folder that is pending remote wipe";
+                return nullptr;
+            }
+        }
+    }
 
     // Choose a db filename
     auto definition = folderDefinition;
@@ -1519,9 +1536,8 @@ Folder *FolderMan::addFolderInternal(
 {
     auto alias = folderDefinition.alias;
     int count = 0;
-    while (folderDefinition.alias.isEmpty()
-        || _folderMap.contains(folderDefinition.alias)
-        || _additionalBlockedFolderAliases.contains(folderDefinition.alias)) {
+    while (folderDefinition.alias.isEmpty() || _folderMap.contains(folderDefinition.alias) || _foldersPendingWipe.contains(folderDefinition.alias)
+           || _additionalBlockedFolderAliases.contains(folderDefinition.alias)) {
         // There is already a folder configured with this name and folder names need to be unique
         folderDefinition.alias = QString::number(alias.toInt() + (++count));
     }
@@ -1678,23 +1694,42 @@ void FolderMan::removeFolder(Folder *folderToRemove)
 
 void FolderMan::slotWipeFolderForAccount(AccountState *accountState)
 {
+    if (!accountState) {
+        return;
+    }
+
+    auto success = true;
     QVarLengthArray<Folder *, 16> foldersToRemove;
-    Folder::MapIterator i(_folderMap);
-    while (i.hasNext()) {
-        i.next();
-        Folder *folder = i.value();
-        if (folder->accountState() == accountState) {
+    for (auto *folder : std::as_const(_folderMap)) {
+        if (!folder) {
+            success = false;
+        } else if (folder->accountState() == accountState) {
             foldersToRemove.append(folder);
         }
     }
 
-    bool success = false;
-    for (const auto &f : std::as_const(foldersToRemove)) {
-        if (!f) {
-            qCCritical(lcFolderMan) << "Can not remove null folder";
-            return;
+    _foldersPendingWipe.removeIf([&](decltype(_foldersPendingWipe)::iterator it) {
+        const auto &pending = it.value();
+        if (pending.accountState != accountState) {
+            return false;
         }
+#ifdef Q_OS_MACOS
+        const auto access = Utility::MacSandboxPersistentAccess::createValidFromBookmarkData(pending.bookmark);
+        if (!pending.bookmark.isEmpty() && !access) {
+            success = false;
+            return false;
+        }
+#endif
+        quint64 inode = 0;
+        if (!pending.inode || !FileSystem::getInode(pending.path, &inode) || inode != pending.inode || !FileSystem::removeRecursively(pending.path)) {
+            success = false;
+            return false;
+        }
+        Folder::removeFromSettings(accountState, it.key());
+        return true;
+    });
 
+    for (auto *f : std::as_const(foldersToRemove)) {
         qCInfo(lcFolderMan) << "Removing " << f->alias();
 
         const bool currentlyRunning = (_currentSyncFolder == f);
@@ -1707,33 +1742,35 @@ void FolderMan::slotWipeFolderForAccount(AccountState *accountState)
             Q_EMIT scheduleQueueChanged();
         }
 
-        // wipe database
-        f->wipeForRemoval();
-
-        // wipe data
-        QDir userFolder(f->path());
-        if (userFolder.exists()) {
-            success = FileSystem::removeRecursively(f->path());
-            if (!success) {
-                qCWarning(lcFolderMan) << "Failed to remove existing folder " << f->path();
-            } else {
-                qCInfo(lcFolderMan) << "wipe: Removed  file " << f->path();
-            }
-
-
-        } else {
-            success = true;
-            qCWarning(lcFolderMan) << "folder does not exist, can not remove.";
-        }
-
         f->setSyncPaused(true);
-
-        // remove the folder configuration
-        f->removeFromSettings();
-
+        f->wipeForRemoval();
+        const auto path = QDir::cleanPath(f->path());
+        quint64 inode = 0;
+        const auto exists = QDir(path).exists();
+        if (exists) {
+            FileSystem::getInode(path, &inode);
+        }
+        if (exists && !FileSystem::removeRecursively(path)) {
+            qCWarning(lcFolderMan) << "Failed to wipe folder" << f->alias();
+            success = false;
+            PendingFolderWipe pending{accountState, path, inode};
+#ifdef Q_OS_MACOS
+            pending.bookmark = f->securityScopedBookmarkData();
+#endif
+            _foldersPendingWipe.insert(f->alias(), pending);
+        } else {
+            f->removeFromSettings();
+        }
         unloadFolder(f);
+        _disabledFolders.remove(f);
+        if (_currentSyncFolder == f) {
+            _currentSyncFolder = nullptr;
+            startScheduledSyncSoon();
+        }
         if (currentlyRunning) {
             delete f;
+        } else {
+            f->deleteLater();
         }
 
 #ifdef Q_OS_WIN
@@ -1742,7 +1779,17 @@ void FolderMan::slotWipeFolderForAccount(AccountState *accountState)
     }
 
     Q_EMIT folderListChanged(_folderMap);
-    Q_EMIT wipeDone(accountState, success);
+    // Failed folders are unloaded after VFS teardown but remain configured for a later retry.
+    const auto settings = accountState->settings();
+    settings->sync();
+    for (const auto group : {settingsFoldersC, "Multifolders", settingsFoldersWithPlaceholdersC}) {
+        settings->beginGroup(QLatin1String(group));
+        if (!settings->childGroups().isEmpty()) {
+            success = false;
+        }
+        settings->endGroup();
+    }
+    Q_EMIT wipeDone(accountState, success && settings->status() == QSettings::NoError);
 }
 
 void FolderMan::setDirtyProxy()
@@ -1784,39 +1831,51 @@ void FolderMan::setDirtyNetworkLimits(const AccountPtr &account) const
 
 void FolderMan::leaveShare(const QString &localFile)
 {
-    const auto localFileNoTrailingSlash = localFile.endsWith('/') ? localFile.chopped(1) : localFile;
-    if (const auto folder = FolderMan::instance()->folderForPath(localFileNoTrailingSlash)) {
-        const auto filePathRelative = Utility::noLeadingSlashPath(QString(localFileNoTrailingSlash).remove(folder->path()));
-
-        SyncJournalFileRecord rec;
-        if (folder->journalDb()->getFileRecord(filePathRelative, &rec)
-            && rec.isValid() && rec.isE2eEncrypted()) {
-            qCWarning(lcFolderMan) << "You cannot remove yourself from an encrypted share";
-            return;
-        }
-        slotLeaveShare(localFileNoTrailingSlash);
-    }
-}
-
-void FolderMan::slotLeaveShare(const QString &localFile, const QByteArray &folderToken)
-{
-    const auto folder = FolderMan::instance()->folderForPath(localFile);
-
+    const auto path = QDir::cleanPath(localFile);
+    const auto folder = folderForPath(path);
     if (!folder) {
-        qCWarning(lcFolderMan) << "Could not find a folder for localFile:" << localFile;
         return;
     }
 
-    const auto filePathRelative = QString(localFile).remove(folder->path());
-    const auto leaveShareJob = new SimpleApiJob(folder->accountState()->account(), folder->accountState()->account()->davPath() + filePathRelative);
-    leaveShareJob->setVerb(SimpleApiJob::Verb::Delete);
-    leaveShareJob->addRawHeader("e2e-token", folderToken);
-    connect(leaveShareJob, &SimpleApiJob::resultReceived, this, [this, folder, localFile](int statusCode) {
-        qCDebug(lcFolderMan) << "slotLeaveShare callback statusCode" << statusCode;
-        Q_UNUSED(statusCode);
-        scheduleFolder(folder);
+    const auto relativePath = folder->fileFromLocalPath(path);
+    const auto readShare = [folder, relativePath](SyncJournalFileRecord &record) {
+        return folder->journalDb()->getFileRecord(relativePath, &record) && record.canLeaveShare();
+    };
+    SyncJournalFileRecord share;
+    if (!readShare(share)) {
+        return;
+    }
+
+    //: %1 is the local path of the incoming share.
+    const auto message = tr("Are you sure you want to leave the share %1?").arg(QDir::toNativeSeparators(path));
+    const auto dialog = new QMessageBox(QMessageBox::Question, tr("Leave share"), message, QMessageBox::Yes | QMessageBox::No);
+    dialog->setTextFormat(Qt::PlainText);
+    dialog->setDefaultButton(QMessageBox::No);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(folder, &QObject::destroyed, dialog, &QDialog::reject);
+    connect(dialog, &QDialog::finished, folder, [this, folder, path, readShare, fileId = share._fileId](int result) {
+        if (result != QMessageBox::Yes || folderForPath(path) != folder) {
+            return;
+        }
+
+        SyncJournalFileRecord current;
+        if (!readShare(current) || current._fileId != fileId) {
+            return;
+        }
+        QString remotePath = folder->remotePathTrailingSlash() + current.path();
+        if (current.isVirtualFile() && folder->vfs().mode() == Vfs::WithSuffix) {
+            const auto suffix = folder->vfs().fileSuffix();
+            if (remotePath.endsWith(suffix)) {
+                remotePath.chop(suffix.size());
+            }
+        }
+        const auto job = new DeleteApiJob(folder->accountState()->account(), remotePath, folder);
+        connect(job, &DeleteApiJob::result, folder, [this, folder] {
+            scheduleFolder(folder);
+        });
+        job->start();
     });
-    leaveShareJob->start();
+    dialog->open();
 }
 
 void FolderMan::trayOverallStatus(const QList<Folder *> &folders,

@@ -8,6 +8,7 @@
 #include "abstractnetworkjob.h"
 #include "account.h"
 #include "config.h"
+#include "creds/abstractcredentials.h"
 #include "guiutility.h"
 #include "networkjobs.h"
 #include "theme.h"
@@ -20,6 +21,8 @@
 #include <QJsonObject>
 #include <QJsonDocument>
 
+using namespace Qt::StringLiterals;
+
 namespace OCC {
 
 Q_LOGGING_CATEGORY(lcFlow2auth, "nextcloud.sync.credentials.flow2auth", QtInfoMsg)
@@ -29,9 +32,10 @@ constexpr auto loginFlowPollIntervalSeconds = 3LL;
 constexpr auto pollTimerIntervalMilliseconds = 1000;
 }
 
-Flow2Auth::Flow2Auth(Account *account, QObject *parent)
+Flow2Auth::Flow2Auth(Account *account, QObject *parent, const QString &expectedLogin)
     : QObject(parent)
     , _account(account)
+    , _expectedLogin(expectedLogin)
 {
     _pollTimer.setInterval(pollTimerIntervalMilliseconds);
     QObject::connect(&_pollTimer, &QTimer::timeout, this, &Flow2Auth::slotPollTimerTimeout);
@@ -202,23 +206,77 @@ void Flow2Auth::slotPollTimerTimeout()
 
         _pollTimer.stop();
 
-        // Success
-        qCInfo(lcFlow2auth) << "Success getting the appPassword for user: " << loginName << ", server: " << serverUrl.toString();
-
-        _account->setUrl(serverUrl);
-
-        Q_EMIT result(LoggedIn, QString(), loginName, appPassword);
-
-        // Forget sensitive data
-        appPassword.clear();
-        loginName.clear();
-
         _loginUrl.clear();
         _pollToken.clear();
         _pollEndpoint.clear();
 
-        _isBusy = false;
         _hasToken = false;
+
+        // A migration can change the DAV user ID. We assume the login name stays the same.
+        if (!_expectedLogin.isEmpty() && QString::compare(loginName, _expectedLogin, Qt::CaseInsensitive) != 0) {
+            // A user can have several login names, for example the user ID and the email address.
+            checkAccountUser(serverUrl, loginName, appPassword);
+            return;
+        }
+
+        _isBusy = false;
+        acceptLogin(serverUrl, loginName, appPassword);
+
+        // Forget sensitive data
+        appPassword.clear();
+        loginName.clear();
+    });
+}
+
+void Flow2Auth::acceptLogin(const QUrl &serverUrl, const QString &loginName, const QString &appPassword)
+{
+    qCInfo(lcFlow2auth) << "Success getting the appPassword for user: " << loginName << ", server: " << serverUrl.toString();
+
+    _account->setUrl(serverUrl);
+
+    Q_EMIT result(LoggedIn, QString(), loginName, appPassword);
+}
+
+void Flow2Auth::checkAccountUser(const QUrl &serverUrl, const QString &loginName, const QString &appPassword)
+{
+    // Authenticate with the new app password alone, without the account's credentials and session cookies.
+    QNetworkRequest request;
+    request.setAttribute(AbstractCredentials::DontAddCredentialsAttribute, true);
+    request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+    request.setRawHeader("Authorization", "Basic " + QByteArray(loginName.toUtf8() + ':' + appPassword.toUtf8()).toBase64());
+    request.setRawHeader("OCS-APIREQUEST", "true");
+
+    // Stays busy until the server answers, so no other login can start in the meantime.
+    const auto userInfoJob =
+        _account->sendRequest("GET", Utility::concatUrlPath(serverUrl, u"/ocs/v1.php/cloud/user"_s, QUrlQuery{{u"format"_s, u"json"_s}}), request);
+    userInfoJob->setIgnoreCredentialFailure(true);
+    connect(userInfoJob, &SimpleNetworkJob::finishedSignal, this, [this, serverUrl, loginName, appPassword, request](QNetworkReply *const reply) {
+        _isBusy = false;
+
+        // The DAV user is normally saved from the user ID that the server reports, so it is compared exactly.
+        const auto userId = QJsonDocument::fromJson(reply->readAll()).object().value("ocs"_L1).toObject().value("data"_L1).toObject().value("id"_L1).toString();
+        if (reply->error() == QNetworkReply::NoError && userId == _account->davUser()) {
+            acceptLogin(serverUrl, loginName, appPassword);
+            return;
+        }
+
+        qCWarning(lcFlow2auth) << "Refusing login name" << loginName << "of user" << userId << "for user" << _account->davUser() << reply->error();
+
+        // The server created the app password when the user granted access in the browser.
+        const auto revokeJob = _account->sendRequest("DELETE", Utility::concatUrlPath(serverUrl, u"/ocs/v2.php/core/apppassword"_s), request);
+        revokeJob->setIgnoreCredentialFailure(true);
+
+        // The server did not name a user, so the right user may have signed in.
+        if (reply->error() != QNetworkReply::NoError || userId.isEmpty()) {
+            Q_EMIT result(Error,
+                          tr("An unexpected error occurred when trying to access the server. "
+                             "Please try to access it again later or contact your server administrator if the issue continues."));
+            return;
+        }
+
+        //: %1 is the login name saved for the existing account.
+        Q_EMIT result(Error, tr("Please sign in as %1 to reconnect this account.").arg(_expectedLogin));
     });
 }
 

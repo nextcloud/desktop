@@ -9,24 +9,23 @@
 
 #include "conflictsolver.h"
 
-#include "config.h"
-#include "configfile.h"
-#include "deletejob.h"
-#include "folderman.h"
-#include "folder.h"
-#include "encryptfolderjob.h"
-#include "theme.h"
-#include "common/syncjournalfilerecord.h"
-#include "syncengine.h"
-#include "syncfileitem.h"
-#include "filesystem.h"
-#include "version.h"
-#include "account.h"
-#include "accountstate.h"
 #include "account.h"
 #include "accountmanager.h"
-#include "capabilities.h"
+#include "accountstate.h"
 #include "application.h"
+#include "capabilities.h"
+#include "common/syncjournalfilerecord.h"
+#include "config.h"
+#include "configfile.h"
+#include "encryptfolderjob.h"
+#include "filesystem.h"
+#include "folder.h"
+#include "folderman.h"
+#include "networkjobs.h"
+#include "syncengine.h"
+#include "syncfileitem.h"
+#include "theme.h"
+#include "version.h"
 #if defined(Q_OS_MACOS)
 #include "macOS/findersyncxpc.h"
 #endif
@@ -63,6 +62,10 @@
 
 #include <QProcess>
 #include <QStandardPaths>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 #ifdef Q_OS_MACOS
 #include <CoreFoundation/CoreFoundation.h>
@@ -334,6 +337,10 @@ SocketApi::SocketApi(QObject *parent)
         }
     }
 
+    if (Utility::isWindows()) {
+        _localServer.setSocketOptions(QLocalServer::UserAccessOption);
+    }
+
     const bool result = _localServer.listen(socketPath);
     qCDebug(lcSocketApi) << "Full server name:" << _localServer.fullServerName();
 
@@ -366,18 +373,59 @@ SocketApi::~SocketApi()
 #endif
 }
 
+#ifdef Q_OS_WIN
+bool SocketApi::isWindowsPipeClientInCurrentSession(const QLocalSocket &socket)
+{
+    DWORD sessionId = 0;
+    if (!ProcessIdToSessionId(GetCurrentProcessId(), &sessionId)) {
+        const auto error = GetLastError();
+        qCWarning(lcSocketApi) << "Cannot identify the SocketAPI server session:" << error;
+        return false;
+    }
+    ULONG clientProcessId = 0;
+    if (!GetNamedPipeClientProcessId(reinterpret_cast<HANDLE>(socket.socketDescriptor()), &clientProcessId)) {
+        const auto error = GetLastError();
+        qCWarning(lcSocketApi) << "Cannot identify the Windows pipe client process:" << error;
+        return false;
+    }
+    DWORD clientSessionId = 0;
+    if (!ProcessIdToSessionId(clientProcessId, &clientSessionId)) {
+        const auto error = GetLastError();
+        qCWarning(lcSocketApi) << "Cannot identify the session for Windows pipe client" << clientProcessId << error;
+        return false;
+    }
+    if (clientSessionId != sessionId) {
+        qCWarning(lcSocketApi) << "Rejecting Windows pipe client in session" << clientSessionId << "expected" << sessionId;
+        return false;
+    }
+    return true;
+}
+#endif
+
 void SocketApi::slotNewConnection()
 {
-    QIODevice *socket = _localServer.nextPendingConnection();
-
+    const auto socket = _localServer.nextPendingConnection();
     if (!socket) {
         return;
     }
+#ifdef Q_OS_WIN
+    // UserAccessOption restricts the pipe to the user. Check the session before dispatching commands.
+    if (!isWindowsPipeClientInCurrentSession(*socket)) {
+        socket->close();
+        socket->deleteLater();
+        return;
+    }
+#endif
+
     qCDebug(lcSocketApi) << "New connection" << socket;
-    connect(socket, &QIODevice::readyRead, this, &SocketApi::slotReadSocket);
-    connect(socket, SIGNAL(disconnected()), this, SLOT(onLostConnection()));
-    connect(socket, &QObject::destroyed, this, &SocketApi::slotSocketDestroyed);
-    ASSERT(socket->readAll().isEmpty());
+    connect(socket, &QLocalSocket::disconnected, this, [this, socket] {
+        qCInfo(lcSocketApi) << "Lost connection" << socket;
+        _listeners.remove(socket);
+        socket->deleteLater();
+    });
+    connect(socket, &QObject::destroyed, this, [this, socket] {
+        _listeners.remove(socket);
+    });
 
     auto listener = QSharedPointer<SocketListener>::create(socket);
     _listeners.insert(socket, listener);
@@ -388,29 +436,16 @@ void SocketApi::slotNewConnection()
             listener->sendMessage(message);
         }
     }
+
+    connect(socket, &QIODevice::readyRead, this, [this, socket] {
+        slotReadSocket(socket);
+    });
+    // Explorer can send its first command before the server accepts the connection.
+    slotReadSocket(socket);
 }
 
-void SocketApi::onLostConnection()
+void SocketApi::slotReadSocket(QIODevice *socket)
 {
-    qCInfo(lcSocketApi) << "Lost connection " << sender();
-    sender()->deleteLater();
-
-    auto socket = qobject_cast<QIODevice *>(sender());
-    ASSERT(socket);
-    _listeners.remove(socket);
-}
-
-void SocketApi::slotSocketDestroyed(QObject *obj)
-{
-    auto *socket = dynamic_cast<QIODevice *>(obj);
-    _listeners.remove(socket);
-}
-
-void SocketApi::slotReadSocket()
-{
-    auto *socket = qobject_cast<QIODevice *>(sender());
-    ASSERT(socket);
-
     // Find the SocketListener
     //
     // It's possible for the disconnected() signal to be triggered before
@@ -1044,8 +1079,8 @@ public:
 
 #endif
 
-// Builds the internal link from the journal file ID and calls the target.
-void SocketApi::internalLinkUrlHelper(const QString &localFile, void (*targetFun)(const QString &url)) const
+// Requests the file ID from the server, then builds the internal link and calls the target.
+void SocketApi::internalLinkUrlHelper(const QString &localFile, const std::function<void(const QString &)> &targetFun)
 {
     auto fileData = FileData::get(localFile);
     if (!fileData.folder) {
@@ -1053,15 +1088,27 @@ void SocketApi::internalLinkUrlHelper(const QString &localFile, void (*targetFun
         return;
     }
 
-    auto record = fileData.journalRecord();
-    if (!record.isValid()) {
+    if (!fileData.journalRecord().isValid()) {
         return;
     }
 
-    const auto url = fileData.folder->accountState()->account()->internalLinkUrl(record.numericFileId());
-    if (!url.isEmpty()) {
-        targetFun(url.toString(QUrl::FullyEncoded));
-    }
+    // The folder can be removed while the request runs, so the reply handler uses only the account.
+    const auto account = fileData.folder->accountState()->account();
+    const auto job = new PropfindJob(account, fileData.serverRelativePath, this);
+    job->setProperties(QList<QByteArray>() << "http://owncloud.org/ns:fileid");
+    job->setTimeout(10 * 1000);
+    connect(job, &PropfindJob::result, this, [account, targetFun](const QVariantMap &result) {
+        const auto fileId = result["fileid"].toByteArray();
+        if (fileId.isEmpty()) {
+            return;
+        }
+
+        const auto url = account->internalLinkUrl(fileId);
+        if (!url.isEmpty()) {
+            targetFun(url.toString(QUrl::FullyEncoded));
+        }
+    });
+    job->start();
 }
 
 void SocketApi::command_COPY_PRIVATE_LINK(const QString &localFile, SocketListener *)
@@ -1307,7 +1354,7 @@ void SocketApi::sendSharingContextMenuOptions(const FileData &fileData, SocketLi
         return;
     }
 
-    if (record._isShared && !record._sharedByMe && itemEncryptionFlag == SharingContextItemEncryptedFlag::NotEncryptedItem) {
+    if (record.canLeaveShare()) {
         listener->sendMessage(QLatin1String("MENU_ITEM:LEAVESHARE") + flagString + contextMenuLeaveShareText());
     }
 
@@ -1926,5 +1973,5 @@ void SocketApiJobV2::setWarning(const QString &warning)
 
 } // namespace OCC
 
-#include "socketapi.moc"
 #include "moc_socketapi_p.cpp"
+#include "socketapi.moc"

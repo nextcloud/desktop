@@ -587,8 +587,12 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public var downloadRequest: DownloadRequest?
     public var downloadTask: URLSessionTask?
     public var downloadError: NKError?
+    public var conditionalDownloadStatusCode = 200
+    /// The `ETag` header of answers to downloads with `If-Match`, which otherwise repeats the `If-Match` value.
+    public var conditionalDownloadETag: String?
     public private(set) var downloadOperationCount = 0
     public private(set) var downloadDestinationURL: URL?
+    public private(set) var lastDownloadIfMatchHeader: String?
     public var thumbnailHandler: (@Sendable (URL, @Sendable @escaping (URLSessionTask) -> Void) async -> Void)?
     public var thumbnailCompletionHandler: (@Sendable () -> Void)?
     public var thumbnailData: Data?
@@ -597,6 +601,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
     /// Overrides the directory where chunked uploads create their local chunk files.
     public var chunkUploadDirectory: URL?
+
+    /// Parent of the default local chunk directories, unique per instance so parallel tests never share chunk files.
+    public let chunkUploadBaseDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
 
     /// Maps chunk upload identifiers to the directories used for their local chunk files.
     public var chunkUploadDirectories: [String: URL] = [:]
@@ -663,10 +671,16 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// exercising the locally-known-mtime fallback in the production code.
     public var uploadReturnsNilDate: Bool = false
 
+    public var uploadResponseOcId: String?
+    public var enforceUploadIfMatch = true
+
     /// When set, every upload call returns this error immediately without touching the mock tree.
     /// Use this to simulate server-side upload rejections (e.g. 404 path gone, 507 quota).
     public var uploadError: NKError?
     public var omitUploadETag = false
+    /// Server ETag assigned to the saved file after the write preconditions pass.
+    public var uploadCommittedETag: String?
+    public var uploadResponseETag: String?
 
     /// Simulates a failure receiving the reply after the server saved the upload.
     public var uploadReplyError: NKError?
@@ -679,12 +693,23 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
     /// The remote path supplied to the most recent delete call.
     public private(set) var lastDeleteRemotePath: String?
+    public private(set) var lastDeleteIfMatchHeader: String?
 
     /// The source path of the most recent move request.
     public private(set) var lastMoveRemotePathSource: String?
+    public private(set) var lastMoveIfMatchHeader: String?
 
     /// When set, trash listings return this error without reading the mock trash tree.
     public var trashListingError: NKError?
+
+    /// The status of the reply to a search by file ID. Another success status answers without entries, as NextcloudKit reads a reply which is no multistatus, and an error status fails the search.
+    public var fileIdSearchStatusCode = 207
+
+    /// The body of a successful reply to a search by file ID, which then has no entries, as NextcloudKit reads a body it cannot parse or turn into a file. Without it, a multistatus reply lists the item with the file ID, if any, in the form the server writes.
+    public var fileIdSearchResponseBody: Data?
+
+    /// The file ID of the most recent search by file ID.
+    public private(set) var lastSearchedFileId: String?
 
     /// Optional hook invoked after a delete path is captured and before the mock applies it.
     public var deleteCallHandler: (() -> Void)?
@@ -720,7 +745,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public var enumerateHandler: (@Sendable () async -> Void)?
 
     /// Handler to track enumerate calls
-    public var enumerateCallHandler: ((String, EnumerateDepth, Bool, [String], Data?, Account, NKRequestOptions, @escaping (URLSessionTask) -> Void) -> Void)?
+    public var enumerateCallHandler: ((String, EnumerateDepth, Bool, [String], Data?, Account, NKRequestOptions, @escaping (URLSessionTask) -> Void) async -> Void)?
 
     /// Test hook: force `enumerate` to fail for remote paths ending with a given suffix, returning the
     /// associated error instead of reading the mock tree. Lets tests reproduce a working-set scan in
@@ -898,6 +923,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             return (account.ncKitAccount, nil, nil, .urlError)
         }
 
+        guard self.item(remotePath: remotePath, account: account.ncKitAccount) == nil else {
+            return (account.ncKitAccount, nil, nil, NKError(statusCode: 405, fallbackDescription: "The resource you tried to create already exists"))
+        }
+
         parent.children.append(item)
         item.parent = parent
         return (account.ncKitAccount, item.identifier, item.creationDate as NSDate, .success)
@@ -971,8 +1000,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         if options.customHeader?["If-None-Match"] == "*", existingItem != nil {
             return (account.ncKitAccount, nil, nil, nil, 0, nil, NKError(statusCode: 412, fallbackDescription: "Precondition Failed"))
         }
-        if let ifMatch = options.customHeader?["If-Match"],
-           existingItem.map({ "\"\($0.versionIdentifier)\"" }) != ifMatch
+        let existingETag = existingItem.map { "\"\($0.versionIdentifier)\"" }
+        if enforceUploadIfMatch,
+           let ifMatch = options.customHeader?["If-Match"],
+           existingETag?.utf8.elementsEqual(ifMatch.utf8) != true
         {
             return (account.ncKitAccount, nil, nil, nil, 0, nil, NKError(statusCode: 412, fallbackDescription: "Precondition Failed"))
         }
@@ -1002,6 +1033,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             print("Created item \(item.name)")
         }
 
+        if let uploadCommittedETag {
+            item.versionIdentifier = uploadCommittedETag
+        }
         if let uploadReplyError {
             return (account.ncKitAccount, nil, nil, nil, 0, nil, uploadReplyError)
         }
@@ -1018,8 +1052,8 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             return item.modificationDate as NSDate
         }()
 
-        let identifier = item.identifier
-        let etag = omitUploadETag ? nil : item.versionIdentifier
+        let identifier = uploadResponseOcId ?? item.identifier
+        let etag = omitUploadETag ? nil : uploadResponseETag ?? item.versionIdentifier
         let size = item.size
         await uploadCompletionHandler?()
         return (account.ncKitAccount, identifier, etag, responseDate, size, nil, .success)
@@ -1075,7 +1109,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
         // Create the local chunk directory used by the production adapter and populate it below.
         let fm = FileManager.default
-        let tempDirectoryUrl = chunkUploadDirectory ?? fm.temporaryDirectory
+        let tempDirectoryUrl = chunkUploadDirectory ?? chunkUploadBaseDirectory
             .appendingPathComponent(remoteChunkStoreFolderName, isDirectory: true)
         chunkUploadDirectories[remoteChunkStoreFolderName] = tempDirectoryUrl
         try! fm.createDirectory(atPath: tempDirectoryUrl.path, withIntermediateDirectories: true)
@@ -1211,7 +1245,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
         let chunksDirectory = chunkUploadDirectories.removeValue(
             forKey: remoteChunkStoreFolderName
-        ) ?? FileManager.default.temporaryDirectory.appendingPathComponent(
+        ) ?? chunkUploadBaseDirectory.appendingPathComponent(
             remoteChunkStoreFolderName,
             isDirectory: true
         )
@@ -1228,11 +1262,12 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         remotePathDestination: String,
         overwrite: Bool = false,
         account: Account,
-        options _: NKRequestOptions = .init(),
+        options: NKRequestOptions = .init(),
         taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
     ) async -> (account: String, data: Data?, error: NKError) {
         print("Moving \(remotePathSource) to \(remotePathDestination)")
         lastMoveRemotePathSource = remotePathSource
+        lastMoveIfMatchHeader = options.customHeader?["If-Match"]
 
         let isTrashed = remotePathSource.hasPrefix(account.trashUrl)
         let isTrashing = remotePathDestination.hasPrefix(account.trashUrl)
@@ -1250,7 +1285,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
         guard let sourceItem = item(remotePath: remotePathSource, account: account.ncKitAccount) else {
             print("Could not get item for remote path source\(remotePathSource)")
-            return (account.ncKitAccount, nil, .urlError)
+            return (account.ncKitAccount, nil, NKError(statusCode: 404, fallbackDescription: "Not found"))
+        }
+        if let ifMatch = lastMoveIfMatchHeader, ifMatch != "\"\(sourceItem.versionIdentifier)\"" {
+            return (account.ncKitAccount, nil, NKError(statusCode: 412, fallbackDescription: "Precondition failed"))
         }
 
         guard !isRestoreFromTrash || sourceItem.trashbinOriginalLocation != nil else {
@@ -1336,7 +1374,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         serverUrlFileName: Any,
         fileNameLocalPath: String,
         account: String,
-        options _: NKRequestOptions,
+        options: NKRequestOptions,
         requestHandler: @escaping (_ request: DownloadRequest) -> Void = { _ in },
         taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void = { _ in },
         progressHandler _: @escaping (_ progress: Progress) -> Void = { _ in }
@@ -1347,6 +1385,8 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     ) {
         downloadOperationCount += 1
         downloadDestinationURL = URL(fileURLWithPath: fileNameLocalPath)
+        let ifMatch = options.customHeader?["If-Match"]
+        lastDownloadIfMatchHeader = ifMatch
         if let downloadRequest {
             requestHandler(downloadRequest)
         }
@@ -1374,6 +1414,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         guard let item = item(remotePath: serverUrlFileName, account: account.ncKitAccount) else {
             return (account.ncKitAccount, nil, .urlError)
         }
+        if let ifMatch, ifMatch != "\"\(item.versionIdentifier)\"" {
+            return (account.ncKitAccount, nil, NKError(statusCode: 412, fallbackDescription: "Precondition failed"))
+        }
 
         let localUrl = URL(fileURLWithPath: fileNameLocalPath)
 
@@ -1392,6 +1435,24 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }
 
         await downloadCompletionHandler?()
+        if let ifMatch, let requestURL = URL(string: serverUrlFileName) {
+            let response = HTTPURLResponse(
+                url: requestURL,
+                statusCode: conditionalDownloadStatusCode,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["ETag": conditionalDownloadETag ?? ifMatch]
+            )
+            let download = AFDownloadResponse<URL?>(
+                request: nil,
+                response: response,
+                fileURL: localUrl,
+                resumeData: nil,
+                metrics: nil,
+                serializationDuration: 0,
+                result: .success(localUrl)
+            )
+            return (account.ncKitAccount, download, .success)
+        }
         return (account.ncKitAccount, nil, .success)
     }
 
@@ -1435,7 +1496,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }
 
         // Call the enumerate call handler if it exists
-        enumerateCallHandler?(remotePath, depth, showHiddenFiles, includeHiddenFiles, requestBody, account, options, taskHandler)
+        await enumerateCallHandler?(remotePath, depth, showHiddenFiles, includeHiddenFiles, requestBody, account, options, taskHandler)
         if let enumerateHandler {
             await enumerateHandler()
         }
@@ -1550,6 +1611,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
                     <d:response><d:propstat><d:prop>
                         <oc:id>\(item.identifier)</oc:id>
+                        <d:resourcetype>\(item.directory ? "<d:collection/>" : "")</d:resourcetype>
                         <oc:checksums>\(checksum)</oc:checksums>
                         <d:getcontentlength>\(item.size)</d:getcontentlength>
                         \(modificationDateProperty)
@@ -1576,13 +1638,55 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }
     }
 
+    /// Look up the item with the file ID below the files root, as the server's search does.
+    public func getFileFromFileIdAsync(
+        fileId: String? = nil,
+        link _: String? = nil,
+        account: String,
+        options _: NKRequestOptions = .init(),
+        taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
+    ) async -> (account: String, file: NKFile?, responseData: AFDataResponse<Data>?, error: NKError) {
+        lastSearchedFileId = fileId
+        guard 200 ..< 300 ~= fileIdSearchStatusCode else {
+            return (account, nil, nil, NKError(statusCode: fileIdSearchStatusCode, fallbackDescription: "Search failed"))
+        }
+        func search(_ item: MockRemoteItem) -> MockRemoteItem? {
+            item.identifier == fileId ? item : item.children.lazy.compactMap(search).first
+        }
+        var found: MockRemoteItem?
+        var body = Data()
+        if let fileIdSearchResponseBody {
+            body = fileIdSearchResponseBody
+        } else if fileIdSearchStatusCode == 207 {
+            found = rootItem.flatMap(search)
+            let namespaces = #"xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns""#
+            let multistatus = found.map { "<d:multistatus \(namespaces)><d:response><d:href>\($0.remotePath)</d:href></d:response></d:multistatus>" } ?? "<d:multistatus \(namespaces)/>"
+            body = Data("<?xml version=\"1.0\"?>\n\(multistatus)\n".utf8)
+        }
+        let response = AFDataResponse<Data>(
+            request: nil,
+            response: HTTPURLResponse(
+                url: URL(string: (mockedAccounts[account]?.serverUrl ?? "") + "/remote.php/dav")!,
+                statusCode: fileIdSearchStatusCode,
+                httpVersion: "HTTP/1.1",
+                headerFields: nil
+            ),
+            data: body,
+            metrics: nil,
+            serializationDuration: 0,
+            result: .success(body)
+        )
+        return (account, found?.toNKFile(), response, .success)
+    }
+
     public func delete(
         remotePath: String,
         account: Account,
-        options _: NKRequestOptions = .init(),
+        options: NKRequestOptions = .init(),
         taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
     ) async -> (account: String, response: HTTPURLResponse?, error: NKError) {
         lastDeleteRemotePath = remotePath
+        lastDeleteIfMatchHeader = options.customHeader?["If-Match"]
         deleteCallHandler?()
         deleteCallHandler?()
 
@@ -1592,6 +1696,9 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
         guard let item = item(remotePath: remotePath, account: account.ncKitAccount) else {
             return (account.ncKitAccount, nil, .urlError)
+        }
+        if let ifMatch = lastDeleteIfMatchHeader, !ifMatch.utf8.elementsEqual("\"\(item.versionIdentifier)\"".utf8) {
+            return (account.ncKitAccount, nil, NKError(statusCode: 412, fallbackDescription: "Precondition failed"))
         }
 
         let relativePath =

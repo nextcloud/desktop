@@ -49,8 +49,8 @@ jobs:
 
       - name: Add required blueprint repositories
         run: |
-          python "${{ env.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-kde.git|stable-34.0|"
-          python "${{ env.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-nextcloud.git|stable-34.0|"
+          python "${{ env.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-kde.git|stable-35.1|"
+          python "${{ env.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-nextcloud.git|stable-35.1|"
 
       - name: Setup Craft
         run: |
@@ -82,7 +82,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        buildFileProviderModule: ["True", "False"]
+        include:
+          - buildFileProviderModule: "True"
+            buildCommandLineClient: "ON"
+          - buildFileProviderModule: "False"
+            buildCommandLineClient: "OFF"
     uses: ./.github/workflows/macos-build-and-test.yml
     with:
       CRAFT_TARGET: ${{ needs.setup_craft.outputs.CRAFT_TARGET }}
@@ -90,3 +94,4 @@ jobs:
       CRAFT_MASTER_LOCATION: ${{ needs.setup_craft.outputs.CRAFT_MASTER_LOCATION }}
       PYTHON_VERSION: ${{ needs.setup_craft.outputs.PYTHON_VERSION }}
       buildFileProviderModule: ${{ matrix.buildFileProviderModule }}
+      buildCommandLineClient: ${{ matrix.buildCommandLineClient }}

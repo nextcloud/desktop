@@ -10,21 +10,37 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 struct NetworkOperationCancellationTests {
     @Test
-    func progressCancellationCancelsRunningTask() async throws {
+    func progressCancellationCancelsRunningTask() async {
         let progress = Progress()
         let (pending, continuation) = AsyncStream<Void>.makeStream()
         defer { continuation.finish() }
-        let task = Task {
-            await NetworkOperationCancellation(log: FileProviderLogMock()).run(progress: progress) { _ in
-                progress.cancel()
-                // Leave the worker suspended until its task is cancelled.
-                var iterator = pending.makeAsyncIterator()
-                _ = await iterator.next()
-                return Task.isCancelled
-            }
+        let cancelled = await NetworkOperationCancellation(log: FileProviderLogMock()).run(progress: progress) { _ in
+            progress.cancel()
+            // Leave the worker suspended until its task is cancelled.
+            var iterator = pending.makeAsyncIterator()
+            _ = await iterator.next()
+            return Task.isCancelled
         }
-        #expect(try await testTaskValue(of: task, timeout: progressCancellationTimeout))
+        #expect(cancelled)
         #expect(progress.cancellationHandler == nil)
+    }
+
+    @Test
+    func completedWorkerCancelsNetworkBeforeClearingProgressHandlers() async throws {
+        let progress = Progress()
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let url = try #require(URL(string: "https://example.invalid/resource"))
+        let (networkTask, completion) = observedNetworkTask(in: session, url: url)
+
+        await NetworkOperationCancellation(log: FileProviderLogMock()).run(progress: progress) { cancellation in
+            cancellation.register(task: networkTask)
+            // Model a worker that sees cancellation before Progress delivers its asynchronous callback.
+            progress.cancellationHandler = nil
+            progress.cancel()
+        }
+
+        #expect(try await nextTestValue(from: completion) == NSURLErrorCancelled)
     }
 
     @Test
@@ -69,7 +85,7 @@ struct NetworkOperationCancellationTests {
     }
 
     @Test
-    func networkRequestIsCancelledAndHandlersAreReleased() async throws {
+    func networkRequestIsCancelledAndHandlersAreReleased() async {
         let (cancelledRequests, continuation) = AsyncStream<ObjectIdentifier>.makeStream()
         defer { continuation.finish() }
         let monitor = ClosureEventMonitor()
@@ -82,7 +98,7 @@ struct NetworkOperationCancellationTests {
         ]
         for request in requests {
             let progress = Progress()
-            let task = Task {
+            let cancelledRequest = await withTaskCancellationHandler {
                 await NetworkOperationCancellation(log: FileProviderLogMock()).run(progress: progress) { cancellation in
                     cancellation.register(request: request)
                     #expect(progress.pausingHandler != nil)
@@ -94,8 +110,10 @@ struct NetworkOperationCancellationTests {
                         return await iterator.next()
                     }.value
                 }
+            } onCancel: {
+                // Release the detached observer if the test reaches its time limit.
+                continuation.finish()
             }
-            let cancelledRequest = try await testTaskValue(of: task, timeout: progressCancellationTimeout)
             #expect(cancelledRequest == ObjectIdentifier(request))
             #expect(request.isCancelled)
             #expect(progress.cancellationHandler == nil)

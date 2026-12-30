@@ -113,7 +113,9 @@ changed after the anchor which carries a mark older than its revision is
 reported too, wherever it is: once the anchor passed its parent's stamp,
 nothing else reaches a row outside the materialised set. Deletions are
 reported whether the row was marked or not. A listing which changed nothing
-the framework sees carries the mark along with the rewrite.
+the framework sees carries the mark along with the rewrite, and so does the
+move of a directory for every row below it, which keeps its parent and name,
+unless the move clears the row's lock token.
 The root container row is never reported, the framework synthesises that item.
 
 Right before a batch is handed over, a buffered snapshot is left out when its
@@ -127,6 +129,11 @@ out when its row is live again.
 A write which changes state the framework must learn about through
 enumeration therefore stamps a `syncTime` after the anchor, as the lock state
 does, or is followed by a hand-over which marks the row.
+
+An anchor dated later than the current time was handed out before the clock
+was set back. The rows written since carry earlier stamps, and so do the rows
+whose stamps from the future the database set back to the current time, so
+the derivation then considers every row.
 
 ## Working-set scan
 
@@ -207,33 +214,70 @@ finish on their own, and the chain of first directories down from the root
 is still read, so every pass completes one chain. The budget is checked
 before a listing waits for its slot and again once it has one, so a listing
 which gets its slot after the deadline reads nothing, unless it continues that
-chain, and counts as unfinished. The changes
-found so far are delivered and the anchor advances. Such a pass reports no
-deletions, because it cannot tell a deletion from a move into a part it did
-not reach: it revives the tombstones it wrote and forgets the directories
-which wrote them, and a later pass decides. The directories on the
-unfinished chains keep no reconciled state, so the next pass resumes there
-and skips what the previous one completed. Each directory a pass listed is
-recorded with the pass since which its subtree has been listed as far as the
-scan descends (`WorkingSetScanProgress`), and the next pass walks the
-children of a directory least recently covered first, so listings which
-outlast the budget every time do not keep their siblings waiting. An item a
-cut pass found missing is reported deleted by a later pass which finds it
-missing again once the whole tree has been covered since the first: had it
-moved, a listing since would have returned it. A tombstone the pass could
-not revive is kept out of the delivered changes until a revive succeeds. An
-item whose name another item took is reported deleted at once, as reviving
-it would put two items at one path, but its row stays until a later pass
-decides, so an item which moved meanwhile keeps its local state, such as
-its pin, when that pass finds it at its new place. Once the
-last batch of the pass is acknowledged, the extension signals the working
+chain, and counts as unfinished. The changes found so far are delivered and
+the anchor advances.
+
+A missing item may have moved to a folder the scan has yet to list. A cut
+pass normally restores the item's metadata row and defers reporting the
+deletion. It marks the original folder for another listing. If a different
+item occupies the same path, the scan reports the original item as deleted
+immediately.
+
+The next pass resumes at the unfinished folders. `WorkingSetScanProgress`
+tracks how recently the scan covered each subtree. The scan visits the
+least recently covered folders first so a slow listing cannot keep the
+scan from reaching its siblings. Once the scan has covered the whole tree
+since an item first went missing, a pass that still finds it missing can
+report the deferred deletion.
+
+Once the last batch of the pass is acknowledged, the extension signals the working
 set itself after a delay (5 seconds), so the folder enumerations the
-framework queued meanwhile get their turn first. The request and the record
+framework queued meanwhile get their turn first. It does so only while the
+passes which stopped early in a row have not listed between them every
+directory the scan descends into, each since its last change, or an item
+found missing waits for a later pass to decide it, and for at most 10 passes
+in a row; a pass which asks for no further pass starts that count anew. A
+directory counts as changed when its parent's listing reports another state
+than the one it was listed in. Directories on an external storage and the
+ones above them are listed on every pass, so when they cannot all be listed
+within the budget, every pass stops early, and the passes go idle once each
+of them was listed. The server notices a change made to an external storage
+outside Nextcloud only when it reads the directory, so once the passes went
+idle, such a change waits until a pass started by a later signal from the
+app lists that directory. The request and the record
 are kept with the domain's database manager, so an enumerator which
 replaces another, as the framework may do between batches, goes on where
 that one stopped. They live in memory: after a restart of the extension the
 rest waits for the next signal from the app, and the next pass walks in
-listing order.
+listing order. An item a cut pass found missing may have moved into a
+directory whose listing failed, so a pass with a failed listing keeps the
+record, without the candidates it met alive. Such a pass still reports
+deleted what it finds missing in a directory it listed, but the tombstones
+the record holds keep their rows until a later pass decides.
+
+### When another item takes the same path
+
+Two files can have the same last known path in the database. Only one
+should be marked as present. File Provider distinguishes them by their
+identifiers, A and B in this example.
+
+1. A moves from `/report.txt` to `/Archive/report.txt`. B takes its place at
+   `/report.txt`. The scan lists the root and stops before reaching `Archive`.
+   It reports A as deleted and B as the new file. Even after File Provider
+   acknowledges the deletion, the database keeps A's row marked deleted so
+   it can preserve A's download state and pin.
+2. A listing fails while the Mac is offline. The scan keeps A's ID in
+   `unrevived`. Meanwhile, someone deletes B on the server.
+3. The next scan lists the root but still stops before reaching `Archive`.
+   Both rows are now marked deleted, so a check for a live file at `/report.txt`
+   finds nothing. Excluding the IDs in `unrevived` means the scan restores
+   only B's database row. This leaves B's deletion pending without putting
+   A back at its old path.
+4. A complete scan finds A in `Archive`, updates its path using its ID and
+   reports B as deleted.
+
+Restoring a row changes local metadata only. It does not recreate a file
+on the server.
 
 ## Batches
 

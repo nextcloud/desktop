@@ -34,6 +34,12 @@ Please read the [Contribution Guide](https://nextcloud.com/contribute/) to get
 started and follow the [Coding Style](https://github.com/nextcloud/desktop/wiki/Coding-Style)
 when writing new code.
 
+When you configure the main checkout with Ninja or Makefiles and clang-tidy installed, the pre-commit hook runs clang-tidy locally on files under `src/`. It reads the working copy and filters warnings to the line numbers in the staged diff, so unstaged edits can affect the results.
+
+Linked worktrees share the hook. Set `NEXTCLOUD_BUILD_DIR` if your build directory differs from the configured relative path. To disable clang-tidy, configure the main checkout with `-DENABLE_CLANG_TIDY_PRE_COMMIT=OFF`.
+
+If SwiftLint is installed when you configure the main checkout, the hook also runs it locally on Swift files. Only warnings and errors on staged lines block commits. Like clang-tidy, SwiftLint reads the working copy. Configure with `-DENABLE_SWIFTLINT_PRE_COMMIT=OFF` to disable it.
+
 ## AI-assisted contributions
 
 Nextcloud allows contributions made with the help of AI tools. You are the author of everything you submit - AI assistance does not change that responsibility.

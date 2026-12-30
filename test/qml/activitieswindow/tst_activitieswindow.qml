@@ -136,6 +136,7 @@ Item {
             activityListView.currentIndex = 0;
             tryVerify(() => activityListView.currentItem !== null);
             tryVerify(() => activityListView.highlightItem !== null);
+            verify(activityListView.highlightItem.width < activityListView.currentItem.width);
 
             activitiesWindow.requestActivate();
             activityListView.forceActiveFocus();

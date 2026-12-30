@@ -3,6 +3,7 @@
 
 @preconcurrency import FileProvider
 import NextcloudKit
+import os
 
 ///
 /// The `NSFileProviderEnumerator` implementation that enumerates file-provider items and derives
@@ -57,6 +58,7 @@ public final class Enumerator: NSObject, NSFileProviderEnumerator, Sendable {
 
     /// Set by ``invalidate()``. A page handed over after that may never be ingested, so it is not marked as reported.
     let invalidation = InvalidationFlag()
+    let itemEnumerationGeneration = OSAllocatedUnfairLock<UUID?>(initialState: nil)
 
     /// See ``WorkingSetScanLimits``.
     let scanLimits: WorkingSetScanLimits

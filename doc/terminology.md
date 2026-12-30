@@ -73,11 +73,24 @@ File Provider uses its own vocabulary. Prefer these terms in the Swift package a
 | Term | Use it for |
 | --- | --- |
 | **domain** | A registered File Provider account scope. |
+| **binding** | The link between a File Provider domain and its remote root folder. The client records the server URL and DAV user ID when it registers the domain. |
 | **container** | An enumeration scope within a domain, such as root, working set, or trash. |
+| **account key** | The string (`Account.ncKitAccount`) the extension uses to look up an account's database records and NextcloudKit session. New domains use their domain identifier. Older domains keep the key derived from the original login name and server URL so signing in with an alias still finds pending uploads. |
 | **item** | A File Provider object identified by an item identifier. Use **file** or **folder** when its type matters. |
+| **receipt** | A local upload verification record that lets the extension check whether the server saved the file before retrying. A receipt alone does not confirm that the upload succeeded. |
 | **enumeration** | A File Provider request that lists items or reports changes. |
 | **enumerator** | The object handling an enumeration request. |
+| **working-set scan** | A check for remote changes to items that File Provider tracks. It can take several passes to check all relevant folders. |
+| **pass** | One attempt to scan the working set, starting at the account root. Each folder listing reads one directory and its immediate children. |
+| **listing budget** | The time a pass has to start new folder listings. Requests already in progress can finish after the budget expires. |
+| **cut pass** | A pass that defers one or more folder listings because its time budget expired. A failed request alone does not make a pass a cut pass. |
+| **deletion candidate** | An item missing from its previous folder that may have moved to a folder the scan has yet to check. |
+| **tombstone** | A metadata row marked as deleted and retained so the extension can report the deletion or restore the item if it finds it elsewhere. |
 | **change batch** | A group of item changes delivered in one enumeration response. |
+| **paginated listing** | A folder listing the extension retrieves in pages. Each page contains a subset of the items in the folder. |
+| **cached result set** | The folder contents the server saved to answer later page requests. If the server reads the folder again between pages, the pages can reflect different points in time. |
+| **pagination token** | A value the server returns so the extension can request more pages from the same cached result set. |
+| **page cursor** | The information File Provider passes back to the extension to request the next page. It includes the page position and, when available, the server's pagination token. |
 | **materialized** | An item in File Provider's local materialized set. This can include a downloaded file or a visited directory. |
 | **downloaded** | The local file-content flag used for a File Provider file. |
 | **visitedDirectory** | A directory that has been enumerated locally; it does not mean the directory was downloaded. |
@@ -86,6 +99,8 @@ File Provider uses its own vocabulary. Prefer these terms in the Swift package a
 | **keepDownloaded** | The stored intent behind “Always keep downloaded”; it is not the current downloaded or materialized state. |
 | **reported** | Item state an enumeration observer or a request's completion handler has handed to the framework. The metadata database keeps the revision of the last reported state as `reportedRevision`. |
 | **reconciled** | A directory whose listing the working-set scan compared with the stored rows, together with every materialized item below it. The metadata database keeps the etag and permissions at that moment, as the parent's listing reports them, as `scannedRemoteState`. |
+| **parked folder** | A folder whose path another folder has taken. The extension gives the original folder a temporary name in the metadata database and marks it as deleted. Its children stay associated with it in case a later listing finds it elsewhere. |
+| **holding path** | The temporary path of a parked folder or one of its descendants. It exists only in the metadata database. Parking does not move files on disk or on the server. |
 | **anchor** | The framework value passed between enumeration requests to identify where enumeration should continue. |
 | **store identity** | The random value a metadata database file receives when it is first opened. It is part of every anchor, so the anchors of a replaced file expire. |
 | **cursor** | The position within a stored change list or delivery session. |

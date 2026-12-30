@@ -6,17 +6,18 @@
 
 #include "accountstate.h"
 
-#include "accountmanager.h"
-#include "remotewipe.h"
 #include "account.h"
+#include "accountmanager.h"
+#include "configfile.h"
 #include "creds/abstractcredentials.h"
 #include "creds/httpcredentials.h"
+#include "folderman.h"
 #include "logger.h"
-#include "configfile.h"
+#include "networkjobs.h"
 #include "ocsnavigationappsjob.h"
 #include "ocsuserstatusconnector.h"
 #include "pushnotifications.h"
-#include "networkjobs.h"
+#include "remotewipe.h"
 #include "settings/migration.h"
 
 #include <QSettings>
@@ -45,7 +46,7 @@ AccountState::AccountState(const AccountPtr &account)
     , _waitingForNewCredentials(false)
     , _termsOfServiceChecker(_account)
     , _maintenanceToConnectedDelay(60000 + (QRandomGenerator::global()->generate() % (4 * 60000))) // 1-5min delay
-    , _remoteWipe(new RemoteWipe(_account))
+    , _remoteWipe(new RemoteWipe(_account, this))
     , _isDesktopNotificationsAllowed(true)
 {
     qRegisterMetaType<AccountState *>("AccountState*");
@@ -221,6 +222,28 @@ bool AccountState::isConnected() const
     return _state == Connected;
 }
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+bool AccountState::canDiscoverFileProviderDavUser(const ConnectionValidator *validator) const
+{
+    if (validator && (validator != _connectionValidator || isSignedOut())) {
+        return false;
+    }
+    if (_account->fileProviderDomainIdentifier().isEmpty() || _account->isPublicShareLink()) {
+        return false;
+    }
+    if (!ConfigFile().macFileProviderModeEnabled() || _account->credentials()->authType() != "webflow"_L1) {
+        return false;
+    }
+    // During a mode conflict, changing the account DAV root would also redirect classic sync.
+    for (const auto folder : FolderMan::instance()->map()) {
+        if (folder->accountState()->account() == _account) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
 bool AccountState::needsToSignTermsOfService() const
 {
     return _state == NeedToSignTermsOfService;
@@ -387,6 +410,12 @@ void AccountState::slotConnectionValidatorResult(ConnectionValidator::Status sta
         return;
     }
 
+    // Reauthentication schedules the previous validator for deletion. It can still finish first.
+    const auto validator = qobject_cast<ConnectionValidator *>(sender());
+    if (validator && validator != _connectionValidator) {
+        return;
+    }
+
     const auto oldConnectionValidatorStatus = _lastConnectionValidatorStatus;
     _lastConnectionValidatorStatus = status;
 
@@ -429,6 +458,11 @@ void AccountState::slotConnectionValidatorResult(ConnectionValidator::Status sta
             // Setup push notifications after a successful connection
             account()->trySetupPushNotifications();
         }
+#ifdef BUILD_FILE_PROVIDER_MODULE
+        if (validator && validator->hasValidatedFileProviderBinding()) {
+            Q_EMIT fileProviderBindingValidated();
+        }
+#endif
         break;
     case ConnectionValidator::Undefined:
     case ConnectionValidator::NotConfigured:
@@ -482,6 +516,9 @@ void AccountState::slotConnectionValidatorResult(ConnectionValidator::Status sta
 
 void AccountState::slotHandleRemoteWipeCheck()
 {
+    if (isSignedOut()) {
+        return;
+    }
     // make sure it changes account state and icons
     signOutByUi();
 
@@ -640,6 +677,13 @@ void AccountState::slotCheckServerAvailibility()
 
 void AccountState::slotPushNotificationsReady()
 {
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    // Push can authenticate with the previous credentials. Let the full connection
+    // check confirm the new login or DAV root before marking the account connected.
+    if ((state() == AskingCredentials || _account->fileProviderDomainNeedsReset()) && canDiscoverFileProviderDavUser()) {
+        return;
+    }
+#endif
     if (state() != AccountState::State::Connected) {
         setState(AccountState::State::Connected);
     }

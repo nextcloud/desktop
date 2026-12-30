@@ -124,8 +124,6 @@ set(client_SRCS
     ignorelisttablewidget.cpp
     lockwatcher.h
     lockwatcher.cpp
-    logbrowser.h
-    logbrowser.cpp
     networkinformation.h
     networkinformation.cpp
     networksettings.h
@@ -243,6 +241,9 @@ set(client_SRCS
     activity/activitydata.cpp
     activity/activitylistmodel.h
     activity/activitylistmodel.cpp
+    activity/folderreportingstate.h
+    activity/syncconflicttracker.cpp
+    activity/syncconflicttracker.h
     tray/asyncimageresponse.cpp
     tray/trayimageprovider.cpp
     tray/trayaccountmenupolicy.h
@@ -587,7 +588,9 @@ if(APPLE AND MACOS_USE_ICON_COMPOSER)
     compile_apple_icon_composer(
         "${CMAKE_SOURCE_DIR}/theme/colored/AppIcon.icon"
         "${CMAKE_CURRENT_BINARY_DIR}/AppIconCompiled"
-        APP_ICON)
+        APP_ICON
+        # Adds the file provider extension's logo symbol for MACOSX_BUNDLE_SYMBOL_NAME.
+        "${CMAKE_SOURCE_DIR}/shell_integration/MacOSX/NextcloudIntegration/FileProviderExt/Assets.xcassets")
 else()
     ecm_add_app_icon(APP_ICON ICONS "${OWNCLOUD_ICONS}" OUTFILE_BASENAME "${APPLICATION_ICON_NAME}")
 endif()
@@ -722,9 +725,14 @@ else()
         # Modern Icon Composer path also publishes CFBundleIconName so Finder
         # finds the asset in the bundle's Assets.car.
         set(MACOSX_BUNDLE_ICON_NAME_BLOCK "<key>CFBundleIconName</key>\n    <string>AppIcon</string>")
+        # Finder shows this symbol instead of the app icon for classic sync folders in its
+        # sidebar, because the FinderSync extension is part of this app.
+        set(MACOSX_BUNDLE_SYMBOL_NAME "FileProviderDomainSymbol")
     else()
         set(MACOSX_BUNDLE_ICON_FILE "${APPLICATION_ICON_NAME}.icns")
         set(MACOSX_BUNDLE_ICON_NAME_BLOCK "")
+        # Without an asset catalog, only system symbols are available.
+        set(MACOSX_BUNDLE_SYMBOL_NAME "cloud")
     endif()
 
     # Only Sparkle reads these keys.
@@ -872,18 +880,12 @@ if (WIN32)
     install(FILES $<TARGET_PDB_FILE:nextcloud> DESTINATION bin OPTIONAL)
 endif()
 
-# FIXME: The following lines are dup in src/gui and src/cmd because it needs to be done after both are installed
-#FIXME: find a nice solution to make the second if(BUILD_OWNCLOUD_OSX_BUNDLE) unnecessary
-# currently it needs to be done because the code right above needs to be executed no matter
-# if building a bundle or not and the install_qt4_executable needs to be called afterwards
-#
-# OSX: Run macdeployqt for src/gui and for src/cmd using the -executable option
 if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
-    # macdeployqt (POST_BUILD) replaces the build-tree RPATH with @loader_path/../Frameworks.
-    # Setting BUILD_WITH_INSTALL_RPATH prevents CMake from separately tracking the build-tree
-    # RPATH and then trying to delete it at cmake --install time (which would fail because
-    # macdeployqt has already removed it).
+    # macdeployqt resolves @rpath dependencies through the executable's run paths,
+    # even when -libpath points at the sync libraries. It replaces this path with
+    # the bundle's Frameworks directory, so CMake must leave it alone at install time.
     set_target_properties(nextcloud PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE)
+    set_property(TARGET nextcloud APPEND PROPERTY INSTALL_RPATH "$<TARGET_FILE_DIR:nextcloudsync>")
 
     get_target_property (QT_QMAKE_EXECUTABLE Qt::qmake IMPORTED_LOCATION)
     get_filename_component(QT_BIN_DIR "${QT_QMAKE_EXECUTABLE}" DIRECTORY)
@@ -896,8 +898,6 @@ if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
         OUTPUT_STRIP_TRAILING_WHITESPACE
     )
 
-    set(cmd_NAME ${APPLICATION_EXECUTABLE}cmd)
-
     if(CMAKE_BUILD_TYPE MATCHES Debug)
         set(NO_STRIP "-no-strip")
     else()
@@ -905,11 +905,23 @@ if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
     endif()
 
     if(BUILD_COMMAND_LINE_CLIENT)
-        set(DEPLOY_CMD_EXECUTABLE "-executable=$<TARGET_FILE_DIR:nextcloud>/${cmd_NAME}")
+        # macdeployqt rewrites the CLI in place. Keep the link dependency on
+        # the original so only a rebuilt CLI triggers another deployment.
+        set_property(TARGET nextcloud APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:nextcloudcmd>")
+        add_custom_command(TARGET nextcloud POST_BUILD
+            COMMAND
+                "${CMAKE_COMMAND}"
+                -E
+                copy
+                "$<TARGET_FILE:nextcloudcmd>"
+                "$<TARGET_FILE_DIR:nextcloud>"
+            VERBATIM
+        )
+        set(DEPLOY_CMD_EXECUTABLE "-executable=$<TARGET_FILE_DIR:nextcloud>/$<TARGET_FILE_NAME:nextcloudcmd>")
     else()
         set(DEPLOY_CMD_EXECUTABLE "")
         # The bundle of an incremental build may still contain it from an earlier configuration.
-        file(REMOVE "${BIN_OUTPUT_DIRECTORY}/${OWNCLOUD_OSX_BUNDLE}/Contents/MacOS/${cmd_NAME}")
+        file(REMOVE "${BIN_OUTPUT_DIRECTORY}/${OWNCLOUD_OSX_BUNDLE}/Contents/MacOS/${APPLICATION_EXECUTABLE}cmd")
     endif()
 
     add_custom_command(TARGET nextcloud POST_BUILD
@@ -926,6 +938,17 @@ if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
         COMMENT "Running macdeployqt..."
         VERBATIM
     )
+
+    # macdeployqt can report unresolved libraries and still exit successfully.
+    install(CODE [[
+        get_filename_component(bundle "$<TARGET_BUNDLE_DIR:nextcloud>" NAME)
+        set(frameworks "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/${bundle}/Contents/Frameworks")
+        foreach(library IN ITEMS "$<TARGET_SONAME_FILE_NAME:nextcloudsync>" "$<TARGET_SONAME_FILE_NAME:nextcloud_csync>")
+            if(NOT EXISTS "${frameworks}/${library}")
+                message(FATAL_ERROR "Missing sync library in the installed bundle: ${frameworks}/${library}")
+            endif()
+        endforeach()
+    ]])
 endif()
 
 if(NOT BUILD_OWNCLOUD_OSX_BUNDLE AND NOT WIN32)

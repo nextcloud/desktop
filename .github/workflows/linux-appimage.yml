@@ -14,7 +14,7 @@ jobs:
     if: "${{ github.event.action != 'closed' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'os: :penguin: Linux') }}"
     name: Linux Appimage Package
     runs-on: ubuntu-latest
-    container: ghcr.io/nextcloud/continuous-integration-client-appimage-qt6:client-appimage-el9-6.11.2-4
+    container: ghcr.io/nextcloud/continuous-integration-client-appimage-qt6:client-appimage-el9-35.1-6.11.2-1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,6 +29,18 @@ jobs:
           PR_ID: ${{ github.event.number }}
         run: |
             BUILDNR=${GITHUB_RUN_ID} VERSION_SUFFIX=${GITHUB_HEAD_REF} BUILD_UPDATER=ON DESKTOP_CLIENT_ROOT=`pwd` EXECUTABLE_NAME=nextcloud QT_BASE_DIR=/root/linux-gcc-x86_64 /bin/bash -c "./admin/linux/build-appimage.sh"
+
+      - name: Check that the AppImage leaves GBM and Expat to the host
+        env:
+          APPIMAGE_NAME: ${{ steps.build-appimage.outputs.APPIMAGE_NAME }}
+        run: |
+          cd "$(mktemp -d)"
+          "$GITHUB_WORKSPACE/$APPIMAGE_NAME" --appimage-extract > /dev/null
+          unexpected=$(find squashfs-root -name 'libgbm.so*' -o -name 'libexpat.so*')
+          if [ -n "$unexpected" ]; then
+            echo "Unexpected bundled libraries: $unexpected" >&2
+            exit 1
+          fi
 
       - name: Upload AppImage artifact
         id: upload-appimage

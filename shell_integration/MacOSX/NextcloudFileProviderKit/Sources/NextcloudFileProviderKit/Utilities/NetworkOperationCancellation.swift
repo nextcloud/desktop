@@ -91,7 +91,13 @@ final class NetworkOperationCancellation: @unchecked Sendable {
         if progress.isCancelled {
             cancel()
         }
-        defer { finish() }
+        defer {
+            // The worker can observe Progress cancellation before its handler runs.
+            if progress.isCancelled {
+                cancel()
+            }
+            finish()
+        }
         return await withTaskCancellationHandler {
             await task.value
         } onCancel: {

@@ -5,6 +5,8 @@
 
 #include "browserreauthcontroller.h"
 
+#include "account.h"
+
 #include <QCoreApplication>
 
 namespace OCC {
@@ -73,7 +75,7 @@ void BrowserReAuthController::start()
         return;
     }
 
-    _flow2Auth = std::make_unique<Flow2Auth>(_account, this);
+    _flow2Auth = std::make_unique<Flow2Auth>(_account, this, _account->userFromCredentials());
     connect(_flow2Auth.get(), &Flow2Auth::result, this, &BrowserReAuthController::slotAuthResult, Qt::QueuedConnection);
     connect(_flow2Auth.get(), &Flow2Auth::statusChanged, this, &BrowserReAuthController::slotStatusChanged);
     _flow2Auth->start();

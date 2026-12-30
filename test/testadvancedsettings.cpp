@@ -5,6 +5,7 @@
 
 #include "advancedsettings.h"
 
+#include "application.h"
 #include "configfile.h"
 #include "logger.h"
 
@@ -14,16 +15,28 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QMessageBox>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <memory>
+
 using namespace Qt::StringLiterals;
 
 namespace OCC
 {
+
+class ApplicationTestAccess
+{
+public:
+    static std::unique_ptr<Application> createForCommandLineOptions(int &argc, char **argv)
+    {
+        return std::unique_ptr<Application>{new Application(argc, argv, Application::StartupMode::OptionsOnly)};
+    }
+};
 
 class AdvancedSettingsTestAccess
 {
@@ -43,7 +56,11 @@ class TestAdvancedSettings : public QObject
     Q_OBJECT
 
     QTemporaryDir _configDir;
-    QTemporaryDir _temporaryLogRoot;
+    const QByteArray _startupSecret = "diagnostic-placeholder"_ba;
+    QList<QByteArray> _arguments;
+    QList<char *> _argv;
+    int _argc = 0;
+    std::unique_ptr<Application> _application;
 
     // Closes the next modal dialog once the event loop runs, so a message box cannot block the test.
     void closeNextModalDialog(bool &dialogShown)
@@ -66,40 +83,93 @@ class TestAdvancedSettings : public QObject
         button->click();
     }
 
+    void createArchiveAt(const QString &destination)
+    {
+        auto settings = AdvancedSettings{};
+        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
+            completion(destination);
+        });
+        auto confirmationShown = false;
+        closeNextModalDialog(confirmationShown);
+        clickCreateDebugArchive(settings);
+        QVERIFY(confirmationShown);
+    }
+
+    void verifyStartupParameters(const KZip &zip) const
+    {
+        const auto parameters = zip.directory()->file(u"_client_parameters.txt"_s);
+        QVERIFY(parameters);
+        const auto data = parameters->data();
+        const auto options = data.split(' ');
+        QVERIFY(options.contains("--background"_ba));
+        QVERIFY(options.contains("--logflush"_ba));
+        QVERIFY(!options.contains("--debug"_ba));
+        QVERIFY(!data.contains(_startupSecret));
+    }
+
+    void createAndVerifyStartupArchive(const QString &logFileName, const QByteArray &logContents)
+    {
+        const auto destination = _configDir.filePath(u"diagnostics.zip"_s);
+        createArchiveAt(destination);
+        auto zip = KZip{destination};
+        QVERIFY2(zip.open(QIODevice::ReadOnly), qPrintable(zip.errorString()));
+        QVERIFY(zip.directory()->entry(u"_client_buildinfo.txt"_s));
+        const auto archivedLog = zip.directory()->file(u"logs/"_s + logFileName);
+        QVERIFY(archivedLog);
+        QVERIFY(archivedLog->data().contains(logContents));
+        verifyStartupParameters(zip);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
         Q_INIT_RESOURCE(resources);
+        Q_INIT_RESOURCE(theme);
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
         QVERIFY(_configDir.isValid());
-        ConfigFile::setConfDir(_configDir.path());
-        QVERIFY(_temporaryLogRoot.isValid());
-        QVERIFY(qputenv("TMPDIR", QFile::encodeName(_temporaryLogRoot.path())));
-        QVERIFY(qputenv("TMP", QFile::encodeName(_temporaryLogRoot.path())));
-        QCOMPARE(QDir::temp().canonicalPath(), QDir(_temporaryLogRoot.path()).canonicalPath());
+
+        _arguments = {
+            "AdvancedSettingsTest"_ba,
+            "-platform"_ba,
+            "offscreen"_ba,
+            "--background"_ba,
+            "--logflush"_ba,
+            "--apppassword="_ba + _startupSecret,
+            "--confdir"_ba,
+            QFile::encodeName(_configDir.path()),
+        };
+        _argv.reserve(_arguments.size() + 1);
+        for (auto &argument : _arguments) {
+            _argv.append(argument.data());
+        }
+        _argv.append(nullptr);
+        _argc = static_cast<int>(_arguments.size());
+        _application = ApplicationTestAccess::createForCommandLineOptions(_argc, _argv.data());
     }
 
-    void chosenLocationReceivesTheArchive()
+    void chosenLocationReceivesRedactedStartupDiagnostics()
     {
-        QTemporaryDir destinationDir;
-        QVERIFY(destinationDir.isValid());
-        const auto destination = destinationDir.filePath(u"debug.zip"_s);
-
-        AdvancedSettings settings;
-        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
-            completion(destination);
+        const auto logger = Logger::instance();
+        const auto previousLogDebug = logger->logDebug();
+        const auto closeLog = qScopeGuard([logger, previousLogDebug] {
+            logger->configureLogOutput({}, {}, ConfigFile().logExpire());
+            logger->setLogDebug(previousLogDebug);
         });
 
-        auto confirmationShown = false;
-        closeNextModalDialog(confirmationShown);
-        clickCreateDebugArchive(settings);
+        const auto forwardedOptions = QStringList{u"AdvancedSettingsTest"_s, u"--logwindow"_s, u"--debug"_s};
+        QVERIFY(QMetaObject::invokeMethod(_application.get(), "slotActivateRequestedMessage", Qt::DirectConnection, forwardedOptions, QString{}));
+        QVERIFY(_application->debugMode());
 
-        QVERIFY(confirmationShown);
-        KZip zip(destination);
-        QVERIFY(zip.open(QIODevice::ReadOnly));
-        QVERIFY(zip.directory()->entry(u"_client_parameters.txt"_s));
-        QVERIFY(zip.directory()->entry(u"_client_buildinfo.txt"_s));
+        QCOMPARE(logger->logDir(), ConfigFile().logDir());
+        auto log = QFile{logger->logFile()};
+        QVERIFY2(log.open(QIODevice::ReadOnly), qPrintable(log.errorString()));
+        const auto logContents = log.readAll();
+        QVERIFY(logContents.contains("--logflush"_ba));
+        QVERIFY(!logContents.contains(_startupSecret));
+        log.close();
+
+        createAndVerifyStartupArchive(QFileInfo(log).fileName(), logContents);
     }
 
     // Like the macOS sandbox, which grants access to the chosen file only, nothing may be created or removed next to it.
@@ -131,7 +201,7 @@ private Q_SLOTS:
 
         KZip zip(destination);
         QVERIFY(zip.open(QIODevice::ReadOnly));
-        QVERIFY(zip.directory()->entry(u"_client_parameters.txt"_s));
+        QVERIFY(zip.directory()->entry(u"_client_buildinfo.txt"_s));
         QCOMPARE(QDir(destinationDir.path()).entryList(QDir::Files | QDir::Hidden), QStringList{u"debug.zip"_s});
     }
 
@@ -213,80 +283,39 @@ private Q_SLOTS:
         QVERIFY(!QFile::exists(destination));
     }
 
-    void archivePreservesTemporaryCapture_data()
+    void forwardedLogPathPreservesUnicode()
     {
-        QTest::addColumn<bool>("restoreRegularLogging");
-        QTest::newRow("active temporary logging") << false;
-        QTest::newRow("regular logging restored") << true;
+        const auto logPath = _configDir.filePath(u"p\u0159\u00EDloha.log"_s);
+        const auto logger = Logger::instance();
+        const auto closeLog = qScopeGuard([logger] {
+            logger->setLogFile({});
+        });
+
+        const auto message = u"MSG_PARSEOPTIONS:nextcloud|-l|--logfile|"_s + logPath;
+        QVERIFY(QMetaObject::invokeMethod(_application.get(), "slotParseMessage", Qt::DirectConnection, message.toUtf8()));
+        QCOMPARE(logger->logFile(), logPath);
     }
 
-    void archivePreservesTemporaryCapture()
+    void archiveIncludesExplicitLogFile()
     {
-        QFETCH(bool, restoreRegularLogging);
-        constexpr int retentionHours = 24;
-        QTemporaryDir destinationDir;
-        QVERIFY(destinationDir.isValid());
-        const auto regularLogDir = destinationDir.filePath(u"regular"_s);
-        auto logger = Logger::instance();
-        const auto closeLogs = qScopeGuard([logger] {
-            logger->configureLogOutput({}, {}, retentionHours, false);
+        const auto logPath = _configDir.filePath(u"client.log"_s);
+        const auto logger = Logger::instance();
+        const auto closeLog = qScopeGuard([logger] {
+            logger->configureLogOutput({}, {}, ConfigFile().logExpire());
         });
-        logger->configureLogOutput({}, regularLogDir, retentionHours, true);
-        QCOMPARE(logger->logDir(), logger->temporaryFolderLogDirPath());
+        QCOMPARE(logger->configureLogOutput(logPath, {}, ConfigFile().logExpire()), logPath);
+        const auto message = u"Explicit log entry for the debug archive"_s;
+        logger->doLog(QtWarningMsg, QMessageLogContext(), message);
 
-        const auto temporaryDir = QDir(logger->logDir());
-        const auto fileName = u"capture_nextcloud.log.0"_s;
-        const auto temporaryContents = QByteArray("temporary capture");
-        QFile temporaryFile(temporaryDir.filePath(fileName));
-        QVERIFY(temporaryFile.open(QIODevice::WriteOnly));
-        QCOMPARE(temporaryFile.write(temporaryContents), temporaryContents.size());
-        temporaryFile.close();
-
-        QFile auditLog(temporaryDir.filePath(u"capture_permanent_delete.log.0"_s));
-        QVERIFY(auditLog.open(QIODevice::WriteOnly));
-        QVERIFY(auditLog.write("deletion audit") > 0);
-        auditLog.close();
-
-        QFile oldArchive(temporaryDir.filePath(u"old-debug.zip"_s));
-        QVERIFY(oldArchive.open(QIODevice::WriteOnly));
-        oldArchive.close();
-
-        const auto regularContents = QByteArray("regular capture");
-        if (restoreRegularLogging) {
-            logger->configureLogOutput({}, regularLogDir, retentionHours, false);
-            QCOMPARE(logger->logDir(), regularLogDir);
-            QFile regularFile(QDir(regularLogDir).filePath(fileName));
-            QVERIFY(regularFile.open(QIODevice::WriteOnly));
-            QCOMPARE(regularFile.write(regularContents), regularContents.size());
-        }
-
-        const auto destination = destinationDir.filePath(u"debug.zip"_s);
-        AdvancedSettings settings;
-        AdvancedSettingsTestAccess::setDebugArchiveLocationPicker(settings, [&destination](const auto &completion) {
-            completion(destination);
-        });
-        auto confirmationShown = false;
-        closeNextModalDialog(confirmationShown);
-        clickCreateDebugArchive(settings);
-        QVERIFY(confirmationShown);
-
+        const auto destination = _configDir.filePath(u"explicit-log.zip"_s);
+        createArchiveAt(destination);
         KZip zip(destination);
         QVERIFY(zip.open(QIODevice::ReadOnly));
-        const auto activeLog = zip.directory()->file(u"logs/"_s + fileName);
-        QVERIFY(activeLog);
-        QCOMPARE(activeLog->data(), restoreRegularLogging ? regularContents : temporaryContents);
-        if (restoreRegularLogging) {
-            const auto temporaryLog = zip.directory()->file(u"temporary-logs/"_s + fileName);
-            QVERIFY(temporaryLog);
-            QCOMPARE(temporaryLog->data(), temporaryContents);
-            QVERIFY(zip.directory()->entry(u"temporary-logs/capture_permanent_delete.log.0"_s));
-            QVERIFY(!zip.directory()->entry(u"temporary-logs/old-debug.zip"_s));
-        } else {
-            QVERIFY(zip.directory()->entry(u"logs/old-debug.zip"_s));
-            QVERIFY(!zip.directory()->entry(u"temporary-logs"_s));
-        }
+        const auto archivedLog = zip.directory()->file(QFileInfo(logPath).fileName());
+        QVERIFY(archivedLog);
+        QVERIFY(archivedLog->data().contains(message.toUtf8()));
     }
 };
 
-QTEST_MAIN(TestAdvancedSettings)
+QTEST_APPLESS_MAIN(TestAdvancedSettings)
 #include "testadvancedsettings.moc"

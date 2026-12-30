@@ -21,6 +21,9 @@ on:
       buildFileProviderModule:
         type: string
         required: true
+      buildCommandLineClient:
+        type: string
+        required: true
 
 jobs:
   build:
@@ -59,7 +62,14 @@ jobs:
       - name: Build nextcloud-client
         run: |
           export CMAKE_TEST_LAUNCHER="/bin/sh;$PWD/.github/scripts/run-macos-test.sh"
-          python "${{ inputs.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ inputs.CRAFT_MASTER_CONFIG }}" --target ${{ inputs.CRAFT_TARGET }} -c --options nextcloud-client.srcDir=${{ github.workspace }} --options nextcloud-client.buildFileProviderModule=${{ inputs.buildFileProviderModule }} nextcloud-client
+          python "${{ inputs.CRAFT_MASTER_LOCATION }}/CraftMaster.py" \
+            --config "${{ inputs.CRAFT_MASTER_CONFIG }}" \
+            --target ${{ inputs.CRAFT_TARGET }} \
+            -c \
+            --options "nextcloud-client.srcDir=${{ github.workspace }}" \
+            --options "nextcloud-client.buildFileProviderModule=${{ inputs.buildFileProviderModule }}" \
+            --options "nextcloud-client.args=-DBUILD_COMMAND_LINE_CLIENT=${{ inputs.buildCommandLineClient }}" \
+            nextcloud-client
 
       # tar keeps the symbolic links and executable permissions that a zipped artifact would lose
       - name: Archive Craft directories containing the built client

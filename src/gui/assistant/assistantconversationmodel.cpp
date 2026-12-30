@@ -78,6 +78,18 @@ void AssistantConversationModel::prepend(const QJsonObject &conversation, qint64
     endInsertRows();
 }
 
+void AssistantConversationModel::remove(const qint64 conversationId)
+{
+    const auto it = std::ranges::find(std::as_const(_items), conversationId, &Item::conversationId);
+    if (it == _items.cend()) {
+        return;
+    }
+    const auto row = static_cast<int>(std::distance(_items.cbegin(), it));
+    beginRemoveRows({}, row, row);
+    _items.removeAt(row);
+    endRemoveRows();
+}
+
 void AssistantConversationModel::clear()
 {
     if (_items.isEmpty()) {

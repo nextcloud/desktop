@@ -23,21 +23,22 @@ class QWindow;
 class QQuickWindow;
 class QGuiApplication;
 
-namespace OCC {
+namespace OCC
+{
 
 class AccessManagerFactory : public QQmlNetworkAccessManagerFactory
 {
 public:
     AccessManagerFactory();
 
-    QNetworkAccessManager* create(QObject *parent) override;
+    QNetworkAccessManager *create(QObject *parent) override;
 };
 
 #ifdef Q_OS_MACOS
 #if __MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_X_VERSION_10_14
 enum MacNotificationAuthorizationOptions {
     Default = 0,
-    Provisional
+    Provisional,
 };
 
 void setUserNotificationCenterDelegate();
@@ -72,13 +73,27 @@ public:
     static Systray *instance();
     ~Systray() override;
 
-    enum class TaskBarPosition { Bottom, Left, Top, Right };
+    enum class TaskBarPosition {
+        Bottom,
+        Left,
+        Top,
+        Right,
+    };
     Q_ENUM(TaskBarPosition);
 
-    enum class NotificationPosition { Default, TopLeft, TopRight, BottomLeft, BottomRight };
+    enum class NotificationPosition {
+        Default,
+        TopLeft,
+        TopRight,
+        BottomLeft,
+        BottomRight,
+    };
     Q_ENUM(NotificationPosition);
 
-    enum class WindowPosition { Default, Center };
+    enum class WindowPosition {
+        Default,
+        Center,
+    };
     Q_ENUM(WindowPosition);
 
     /** @brief Actions offered by the global tray synchronization control. */
@@ -90,7 +105,10 @@ public:
     };
     Q_ENUM(SyncControlState);
 
-    enum class FileDetailsPage { Activity, Sharing };
+    enum class FileDetailsPage {
+        Activity,
+        Sharing,
+    };
     Q_ENUM(FileDetailsPage);
 
     /**
@@ -114,7 +132,7 @@ public:
 
     bool raiseDialogs();
 
-    [[nodiscard]] QQmlApplicationEngine* trayEngine() const;
+    [[nodiscard]] QQmlApplicationEngine *trayEngine() const;
 
 Q_SIGNALS:
     void openAccountWizard();
@@ -161,6 +179,7 @@ public Q_SLOTS:
     void showTrayPopup(OCC::Systray::WindowPosition position = OCC::Systray::WindowPosition::Default);
     void hideWindow();
     void showActivitiesWindow(int userIndex = -1);
+    void toggleActivitiesWindow();
     void showAssistantWindow(int userIndex = -1);
     void showSearchWindow(int userIndex = -1);
     void showUserStatusWindow(int userIndex);
@@ -172,9 +191,12 @@ public Q_SLOTS:
     void createFileActivityDialog(const QString &localPath);
     void showFileActionsDialog(const QString &localPath);
 
-    #ifdef BUILD_FILE_PROVIDER_MODULE
+#ifdef BUILD_FILE_PROVIDER_MODULE
 
-    void slotShowFileProviderFileActionsDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier);
+    void slotShowFileProviderFileActionsDialog(const QString &fileId,
+                                               const QString &localPath,
+                                               const QString &remoteItemPath,
+                                               const QString &fileProviderDomainIdentifier);
 
     /**
      * @brief Opens unified sharing for a file provider item.
@@ -183,9 +205,12 @@ public Q_SLOTS:
      * @param remoteItemPath The server-side path of the item.
      * @param fileProviderDomainIdentifier The file provider domain identifier for the account that owns the item.
      */
-    void slotShowFileProviderUnifiedSharingDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier);
+    void slotShowFileProviderUnifiedSharingDialog(const QString &fileId,
+                                                  const QString &localPath,
+                                                  const QString &remoteItemPath,
+                                                  const QString &fileProviderDomainIdentifier);
 
-    #endif
+#endif
 
     void presentShareViewInTray(const QString &localPath);
     void presentFileActionsViewInSystray(const QString &localPath);
@@ -201,7 +226,9 @@ private:
     static Systray *_instance;
     Systray();
 
+#ifndef Q_OS_MACOS
     void setupContextMenu();
+#endif
     void createFileDetailsDialog(const QString &localPath, FileDetailsPage page, const QString &fileId = {});
 
     /**
@@ -210,17 +237,24 @@ private:
     void createUnifiedSharingDialog(const AccountPtr &account, const QString &localPath, const QString &fileId, const QString &remotePath);
     void createFileActionsDialog(const QString &localPath);
 
-    #ifdef BUILD_FILE_PROVIDER_MODULE
+#ifdef BUILD_FILE_PROVIDER_MODULE
 
-    void createFileProviderFileActionsDialog(const QString &fileId, const QString &localPath, const QString &remoteItemPath, const QString &fileProviderDomainIdentifier);
+    void createFileProviderFileActionsDialog(const QString &fileId,
+                                             const QString &localPath,
+                                             const QString &remoteItemPath,
+                                             const QString &fileProviderDomainIdentifier);
 
-    #endif
+#endif
 
     /**
-     * @param fileId This is optional and null by default. Only when there are no synchronization folders configured (for example when only a file provider is used) is this value required.
+     * @param fileId This is optional and null by default. Only when there are no synchronization folders configured (for example when only a file provider is
+     * used) is this value required.
      * @param remoteItemPath The server-side path of the item. Used as a fallback to determine the success response URL when no sync folder is configured.
      */
-    void createFileActionsDialogWithAccountState(const QString &localPath, AccountState *accountState, const QString &fileId = {}, const QString &remoteItemPath = {});
+    void createFileActionsDialogWithAccountState(const QString &localPath,
+                                                 AccountState *accountState,
+                                                 const QString &fileId = {},
+                                                 const QString &remoteItemPath = {});
 
     [[nodiscard]] QScreen *currentScreen() const;
     [[nodiscard]] QRect currentScreenRect() const;
@@ -229,7 +263,8 @@ private:
     [[nodiscard]] QPoint calcTrayIconCenter() const;
     [[nodiscard]] TaskBarPosition taskbarOrientation() const;
     [[nodiscard]] QRect computeWindowRect(int spacing, const QPoint &topLeft, const QPoint &bottomRight) const;
-    [[nodiscard]] QPoint computeNotificationPosition(int width, int height, int spacing = 20, NotificationPosition position = NotificationPosition::Default) const;
+    [[nodiscard]] QPoint
+    computeNotificationPosition(int width, int height, int spacing = 20, NotificationPosition position = NotificationPosition::Default) const;
 
     bool _isOpen = false;
     bool _isTrayContextMenuVisible = false;
@@ -253,10 +288,8 @@ private:
 /** @brief Returns the palette used to tint native Qt tray menu icons. */
 QPalette nativeMenuIconPalette(const QMenu *menu);
 void setupQtTrayContextMenu(QMenu *menu, Systray *systray);
-bool showQtTrayPopup(Systray *systray, const QRect &iconRect, Systray::WindowPosition position);
-void hideQtTrayPopup();
 #endif
 
 } // namespace OCC
 
-#endif //SYSTRAY_H
+#endif // SYSTRAY_H

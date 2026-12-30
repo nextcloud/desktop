@@ -32,7 +32,6 @@
 #include "governance/governancelabelslistmodel.h"
 #include "guiutility.h"
 #include "integration/fileactionsmodel.h"
-#include "logbrowser.h"
 #include "logger.h"
 #include "notificationsoundplayer.h"
 #include "openfilemanager.h"
@@ -73,10 +72,6 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 
-#ifdef Q_OS_MACOS
-#include "foregroundbackground_interface.h"
-#endif
-
 #ifdef BUILD_FILE_PROVIDER_MODULE
 #include "libsync/networkjobs.h"
 #include "macOS/fileprovider.h"
@@ -95,7 +90,6 @@ ownCloudGui::ownCloudGui(Application *parent)
     : QObject(parent)
     , _tray(nullptr)
     , _settingsDialog(nullptr)
-    , _logBrowser(nullptr)
 #ifdef WITH_LIBCLOUDPROVIDERS
     , _bus(QDBusConnection::sessionBus())
 #endif
@@ -255,6 +249,8 @@ void ownCloudGui::slotTrayClicked(QSystemTrayIcon::ActivationReason reason)
     const auto currentUser = UserModel::instance()->currentUser();
     if (reason == QSystemTrayIcon::DoubleClick && currentUser && currentUser->hasLocalFolder()) {
         currentUser->openLocalFolder();
+    } else if (reason == QSystemTrayIcon::MiddleClick && !AccountManager::instance()->accounts().isEmpty()) {
+        _tray->toggleActivitiesWindow();
     } else if (TrayActivationPolicy::opensPrimaryPopup(reason)) {
 #ifdef Q_OS_MACOS
         // Focus loss can hide the popup before Qt emits the icon activation.
@@ -685,11 +681,6 @@ void ownCloudGui::slotShowSettings()
         _settingsDialog = new SettingsDialog(this);
         _settingsDialog->setAttribute(Qt::WA_DeleteOnClose, true);
 
-#ifdef Q_OS_MACOS
-        auto *fgbg = new ForegroundBackground();
-        _settingsDialog->installEventFilter(fgbg);
-#endif
-
         connect(_tray.data(), &Systray::hideSettingsDialog,
                 _settingsDialog.data(), &SettingsDialog::close);
 
@@ -740,29 +731,9 @@ void ownCloudGui::slotShowSyncProtocol()
 
 void ownCloudGui::slotShutdown()
 {
-    // explicitly close windows. This is somewhat of a hack to ensure
-    // that saving the geometries happens ASAP during a OS shutdown
-    // those do delete on close
+    // Save the settings window geometry before the OS shuts down.
     if (!_settingsDialog.isNull()) {
         _settingsDialog->close();
-    }
-    if (!_logBrowser.isNull()) {
-        _logBrowser->deleteLater();
-    }
-}
-
-void ownCloudGui::slotToggleLogBrowser()
-{
-    if (_logBrowser.isNull()) {
-        // init the log browser.
-        _logBrowser = new LogBrowser;
-        // ## TODO: allow new log name maybe?
-    }
-
-    if (_logBrowser->isVisible()) {
-        _logBrowser->hide();
-    } else {
-        raiseDialog(_logBrowser);
     }
 }
 

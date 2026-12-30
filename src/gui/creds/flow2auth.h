@@ -33,7 +33,7 @@ public:
         statusCopyLinkToClipboard
     };
 
-    Flow2Auth(Account *account, QObject *parent);
+    Flow2Auth(Account *account, QObject *parent, const QString &expectedLogin = {});
     ~Flow2Auth() override;
 
     enum Result { NotSupported,
@@ -64,8 +64,11 @@ private Q_SLOTS:
 private:
     void fetchNewToken(const TokenAction action);
     [[nodiscard]] QJsonObject handleResponse(QNetworkReply *reply);
+    void acceptLogin(const QUrl &serverUrl, const QString &loginName, const QString &appPassword);
+    void checkAccountUser(const QUrl &serverUrl, const QString &loginName, const QString &appPassword);
 
     Account *_account;
+    const QString _expectedLogin;
     QUrl _loginUrl;
     QString _pollToken;
     QString _pollEndpoint;

@@ -32,12 +32,17 @@ extension DatabaseTestSuites {
 
         @discardableResult
         private func list(_ directory: SendableItemMetadata, children: [SendableItemMetadata]) -> ChangeSet? {
-            manager.depth1ReadUpdateItemMetadatas(
+            try? manager.reconcileDepth1Read(
                 account: account.ncKitAccount,
                 serverUrl: directory.serverUrl + "/" + directory.fileName,
                 updatedMetadatas: [directory] + children,
-                keepExistingDownloadState: true
-            )
+                keepExistingDownloadState: true,
+                preserveDeletedTarget: false,
+                recordVisit: true,
+                listedWithoutStoredRow: [],
+                storedAtListingStart: nil,
+                readStartedAt: Date()
+            ).changes
         }
 
         @Test func aPaginatedListingTombstonesTheChildrenNoPageReturned() throws {
@@ -63,7 +68,7 @@ extension DatabaseTestSuites {
             keptAsListed.syncTime = Date() // A page's rows are converted, and stamped, after the listing started.
             _ = manager.persistPaginatedMetadata(target: nil, children: [keptAsListed])
 
-            let tombstoned = try #require(manager.deleteChildrenNotListed(of: directory.serverUrl + "/" + directory.fileName, account: account.ncKitAccount, since: listingStart))
+            let tombstoned = try #require(manager.deleteChildrenNotListed(of: directory.serverUrl + "/" + directory.fileName, account: account.ncKitAccount, since: listingStart, syncTimeCorrection: manager.syncTimeCorrection))
 
             #expect(Set(tombstoned.map(\.ocId)) == ["gone", "goneDir"])
             for ocId in ["gone", "goneDir"] {
@@ -83,7 +88,32 @@ extension DatabaseTestSuites {
             try manager.insertForTesting(directory)
             try manager.breakTableForTesting(ItemMetadataRecord.databaseTableName)
 
-            #expect(manager.deleteChildrenNotListed(of: directory.serverUrl + "/" + directory.fileName, account: account.ncKitAccount, since: Date()) == nil)
+            #expect(manager.deleteChildrenNotListed(of: directory.serverUrl + "/" + directory.fileName, account: account.ncKitAccount, since: Date(), syncTimeCorrection: manager.syncTimeCorrection) == nil)
+        }
+
+        @Test func aPaginatedListingWhichStartedLaterThanNowTombstonesNothing() throws {
+            let directory = makeDirectory(ocId: "dir", fileName: "Dir")
+            var listed = makeChild(ocId: "listed", fileName: "listed.txt", of: directory)
+            listed.syncTime = Date() // A page wrote it while the clock was ahead, and the store set its stamp back to the current time.
+            for row in [directory, listed] {
+                try manager.insertForTesting(row)
+            }
+            let listingStart = Date(timeIntervalSinceNow: 600)
+
+            #expect(manager.deleteChildrenNotListed(of: directory.serverUrl + "/" + directory.fileName, account: account.ncKitAccount, since: listingStart, syncTimeCorrection: manager.syncTimeCorrection) == nil)
+            #expect(manager.itemMetadata(ocId: "listed")?.deleted == false)
+        }
+
+        @Test func aPaginatedListingWhichStartedBeforeTheStoreSetStampsBackTombstonesNothing() throws {
+            let directory = makeDirectory(ocId: "dir", fileName: "Dir")
+            let listed = makeChild(ocId: "listed", fileName: "listed.txt", of: directory) // A page returned it, and the store set its stamp back to before the listing start.
+            for row in [directory, listed] {
+                try manager.insertForTesting(row)
+            }
+            let correctionAtListingStart = UUID()
+
+            #expect(manager.deleteChildrenNotListed(of: directory.serverUrl + "/" + directory.fileName, account: account.ncKitAccount, since: Date(), syncTimeCorrection: correctionAtListingStart) == nil)
+            #expect(manager.itemMetadata(ocId: "listed")?.deleted == false)
         }
 
         @Test func aMissingChildIsReportedUntilItsDeletionIsAcknowledged() throws {

@@ -1,8 +1,10 @@
 //  SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+import FileProvider
 import Foundation
 @testable import NextcloudFileProviderKit
+import NextcloudFileProviderKitMocks
 import XCTest
 
 final class AccountTests: NextcloudFileProviderKitTestCase {
@@ -96,6 +98,30 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
             user: "user", id: "userId", serverUrl: "https://example.net", password: "password"
         )
         XCTAssertNotEqual(account1, account3)
+    }
+
+    func testLoginAliasKeepsTheOriginalKeyOnlyForTheSameServerAndDAVUser() {
+        let domain = NSFileProviderDomainIdentifier(UUID().uuidString)
+        let defaults = DatabaseTestSuites.defaults
+        var config = FileProviderDomainDefaults(identifier: domain, log: FileProviderLogMock(), defaults: defaults)
+        let original = Account(user: "login", id: "us\u{00E9}r", serverUrl: "https://example.com/caf\u{00E9}", password: "old")
+        config.user = original.username
+        config.userId = original.id
+        config.serverUrl = original.serverUrl
+
+        let alias = Account(user: "alias", id: original.id, serverUrl: original.serverUrl, password: "new")
+        let bound = alias.preservingAccountKey(from: config)
+        XCTAssertEqual(bound.ncKitAccount, original.ncKitAccount)
+        XCTAssertEqual(bound.username, alias.username)
+        XCTAssertEqual(Account(dictionary: bound.dictionary()), bound)
+        config.saveAccount(bound)
+
+        let restored = FileProviderDomainDefaults(identifier: domain, log: FileProviderLogMock(), defaults: defaults)
+        XCTAssertEqual(alias.preservingAccountKey(from: restored), bound)
+        let otherUser = Account(user: "alias", id: "use\u{0301}r", serverUrl: alias.serverUrl, password: "new")
+        let otherServer = Account(user: "alias", id: alias.id, serverUrl: "https://example.com/cafe\u{0301}", password: "new")
+        XCTAssertEqual(otherUser.preservingAccountKey(from: restored), otherUser)
+        XCTAssertEqual(otherServer.preservingAccountKey(from: restored), otherServer)
     }
 
     func testFilenameValid() {

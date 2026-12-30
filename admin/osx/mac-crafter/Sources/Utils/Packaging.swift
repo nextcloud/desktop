@@ -137,7 +137,7 @@ func createDmgForAppBundle(
 
     if let packageSigningId {
         Log.info("Signing disk image with \(packageSigningId)…")
-        await Signer.sign(at: URL(fileURLWithPath: dmgFilePath), with: packageSigningId, entitlements: nil)
+        try await Signer.sign(at: URL(fileURLWithPath: dmgFilePath), with: packageSigningId, entitlements: nil)
 
         if let appleId, let applePassword, let appleTeamId {
             Log.info("Notarising disk image with Apple ID \(appleId)…")

@@ -700,15 +700,19 @@ QString Theme::about() const
 
 QString Theme::aboutDetails() const
 {
-    QString devString;
-    devString = developerStringInfo();
+    return developerStringInfo() + vendorNoticeForBranding(QString::fromUtf8(APPLICATION_VENDOR)) + gitSHA1();
+}
 
-    devString += tr("<p>This release was supplied by %1.</p>")
-              .arg(APPLICATION_VENDOR);
+QString Theme::vendorNoticeForBranding(const QString &vendor)
+{
+    using namespace Qt::StringLiterals;
 
-    devString += gitSHA1();
-
-    return devString;
+    //: %1 is the name of the vendor that supplied this release.
+    auto notice = tr("<p>This release was supplied by %1.</p>");
+    if (vendor.endsWith(u'.')) {
+        notice.replace(u"%1."_s, u"%1"_s);
+    }
+    return notice.arg(vendor);
 }
 
 #ifndef TOKEN_AUTH_ONLY

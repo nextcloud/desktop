@@ -66,21 +66,6 @@ enum class SyncIssueKind {
     Error,
 };
 
-OCC::SyncResult::Status determineSyncStatus(const OCC::SyncResult &syncResult)
-{
-    const auto status = syncResult.status();
-
-    if (status == OCC::SyncResult::Success || status == OCC::SyncResult::Problem) {
-        if (syncResult.hasUnresolvedConflicts()) {
-            return OCC::SyncResult::Problem;
-        }
-        return OCC::SyncResult::Success;
-    } else if (status == OCC::SyncResult::SyncPrepare || status == OCC::SyncResult::Undefined) {
-        return OCC::SyncResult::SyncRunning;
-    }
-    return status;
-}
-
 SyncStatusInfo syncStatusForAccount(const OCC::AccountStatePtr &accountState)
 {
     if (!accountState || !accountState->isConnected()) {
@@ -98,7 +83,7 @@ SyncStatusInfo syncStatusForAccount(const OCC::AccountStatePtr &accountState)
         }
 
         hasConfiguredSyncSource = true;
-        const auto state = determineSyncStatus(folder->syncResult());
+        const auto state = OCC::SyncResult::determineSyncStatus(folder->syncResult());
 
         switch (state) {
         case OCC::SyncResult::Error:
@@ -292,7 +277,7 @@ SyncIssueKind syncIssueKindForAccount(const OCC::AccountStatePtr &accountState)
         if (folder->accountState() != accountState.data()) {
             continue;
         }
-        result = strongestSyncIssueKind(result, syncIssueKindForSyncResult(determineSyncStatus(folder->syncResult())));
+        result = strongestSyncIssueKind(result, syncIssueKindForSyncResult(OCC::SyncResult::determineSyncStatus(folder->syncResult())));
         if (result == SyncIssueKind::Error) {
             return result;
         }
@@ -390,6 +375,7 @@ User::User(AccountStatePtr &account, const bool &isCurrent, QObject *parent)
     , _account(account)
     , _isCurrentUser(isCurrent)
     , _activityModel(new ActivityListModel(_account.data(), this))
+    , _syncConflictTracker(*_account, *_activityModel)
 {
     connect(ProgressDispatcher::instance(), &ProgressDispatcher::progressInfo,
         this, &User::slotProgressInfo);
@@ -459,7 +445,7 @@ User::User(AccountStatePtr &account, const bool &isCurrent, QObject *parent)
             refreshAccountAlert();
         }
     });
-    connect(folderMan, &FolderMan::folderListChanged, this, [this](const Folder::Map &) {
+    connect(folderMan, &FolderMan::folderListChanged, this, [this] {
         updateSyncStatus();
         refreshAccountAlert();
     });
@@ -1166,59 +1152,64 @@ void User::slotNotifyServerFinished(const QString &reply, int replyCode)
 void User::slotProgressInfo(const QString &folder, const ProgressInfo &progress)
 {
     if (progress.status() == ProgressInfo::Reconcile) {
-        // Wipe all non-persistent entries - as well as the persistent ones
-        // in cases where a local discovery was done.
-        auto f = FolderMan::instance()->folder(folder);
-        if (!f) {
+        const auto syncFolder = FolderMan::instance()->folder(folder);
+        if (!syncFolder || !isActivityOfCurrentAccount(syncFolder)) {
             return;
         }
-        const auto &engine = f->syncEngine();
-        const auto style = engine.lastLocalDiscoveryStyle();
-        auto outdatedErrors = ActivityList{};
-        for (const auto errorsList = _activityModel->errorsList(); const auto &activity : errorsList) {
-            if (activity._expireAtMsecs != -1) {
-                // we process expired activities in a different slot
-                continue;
-            }
-            if (activity._folder != folder) {
-                continue;
-            }
-
-            if (style == LocalDiscoveryStyle::FilesystemOnly) {
-                outdatedErrors.append(activity);
-                continue;
-            }
-
-            if (const auto filePath = QString{f->path() + activity._file}; !FileSystem::fileExists(filePath)) {
-                outdatedErrors.append(activity);
-                continue;
-            }
-
-            auto path = QFileInfo(activity._file).dir().path().toUtf8();
-            if (path == ".") {
-                path.clear();
-            }
-
-            if (engine.shouldDiscoverLocally(path)) {
-                outdatedErrors.append(activity);
-            }
-        }
-        _activityModel->removeActivitiesFromActivityList(outdatedErrors);
+        removeOutdatedErrors(*syncFolder);
     }
 
-    if (progress.status() == ProgressInfo::Done) {
-        // We keep track very well of pending conflicts.
-        // Inform other components about them.
-        QStringList conflicts;
-        for (const auto &activity : _activityModel->errorsList()) {
-            if (activity._folder == folder
-                && activity._syncFileItemStatus == SyncFileItem::Conflict) {
-                conflicts.append(activity._file);
-            }
+    if (progress.status() != ProgressInfo::Done) {
+        return;
+    }
+
+    auto conflicts = QStringList{};
+    for (const auto &activity : _activityModel->errorsList()) {
+        if (activity._folder == folder && activity._syncFileItemStatus == SyncFileItem::Conflict) {
+            conflicts.append(activity._file);
+        }
+    }
+    Q_EMIT ProgressDispatcher::instance()->folderConflicts(folder, conflicts);
+}
+
+void User::removeOutdatedErrors(const Folder &folder)
+{
+    const auto &engine = folder.syncEngine();
+    const auto &singleItem = engine.singleItemDiscoveryOptions();
+    const auto style = engine.lastLocalDiscoveryStyle();
+    auto outdatedErrors = ActivityList{};
+    for (const auto errorsList = _activityModel->errorsList(); const auto &activity : errorsList) {
+        if (activity._expireAtMsecs != -1) {
+            // we process expired activities in a different slot
+            continue;
+        }
+        if (activity._folder != folder.alias()) {
+            continue;
         }
 
-        Q_EMIT ProgressDispatcher::instance()->folderConflicts(folder, conflicts);
+        if (singleItem.isValid() && activity._file != singleItem.filePathRelative) {
+            continue;
+        }
+        if (style == LocalDiscoveryStyle::FilesystemOnly) {
+            outdatedErrors.append(activity);
+            continue;
+        }
+
+        if (const auto filePath = QString{folder.path() + activity._file}; !FileSystem::fileExists(filePath)) {
+            outdatedErrors.append(activity);
+            continue;
+        }
+
+        auto path = QFileInfo(activity._file).dir().path().toUtf8();
+        if (path == ".") {
+            path.clear();
+        }
+
+        if (engine.shouldDiscoverLocally(path)) {
+            outdatedErrors.append(activity);
+        }
     }
+    _activityModel->removeActivitiesFromActivityList(outdatedErrors);
 }
 
 void User::slotAddError(const QString &folderAlias, const QString &message, ErrorCategory category)

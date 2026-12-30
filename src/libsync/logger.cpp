@@ -29,7 +29,6 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-constexpr int TemporaryLogRetentionHours = 4;
 constexpr int CrashLogSize = 20;
 constexpr auto MaxLogLinesCount = 50000;
 constexpr auto MaxLogLinesBeforeFlush = 10;
@@ -166,7 +165,6 @@ void Logger::doLog(QtMsgType type, const QMessageLogContext &ctx, const QString 
             s_originalMessageHandler(type, ctx, message);
         }
     }
-    Q_EMIT logWindowLog(msg);
 }
 
 void Logger::closeNoLock()
@@ -223,53 +221,20 @@ void Logger::setLogDebug(bool debug)
     applyLogRules();
 }
 
-QString Logger::temporaryFolderLogDirPath() const
-{
-    return QDir::temp().filePath(QStringLiteral(APPLICATION_SHORTNAME "-logdir"));
-}
-
-QString Logger::lastTemporaryLogDir() const
-{
-    const auto lock = QMutexLocker(&_mutex);
-    return _lastTemporaryLogDir;
-}
-
-bool Logger::isLoggingToTemporaryFolder() const
-{
-    const auto lock = QMutexLocker(&_mutex);
-    return _temporaryFolderLogDir;
-}
-
 QString Logger::explicitLogDir() const
 {
     const auto lock = QMutexLocker(&_mutex);
     return _explicitLogDir;
 }
 
-QString Logger::configureLogOutput(const QString &logFile, const QString &logDir, int logExpire, bool temporaryFolder, const QString &logDirOverride)
+QString Logger::configureLogOutput(const QString &logFile, const QString &logDir, const int logExpire, const QString &logDirOverride)
 {
-    QString explicitLogFile;
-    {
-        const auto lock = QMutexLocker(&_mutex);
-        const auto overrideRequested = !logFile.isEmpty() || !logDirOverride.isEmpty();
-        if (!configureLogOverrideNoLock(logFile, logDirOverride, logExpire) && (!overrideRequested || !_logstream)) {
-            auto temporaryConfigured = false;
-            if (temporaryFolder) {
-                const auto temporaryDir = temporaryFolderLogDirPath();
-                if (QDir().mkpath(temporaryDir)) {
-                    // Restrict access to logs in the temporary folder to the owner.
-                    QFile(temporaryDir).setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-                    temporaryConfigured = configureLogDirectoryNoLock(temporaryDir, TemporaryLogRetentionHours, true);
-                }
-            }
-            if (!temporaryConfigured && (!temporaryFolder || !_logstream)) {
-                configureLogDirectoryNoLock(logDir, logExpire, false);
-            }
-        }
-        explicitLogFile = _explicitLogFile;
+    const auto lock = QMutexLocker(&_mutex);
+    const auto overrideRequested = !logFile.isEmpty() || !logDirOverride.isEmpty();
+    if (!configureLogOverrideNoLock(logFile, logDirOverride, logExpire) && (!overrideRequested || !_logstream)) {
+        configureLogDirectoryNoLock(logDir, logExpire);
     }
-    applyLogRules();
-    return explicitLogFile;
+    return _explicitLogFile;
 }
 
 bool Logger::configureLogOverrideNoLock(const QString &logFile, const QString &logDir, int expiry)
@@ -280,19 +245,18 @@ bool Logger::configureLogOverrideNoLock(const QString &logFile, const QString &l
         _explicitLogDir.clear();
         _logDirectory.clear();
         _logExpire = expiry;
-        _temporaryFolderLogDir = false;
         setLogFileNoLock({}, LogType::DeleteLog);
         return true;
     }
 
-    if (!logDir.isEmpty() && configureLogDirectoryNoLock(logDir, expiry, false)) {
+    if (!logDir.isEmpty() && configureLogDirectoryNoLock(logDir, expiry)) {
         _explicitLogDir = logDir;
         return true;
     }
     return false;
 }
 
-bool Logger::configureLogDirectoryNoLock(const QString &directory, int expiry, bool temporary)
+bool Logger::configureLogDirectoryNoLock(const QString &directory, const int expiry)
 {
     if (directory.isEmpty()) {
         setLogFileNoLock({}, LogType::Log);
@@ -303,12 +267,8 @@ bool Logger::configureLogDirectoryNoLock(const QString &directory, int expiry, b
 
     _logDirectory = directory;
     _logExpire = expiry;
-    _temporaryFolderLogDir = temporary;
     _explicitLogFile.clear();
     _explicitLogDir.clear();
-    if (temporary) {
-        _lastTemporaryLogDir = directory;
-    }
 
     if (!directory.isEmpty()) {
         enterNextLogFileNoLock(directory, expiry, u"permanent_delete.log"_s, LogType::DeleteLog);
@@ -324,13 +284,12 @@ void Logger::setLogRules(const QSet<QString> &rules)
 
 void Logger::applyLogRules()
 {
-    const auto debugEnabled = _logDebug || _temporaryFolderLogDir;
-    const auto debugValue = debugEnabled ? u"true\n"_s : u"false\n"_s;
+    const auto debugValue = _logDebug ? u"true\n"_s : u"false\n"_s;
     QString rules;
     QTextStream out(&rules);
     out << u"nextcloud.*.debug="_s << debugValue;
     out << u"com.nextcloud.*.debug="_s << debugValue;
-    if (debugEnabled) {
+    if (_logDebug) {
         out << u"sync.vfs.openvfs=true\n"_s;
     }
 

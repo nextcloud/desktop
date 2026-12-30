@@ -15,9 +15,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(FeatureSummary)
 
 find_program(CLANG_TIDY_EXE NAMES "clang-tidy")
-if (CLANG_TIDY_EXE)
-    set(CMAKE_CXX_CLANG_TIDY ${CLANG_TIDY_EXE} -checks=-*,modernize-use-auto,modernize-use-using,modernize-use-nodiscard,modernize-use-nullptr,modernize-use-override,cppcoreguidelines-pro-type-static-cast-downcast,modernize-use-default-member-init,cppcoreguidelines-pro-type-member-init,cppcoreguidelines-init-variables)
-endif()
 
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(CMAKE_XCODE_ATTRIBUTE_ENABLE_HARDENED_RUNTIME NO)
@@ -98,7 +95,28 @@ include(ECMSetupVersion)
 include(ECMQmlModule)
 
 include(KDEGitCommitHooks)
-kde_configure_git_pre_commit_hook(CHECKS CLANG_FORMAT)
+option(ENABLE_CLANG_TIDY_PRE_COMMIT "Run clang-tidy on staged source changes" ON)
+if(ENABLE_CLANG_TIDY_PRE_COMMIT AND CLANG_TIDY_EXE AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+    file(RELATIVE_PATH hook_build_dir "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
+    string(REPLACE "'" "'\\''" hook_build_dir "${hook_build_dir}")
+    string(REPLACE "'" "'\\''" hook_clang_tidy "${CLANG_TIDY_EXE}")
+    # KDE checks only the last command's exit status. Stop if clang-format failed.
+    set(clang_tidy_hook
+        "test $? -eq 0 || exit 1"
+        "test ! -f .githooks/clang-tidy.sh || bash .githooks/clang-tidy.sh '${hook_build_dir}' '${hook_clang_tidy}'"
+    )
+endif()
+option(ENABLE_SWIFTLINT_PRE_COMMIT "Run SwiftLint on staged Swift changes" ON)
+find_program(SWIFTLINT_EXE NAMES swiftlint)
+if(ENABLE_SWIFTLINT_PRE_COMMIT AND SWIFTLINT_EXE)
+    string(REPLACE "'" "'\\''" hook_swiftlint "${SWIFTLINT_EXE}")
+    set(swiftlint_hook
+        "test $? -eq 0 || exit 1"
+        "test ! -f .githooks/swiftlint.sh || bash .githooks/swiftlint.sh '${hook_swiftlint}'"
+    )
+endif()
+kde_configure_git_pre_commit_hook(CHECKS CLANG_FORMAT CUSTOM_SCRIPTS ${clang_tidy_hook} ${swiftlint_hook})
 
 #include(KDECompilerSettings NO_POLICY_SCOPE)
 include(ECMEnableSanitizers)
@@ -187,7 +205,7 @@ if(TOKEN_AUTH_ONLY)
    add_definitions(-DTOKEN_AUTH_ONLY=1)
 endif()
 
-option(NO_MSG_HANDLER "Don't redirect QDebug outputs to the log window/file" OFF)
+option(NO_MSG_HANDLER "Don't redirect QDebug output to the client logger" OFF)
 if(NO_MSG_HANDLER)
    add_definitions(-DNO_MSG_HANDLER=1)
 endif()
@@ -229,14 +247,8 @@ option(BUILD_TESTING "BUILD_TESTING" ON)
 option(NEXTCLOUD_DEV "NEXTCLOUD_DEV" OFF)
 
 option(ENABLE_CLANG_TIDY "ENABLE_CLANG_TIDY" OFF)
-if(ENABLE_CLANG_TIDY)
-    find_program(CLANG_TIDY_EXE NAMES "clang-tidy")
-    if (CLANG_TIDY_EXE)
-        set(CMAKE_CXX_CLANG_TIDY ${CLANG_TIDY_EXE} -checks=-*,modernize-use-auto,modernize-use-using,modernize-use-nodiscard,modernize-use-nullptr,modernize-use-override,cppcoreguidelines-pro-type-static-cast-downcast,modernize-use-default-member-init,cppcoreguidelines-pro-type-member-init,cppcoreguidelines-init-variables)
-    endif()
-else()
-    unset(CLANG_TIDY_EXE)
-    unset(CMAKE_CXX_CLANG_TIDY)
+if(ENABLE_CLANG_TIDY AND CLANG_TIDY_EXE)
+    set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_EXE}" "--config-file=${CMAKE_SOURCE_DIR}/.clang-tidy")
 endif()
 
 # When this option is enabled, 5xx errors are not added to the blacklist
@@ -265,7 +277,7 @@ if(BUILD_CLIENT)
     option(CLIENTSIDEENCRYPTION_ENFORCE_USB_TOKEN "Enforce use of an hardware token for end-to-end encryption" false)
 
     find_package(ZLIB REQUIRED)
-    find_package(SQLite3 3.9.0 REQUIRED)
+    find_package(SQLite3 3.24.0 REQUIRED)
 
     find_package(KDSingleApplication-qt6 REQUIRED)
 

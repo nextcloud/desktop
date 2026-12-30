@@ -19,9 +19,6 @@ extension ItemMetadataRecord {
     }
 
     /// Rows in a directory, optionally including everything beneath it.
-    ///
-    /// Descendants are matched with a half-open range over the indexed key: every key starting with `<directory>/` sorts between `<directory>/` and `<directory>0`, as `0` is the code point after `/`. The comparison is byte-wise, so it is case-sensitive and needs no pattern escaping.
-    ///
     static func hasServerUrl(equalTo serverUrl: String, includingDescendants: Bool) -> SQLExpression {
         let canonicalServerUrl = serverUrl.precomposedStringWithCanonicalMapping
 
@@ -29,8 +26,17 @@ extension ItemMetadataRecord {
             return Columns.normalizedServerUrl == canonicalServerUrl
         }
 
-        return Columns.normalizedServerUrl == canonicalServerUrl
-            || (Columns.normalizedServerUrl >= canonicalServerUrl + "/" && Columns.normalizedServerUrl < canonicalServerUrl + "0")
+        return Columns.normalizedServerUrl == canonicalServerUrl || hasServerUrl(below: serverUrl)
+    }
+
+    /// Rows in the subdirectories of a directory, at any depth.
+    ///
+    /// Matched with a half-open range over the indexed key: every key starting with `<directory>/` sorts between `<directory>/` and `<directory>0`, as `0` is the code point after `/`. The comparison is byte-wise, so it is case-sensitive and needs no pattern escaping.
+    ///
+    static func hasServerUrl(below serverUrl: String) -> SQLExpression {
+        let canonicalServerUrl = serverUrl.precomposedStringWithCanonicalMapping
+
+        return Columns.normalizedServerUrl >= canonicalServerUrl + "/" && Columns.normalizedServerUrl < canonicalServerUrl + "0"
     }
 
     /// Rows synchronized after the given moment.
@@ -64,18 +70,36 @@ extension ItemMetadataRecord {
         reportedRevisionColumn != nil && revisionColumn > reportedRevisionColumn
     }
 
+    static let uploadErrorStatuses = [
+        Status.uploadError.rawValue,
+        Status.uploadAwaitingReconciliation.rawValue,
+        Status.uploadConflictCopy.rawValue
+    ]
+
+    static var hasPendingUpload: SQLExpression {
+        Columns.deleted == false
+            && (Columns.status == Status.inUpload.rawValue
+                || Columns.status == Status.uploading.rawValue
+                || (uploadErrorStatuses.contains(Columns.status) && Columns.uploaded == false))
+    }
+
+    static var retainsLocalUpload: SQLExpression {
+        hasPendingUpload || (Columns.deleted == false && Columns.status == Status.uploadError.rawValue)
+    }
+
     /// Rows which the file provider has materialized: visited directories and downloaded files.
     static var isMaterialised: SQLExpression {
         (Columns.directory == true && Columns.visitedDirectory == true)
             || (Columns.directory == false && Columns.downloaded == true)
     }
 
-    /// Files whose download may be removed: downloaded, live and not pinned.
+    /// Downloaded, live files that are neither pinned nor local conflict copies.
     static var isEvictableFile: SQLExpression {
         Columns.directory == false
             && Columns.downloaded == true
             && Columns.deleted == false
             && Columns.keepDownloaded == false
+            && Columns.status != Status.uploadConflictCopy.rawValue
     }
 
     /// Rows whose raw file name ends with the suffix, compared byte-wise.

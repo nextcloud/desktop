@@ -150,6 +150,18 @@ extension FilesDatabaseManager {
         }
     }
 
+    ///
+    /// Fail every read which returns the whole row of one item, and every insert or update of that row, while deletes, reads of named columns, and reads and writes of other rows keep working.
+    ///
+    /// SQLite computes a virtual column for every row a statement writes, or returns with that column, and `json()` fails on the unclosed array.
+    ///
+    func failItemMetadataReadsForTesting(ocId: String) throws {
+        try writer.write { db in
+            let literal = try #require(try String.fetchOne(db, sql: "SELECT quote(?)", arguments: [ocId]))
+            try db.execute(sql: "ALTER TABLE itemMetadata ADD COLUMN failingRead AS (CASE WHEN ocId = \(literal) THEN json('[' || ocId) END)")
+        }
+    }
+
     /// Reject turning a tombstone back into a live row while keeping every other write available.
     func setRevivalFailureForTesting(_ enabled: Bool) throws {
         try writer.write { db in

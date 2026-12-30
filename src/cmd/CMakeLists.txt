@@ -34,9 +34,13 @@ if(NOT BUILD_LIBRARIES_ONLY AND BUILD_COMMAND_LINE_CLIENT)
       cmd.h
       cmd.cpp)
   ecm_mark_nongui_executable(nextcloudcmd)
-  set_target_properties(nextcloudcmd PROPERTIES RUNTIME_OUTPUT_NAME "${APPLICATION_EXECUTABLE}cmd")
+  set_target_properties(nextcloudcmd PROPERTIES
+    RUNTIME_OUTPUT_NAME "${APPLICATION_EXECUTABLE}cmd"
+    RUNTIME_OUTPUT_DIRECTORY "${BIN_OUTPUT_DIRECTORY}"
+  )
 
   target_link_libraries(nextcloudcmd cmdCore)
+  nextcloud_add_windows_version_resource(nextcloudcmd VFT_APP)
 
   target_compile_definitions(nextcloudcmd PRIVATE QT_NO_KEYWORDS)
 
@@ -48,13 +52,7 @@ if(NOT BUILD_LIBRARIES_ONLY AND BUILD_COMMAND_LINE_CLIENT)
     target_compile_definitions(nextcloudcmd PRIVATE BUILD_GUI)
   endif()
 
-  if(BUILD_OWNCLOUD_OSX_BUNDLE)
-    set_target_properties(nextcloudcmd PROPERTIES
-      RUNTIME_OUTPUT_DIRECTORY "${BIN_OUTPUT_DIRECTORY}/${OWNCLOUD_OSX_BUNDLE}/Contents/MacOS")
-  else()
-    set_target_properties(nextcloudcmd PROPERTIES
-      RUNTIME_OUTPUT_DIRECTORY ${BIN_OUTPUT_DIRECTORY})
-
+  if(NOT BUILD_OWNCLOUD_OSX_BUNDLE)
     install(TARGETS nextcloudcmd
 	  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 	  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

@@ -16,6 +16,17 @@ struct AwaitAccountTests {
         user: "testUser", id: "testUserId", serverUrl: "https://mock.nc.com", password: "abcd"
     )
 
+    ///
+    /// Opening a database blocks, so it runs on a dispatch queue rather than the cooperative pool these tests wait on.
+    ///
+    private static func makeDatabase() async -> FilesDatabaseManager {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: DatabaseTestSuites.makeManager(account: account))
+            }
+        }
+    }
+
     private func makeExtension() -> FileProviderExtension {
         let domain = NSFileProviderDomain(
             identifier: NSFileProviderDomainIdentifier("test-domain-await-account"),
@@ -24,27 +35,20 @@ struct AwaitAccountTests {
         return FileProviderExtension(domain: domain)
     }
 
-    private func waitForAccountWaiter(in ext: FileProviderExtension) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now + asyncTestTimeout
-        while ext.accountReadyLock.withLock({ ext.accountReadyWaiters.isEmpty }) {
-            try Task.checkCancellation()
-            guard clock.now < deadline else { throw URLError(.timedOut) }
-            await Task.yield()
-        }
-    }
-
-    @Test func cancelledWaiterDoesNotWaitForAccountTimeout() async throws {
+    @Test func progressCancellationReleasesTheAccountWaiter() async throws {
         let ext = makeExtension()
+        let progress = Progress()
         let (waiting, continuation) = AsyncStream<Void>.makeStream()
         let task = Task<Bool, Never> {
-            do {
-                _ = try await ext.awaitAccount(timeoutNanoseconds: UInt64.max) {
-                    continuation.yield(())
+            await NetworkOperationCancellation(log: ext.log).run(progress: progress) { _ in
+                do {
+                    _ = try await ext.awaitAccount(timeoutNanoseconds: UInt64.max) {
+                        continuation.yield(())
+                    }
+                    return false
+                } catch {
+                    return error is CancellationError
                 }
-                return false
-            } catch {
-                return error is CancellationError
             }
         }
         defer {
@@ -53,9 +57,10 @@ struct AwaitAccountTests {
             ext.invalidate()
             continuation.finish()
         }
-        try #require(try await nextTestValue(from: waiting) != nil)
-        task.cancel()
-        #expect(try await testTaskValue(of: task))
+        try #require(try await nextTestValue(from: waiting, timeout: progressCancellationTimeout) != nil)
+        progress.cancel()
+        #expect(try await testTaskValue(of: task, timeout: progressCancellationTimeout))
+        #expect(progress.cancellationHandler == nil)
         #expect(ext.accountReadyLock.withLock { ext.accountReadyWaiters.isEmpty })
     }
 
@@ -77,13 +82,9 @@ struct AwaitAccountTests {
                 completionContinuation.yield(error)
                 completionContinuation.finish()
             }
-            defer { progress.cancel() }
-            try await waitForAccountWaiter(in: ext)
-            #expect(ext.ncAccount == nil)
             progress.cancel()
 
-            // The five-second test bound expires before awaitAccount's ten-second timeout.
-            let error = try #require(try await nextTestValue(from: completion))
+            let error = try #require(try await nextTestValue(from: completion, timeout: progressCancellationTimeout))
             #expect((error as? CocoaError)?.code == .userCancelled)
             #expect(ext.ncAccount == nil)
             #expect(progress.cancellationHandler == nil)
@@ -93,15 +94,39 @@ struct AwaitAccountTests {
     }
 
     ///
-    /// An account already in place is returned without waiting at all.
+    /// An account already in place with its database is returned without waiting at all.
     ///
     @Test func returnsImmediatelyWhenAccountIsAlreadySetUp() async throws {
         let ext = makeExtension()
         ext.ncAccount = Self.account
+        ext.dbManager = await Self.makeDatabase()
 
         let account = try await ext.awaitAccount(timeoutNanoseconds: 0)
 
         #expect(account == Self.account)
+    }
+
+    ///
+    /// Setup publishes the account before its database, so a request arriving in between waits for the database too.
+    ///
+    @Test func waitsForTheDatabaseOfAPublishedAccount() async throws {
+        let ext = makeExtension()
+        defer { ext.invalidate() }
+        ext.ncAccount = Self.account
+        let (waiting, continuation) = AsyncStream<Void>.makeStream()
+        defer { continuation.finish() }
+        let task = Task {
+            try? await ext.awaitAccount(timeoutNanoseconds: UInt64.max) {
+                continuation.yield(())
+            }
+        }
+        defer { task.cancel() }
+
+        try #require(try await nextTestValue(from: waiting) != nil)
+        ext.dbManager = await Self.makeDatabase()
+        ext.signalAccountReady()
+
+        #expect(try await testTaskValue(of: task) == Self.account)
     }
 
     ///
@@ -115,6 +140,7 @@ struct AwaitAccountTests {
 
         try await Task.sleep(for: .milliseconds(200))
         ext.ncAccount = Self.account
+        ext.dbManager = await Self.makeDatabase()
         ext.signalAccountReady()
 
         let account = try await awaited
@@ -150,6 +176,7 @@ struct AwaitAccountTests {
 
         try await Task.sleep(for: .milliseconds(200))
         ext.ncAccount = Self.account
+        ext.dbManager = await Self.makeDatabase()
         ext.signalAccountReady()
 
         let results = try await [first, second, third]

@@ -14,6 +14,7 @@
 #include "configfile.h"
 #include "cookiejar.h"
 #include "creds/abstractcredentials.h"
+#include "httplogger.h"
 #include "networkjobs.h"
 #include "pushnotifications.h"
 #include "theme.h"
@@ -61,6 +62,23 @@ constexpr int pushNotificationsReconnectInterval = 1000 * 60 * 2;
 constexpr int usernamePrefillServerVersionMinSupportedMajor = 24;
 constexpr int checksumRecalculateRequestServerVersionMinSupportedMajor = 24;
 constexpr auto isSkipE2eeMetadataChecksumValidationAllowedInClientVersion = MIRALL_VERSION_MAJOR == 3 && MIRALL_VERSION_MINOR == 8;
+
+#ifdef BUILD_FILE_PROVIDER_MODULE
+QUrl normalizedFileProviderServerUrl(const QUrl &url)
+{
+    auto normalized = url.adjusted(QUrl::StripTrailingSlash | QUrl::RemoveUserInfo | QUrl::RemoveFragment);
+    if (normalized.path() == "/"_L1) {
+        normalized.setPath({});
+    }
+    constexpr auto httpPort = 80;
+    constexpr auto httpsPort = 443;
+    const auto defaultPort = normalized.scheme() == "https"_L1 ? httpsPort : httpPort;
+    if (normalized.port() == defaultPort) {
+        normalized.setPort(-1);
+    }
+    return normalized;
+}
+#endif
 
 bool isPushNotificationsWebSocketUrlAllowed(const QUrl &accountUrl, const QUrl &webSocketUrl)
 {
@@ -118,10 +136,15 @@ QString Account::davPath() const
 
 QString Account::davPathRoot() const
 {
+    return davPathRootForUser(davUser());
+}
+
+QString Account::davPathRootForUser(const QString &davUser) const
+{
     if (_isPublicLink) {
         return QStringLiteral("/public.php/webdav");
     } else {
-        return davPathBase() + QLatin1Char('/') + davUser();
+        return davPathBase() + QLatin1Char('/') + davUser;
     }
 }
 
@@ -406,6 +429,11 @@ QUrl Account::davUrl() const
     return Utility::concatUrlPath(url(), davPath());
 }
 
+QUrl Account::davUrlForUser(const QString &davUser) const
+{
+    return Utility::concatUrlPath(url(), davPathRootForUser(davUser) + u'/');
+}
+
 QUrl Account::internalLinkUrl(const QByteArray &numericFileId) const
 {
     if (numericFileId.isEmpty()) {
@@ -648,7 +676,7 @@ void Account::setCredentialSetting(const QString &key, const QVariant &value)
 void Account::slotHandleSslErrors(QNetworkReply *reply, QList<QSslError> errors)
 {
     QString out;
-    QDebug(&out) << "SSL-Errors happened for url " << reply->url().toString();
+    QDebug(&out) << "SSL errors for" << HttpLogger::requestLogContext(*reply);
     for (const auto &error : errors) {
         QDebug(&out) << "\tError in " << error.certificate() << ":"
                      << error.errorString() << "(" << error.error() << ")"
@@ -673,7 +701,7 @@ void Account::slotHandleSslErrors(QNetworkReply *reply, QList<QSslError> errors)
 
     QList<QSslCertificate> approvedCerts;
     if (_sslErrorHandler.isNull()) {
-        qCWarning(lcAccount) << out << "called without valid SSL error handler for account" << url();
+        qCWarning(lcAccount) << out << "called without valid SSL error handler for account";
         return;
     }
 
@@ -751,6 +779,9 @@ void Account::slotCredentialsAsked()
 
 void Account::handleInvalidCredentials()
 {
+    if (remoteWipeCleanupComplete()) {
+        return;
+    }
     // Retrieving password will trigger remote wipe check job
     retrieveAppPassword();
 
@@ -949,7 +980,7 @@ void Account::retrieveAppPassword()
     auto job = new ReadPasswordJob(Theme::instance()->appName());
     job->setInsecureFallback(false);
     job->setKey(keychainKey);
-    connect(job, &ReadPasswordJob::finished, [this](Job *incoming) {
+    connect(job, &ReadPasswordJob::finished, this, [this](Job *incoming) {
         auto readJob = dynamic_cast<ReadPasswordJob *>(incoming);
         const auto password = readJob->binaryData();
         // Error or no valid public key error out
@@ -962,7 +993,7 @@ void Account::retrieveAppPassword()
     job->start();
 }
 
-void Account::deleteAppPassword()
+void Account::deleteAppPassword(std::function<void(bool)> completion)
 {
     const auto keychainKey = AbstractCredentials::keychainKey(
                 url().toString(),
@@ -972,13 +1003,16 @@ void Account::deleteAppPassword()
 
     if (keychainKey.isEmpty()) {
         qCDebug(lcAccount) << "appPassword is empty";
+        if (completion) {
+            completion(false);
+        }
         return;
     }
 
     auto job = new DeletePasswordJob(Theme::instance()->appName());
     job->setInsecureFallback(false);
     job->setKey(keychainKey);
-    connect(job, &DeletePasswordJob::finished, [this](Job *incoming) {
+    connect(job, &DeletePasswordJob::finished, this, [this, completion](Job *incoming) {
         auto deleteJob = dynamic_cast<DeletePasswordJob *>(incoming);
         const auto jobError = deleteJob->error();
         if (jobError == NoError) {
@@ -991,6 +1025,9 @@ void Account::deleteAppPassword()
 
         // Allow storing a new app password on re-login
         _wroteAppPassword = false;
+        if (completion) {
+            completion(jobError == NoError || jobError == EntryNotFound);
+        }
     });
     job->start();
 }
@@ -1225,7 +1262,23 @@ void Account::setFileProviderDomainIdentifier(const QString &identifier)
     }
 
     _fileProviderDomainIdentifier = identifier;
+    _fileProviderServerUrl = url().adjusted(QUrl::RemovePassword);
+    _fileProviderDavUser = davUser();
     Q_EMIT wantsAccountSaved(sharedFromThis());
+}
+
+QUrl Account::fileProviderServerUrl() const
+{
+    return _fileProviderServerUrl;
+}
+
+bool Account::fileProviderDomainNeedsReset() const
+{
+    if (_fileProviderDomainIdentifier.isEmpty() || isPublicShareLink()) {
+        return false;
+    }
+
+    return _fileProviderDavUser != davUser() || normalizedFileProviderServerUrl(_fileProviderServerUrl) != normalizedFileProviderServerUrl(url());
 }
 
 QByteArray Account::lastRootETag() const

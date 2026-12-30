@@ -16,12 +16,12 @@
 #include "common/result.h"
 
 #include <QBuffer>
+#include <QDomDocument>
 #include <QUrlQuery>
 
 class QUrl;
 class QJsonObject;
 class QJsonDocument;
-class QDomDocument;
 
 namespace OCC {
 
@@ -190,6 +190,8 @@ class OWNCLOUDSYNC_EXPORT PropfindJob : public AbstractNetworkJob
 public:
     explicit PropfindJob(AccountPtr account, const QString &path, QObject *parent = nullptr);
     void start() override;
+    void startWithUrl(const QUrl &url);
+    [[nodiscard]] bool hasSuccessfulDavProperty(const QString &property) const;
 
     /**
      * Used to specify which properties shall be retrieved.
@@ -210,6 +212,8 @@ private Q_SLOTS:
     bool finished() override;
 
 private:
+    QDomDocument _response;
+
     static QVariantMap processPropfindDomDocument(const QDomDocument &domDocument);
     static QStringList processTagsInPropfindDomDocument(const QDomDocument &domDocument);
     static QVariantList processSystemTagsInPropfindDomDocument(const QDomDocument &domDocument);

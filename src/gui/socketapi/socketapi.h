@@ -85,11 +85,6 @@ Q_SIGNALS:
     void socketPathChanged();
 
 private Q_SLOTS:
-    void slotNewConnection();
-    void onLostConnection();
-    void slotSocketDestroyed(QObject *obj);
-    void slotReadSocket();
-
     static void copyUrlToClipboard(const QString &link);
     static void emailPrivateLink(const QString &link);
     static void openPrivateLink(const QString &link);
@@ -118,6 +113,12 @@ private:
         // Path of the file on the server (In case of virtual file, it points to the actual file)
         QString serverRelativePath;
     };
+
+    void slotNewConnection();
+    void slotReadSocket(QIODevice *socket);
+#ifdef Q_OS_WIN
+    static bool isWindowsPipeClientInCurrentSession(const QLocalSocket &socket);
+#endif
 
     void broadcastMessage(const QString &msg, bool doWait = false);
 
@@ -157,7 +158,7 @@ private:
     void setFileLock(const QString &localFile, const SyncFileItem::LockStatus lockState) const;
 
     // Build the internal link and call targetFun.
-    void internalLinkUrlHelper(const QString &localFile, void (*targetFun)(const QString &url)) const;
+    void internalLinkUrlHelper(const QString &localFile, const std::function<void(const QString &)> &targetFun);
 
     /** Sends translated/branded strings that may be useful to the integration */
     Q_INVOKABLE void command_GET_STRINGS(const QString &argument, OCC::SocketListener *listener);

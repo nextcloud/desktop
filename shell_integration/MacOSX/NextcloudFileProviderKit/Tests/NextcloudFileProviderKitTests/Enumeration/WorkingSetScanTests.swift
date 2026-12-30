@@ -240,6 +240,29 @@ struct WorkingSetScanTests {
         #expect(condition(), comment)
     }
 
+    /// Run passes one after another, each from the anchor the one before reached, as the signals they ask for would start them, and return them with whether each asked for the next one.
+    private func passesInARow(
+        _ count: Int, from anchor: NSFileProviderSyncAnchor, limits: WorkingSetScanLimits
+    ) async throws -> (passes: [Pass], asked: [Bool]) {
+        var anchor = anchor
+        var passes: [Pass] = []
+        var asked: [Bool] = []
+
+        for _ in 0 ..< count {
+            let signals = SignalCount()
+            let next = try await pass(from: anchor, limits: limits, signalling: signals)
+            // A pass asks right after its last batch is acknowledged; one which has not asked within the time waitUntil allows asked for nothing.
+            for _ in 0 ..< 200 where signals.value == 0 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            passes.append(next)
+            asked.append(signals.value > 0)
+            anchor = try #require(next.anchor)
+        }
+
+        return (passes, asked)
+    }
+
     /// Anchors carry whole seconds, so a pass which starts within the second of the given anchor could end on an equal one.
     private func waitForTheSecondAfter(_ anchor: NSFileProviderSyncAnchor) async throws {
         let anchorDate = try #require(Enumerator.parseSyncAnchor(anchor)?.date)
@@ -311,7 +334,7 @@ struct WorkingSetScanTests {
         let original = seed(file, downloaded: true)
         let warmAnchor = try await warmUp()
 
-        let attempt = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let attempt = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         file.changeVersion(to: "f-v2")
         let duringUpload = try await pass(from: warmAnchor)
 
@@ -512,7 +535,17 @@ struct WorkingSetScanTests {
     ///
     /// A listing of the old parent answered before a move and written after the listing of the new parent leaves the folder where the newer listing put it.
     ///
-    @Test func aListingAnsweredBeforeAMoveDoesNotUndoItWhenWrittenLast() async throws {
+    @Test static func aListingAnsweredBeforeAMoveDoesNotUndoItWhenWrittenLast() async throws {
+        weak var remote: MockRemoteInterface?
+        do {
+            let fixture = WorkingSetScanTests()
+            remote = fixture.remoteInterface
+            try await fixture.checkMoveDuringListing()
+        }
+        #expect(remote == nil)
+    }
+
+    private func checkMoveDuringListing() async throws {
         let a = makeFolder("a", in: rootItem)
         let b = makeFolder("b", in: rootItem)
         let c = makeFolder("c", in: rootItem)
@@ -532,12 +565,25 @@ struct WorkingSetScanTests {
         storedY.serverUrl = c.remotePath
         storedY.syncTime = oldSyncTime
         manager.addItemMetadata(storedY)
-        // a is answered at once and written once the check of c/y is answered; x moves to b before b is answered.
-        remoteInterface.enumerateLatencyBySuffix = ["/b": .milliseconds(300), "/c/y": .milliseconds(600)]
-        remoteInterface.enumerateCallHandler = { [recorder] remotePath, _, _, _, _, _, _, _ in
+        // The check of c/y starts after a answered. Hold that check until b has stored the move.
+        let (checkingOldPath, checking) = AsyncStream<Void>.makeStream()
+        defer {
+            remoteInterface.enumerateCallHandler = nil
+            checking.finish()
+        }
+        remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
             recorder.add(remotePath)
             if remotePath.hasSuffix("/b"), x.parent === a {
+                guard await (try? nextTestValue(from: checkingOldPath)) != nil else {
+                    Issue.record("The listing of a did not reach the check of c/y.")
+                    return
+                }
                 x.move(to: b)
+            } else if remotePath.hasSuffix("/c/y") {
+                checking.yield(())
+                try? await waitUntil("The listing of b must store the move before a resumes.") {
+                    manager.itemMetadata(ocId: "x")?.serverUrl == b.remotePath
+                }
             }
         }
 
@@ -1060,6 +1106,120 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "f")?.keepDownloaded == true, "f keeps the pin it had before the move.")
     }
 
+    @Test func aFileWhichMovedWhileAnotherTookItsNameKeepsItsPinAcrossAPassWhoseRootListingFails() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let q = makeFolder("q", in: rootItem)
+        let f = makeFile("f", in: p)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(q, visited: true)
+        var pinned = seed(f, downloaded: true)
+        pinned.keepDownloaded = true
+        manager.addItemMetadata(pinned)
+        // f moves from p to q on the server and another file takes its name; p's listing outlasts the budget, so q is not started.
+        f.move(to: q)
+        makeFile("f", in: p).identifier = "f-new"
+        remoteInterface.enumerateLatencyBySuffix = ["/p": .seconds(2)]
+        let limits = WorkingSetScanLimits(listingBudget: .seconds(1), resumeDelay: .zero, concurrentListings: 1)
+        let cut = try await pass(limits: limits)
+        #expect(cut.deleted == ["f"])
+
+        remoteInterface.enumerateErrorBySuffix = ["/" + account.id: NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let failed = try await pass(from: cut.anchor, limits: limits)
+
+        #expect(failed.paths == [""])
+        #expect(!failed.deleted.contains("f"), "A pass which listed nothing did not decide about f.")
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "The row stays for the pass which decides.")
+
+        remoteInterface.enumerateErrorBySuffix = [:]
+        remoteInterface.enumerateLatencyBySuffix = [:]
+        let resumed = try await pass(from: failed.anchor, limits: limits)
+
+        #expect(resumed.reported.contains("f"))
+        let moved = try #require(manager.itemMetadata(ocId: "f"))
+        #expect(moved.serverUrl == q.remotePath)
+        #expect(moved.keepDownloaded, "f keeps the pin it had before the move.")
+        #expect(moved.downloaded, "f keeps its download.")
+    }
+
+    @Test func aFileWhichMovedWhileAnotherTookItsNameKeepsItsPinAcrossAPassWhoseListingOfItsNewFolderFails() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let q = makeFolder("q", in: rootItem)
+        let f = makeFile("f", in: p)
+        seed(rootItem, visited: true)
+        seed(p, visited: true)
+        seed(q, visited: true)
+        var pinned = seed(f, downloaded: true)
+        pinned.keepDownloaded = true
+        manager.addItemMetadata(pinned)
+        f.move(to: q)
+        makeFile("f", in: p).identifier = "f-new"
+
+        // A zero budget lets the scan follow the first child at each level but stops it
+        // from starting a sibling. It sees the replacement in p and leaves q for the next pass.
+        let cutLimits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero, concurrentListings: 1)
+        let cut = try await pass(limits: cutLimits)
+        #expect(cut.deleted == ["f"])
+
+        // Give both recovery passes the default budget so a slow failure in q still
+        // leaves time to list p and the next pass can discover the moved file.
+        let limits = WorkingSetScanLimits(
+            listingBudget: WorkingSetScanLimits.default.listingBudget,
+            resumeDelay: .zero,
+            concurrentListings: 1
+        )
+        remoteInterface.enumerateErrorBySuffix = ["/q": NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let failed = try await pass(from: cut.anchor, limits: limits)
+
+        #expect(failed.paths == ["", "/q", "/p"])
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "f may have moved into q, so its row stays for the pass which decides.")
+
+        remoteInterface.enumerateErrorBySuffix = [:]
+        let resumed = try await pass(from: failed.anchor, limits: limits)
+
+        #expect(resumed.reported.contains("f"))
+        let moved = try #require(manager.itemMetadata(ocId: "f"))
+        #expect(moved.serverUrl == q.remotePath)
+        #expect(moved.keepDownloaded, "f keeps the pin it had before the move.")
+        #expect(moved.downloaded, "f keeps its download.")
+    }
+
+    @Test func removingAReplacementWhileOfflineDoesNotRestoreTwoFilesAtOnePath() async throws {
+        // Each pass with a zero budget reaches one more folder before it can find the original in c.
+        _ = makeFolder("a", in: rootItem)
+        _ = makeFolder("b", in: rootItem)
+        let destination = makeFolder("c", in: rootItem)
+        let original = makeFile("f", in: rootItem)
+        seedTree()
+        var pinned = seed(original, downloaded: true)
+        pinned.keepDownloaded = true
+        manager.addItemMetadata(pinned)
+        original.move(to: destination)
+        let replacement = makeFile("f", in: rootItem)
+        replacement.identifier = "replacement"
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero, concurrentListings: 1)
+        let first = try await pass(limits: limits)
+        try #require(first.deleted.contains("f"))
+        try #require(first.reported.contains("replacement"))
+
+        remoteInterface.enumerateErrorBySuffix = ["/" + account.id: NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let offline = try await pass(from: first.anchor)
+        remoteInterface.enumerateErrorBySuffix = [:]
+        rootItem.removeChild(replacement)
+        let partial = try await pass(from: offline.anchor, limits: limits)
+
+        #expect(!partial.reported.contains("f"))
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true)
+        #expect(manager.itemMetadata(ocId: "replacement")?.deleted == false)
+
+        let complete = try await pass(from: partial.anchor)
+        #expect(complete.deleted.contains("replacement"))
+        let moved = try #require(manager.itemMetadata(ocId: "f"))
+        #expect(moved.serverUrl == destination.remotePath)
+        #expect(moved.keepDownloaded)
+        #expect(moved.downloaded)
+    }
+
     @Test func aPassWhichStoppedEarlyReportsAnEarlierTombstoneDeletedAndRevivesOnlyItsOwn() async throws {
         let p = makeFolder("p", in: rootItem)
         let g = makeFile("g", in: p)
@@ -1241,6 +1401,28 @@ struct WorkingSetScanTests {
         #expect(manager.itemMetadata(ocId: "f")?.deleted == false)
     }
 
+    @Test func aTombstoneWhichAPassStoppingEarlyCouldNotReviveIsNotReportedAsADeletionByAPassWhoseRootListingFails() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let q = makeFolder("q", in: rootItem)
+        let f = makeFile("f", in: p)
+        seedTree()
+        seed(f, downloaded: true)
+        // f moves from p to q on the server; with a zero budget the pass lists the chain through p and does not start q.
+        f.move(to: q)
+        try manager.setRevivalFailureForTesting(true)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let cut = try await pass(limits: limits)
+        #expect(cut.paths == ["", "/p"])
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "The revive failed.")
+
+        remoteInterface.enumerateErrorBySuffix = ["/" + account.id: NKError(statusCode: 502, fallbackDescription: "Bad Gateway")]
+        let failed = try await pass(from: cut.anchor, limits: limits)
+
+        #expect(failed.paths == [""])
+        #expect(!failed.deleted.contains("f"), "No pass decided about f.")
+        #expect(manager.itemMetadata(ocId: "f")?.deleted == true, "The tombstone stands for the pass which decides.")
+    }
+
     @Test func anEnumeratorWhichReplacesAnotherBetweenBatchesAsksForTheNextPass() async throws {
         let a = makeFolder("a", in: rootItem)
         let c = makeFolder("c", in: rootItem)
@@ -1344,6 +1526,181 @@ struct WorkingSetScanTests {
         try await Task.sleep(for: .milliseconds(50))
 
         #expect(signals.value == 0)
+    }
+
+    @Test func passesWhichStopEarlyAskForTheNextOneOnlyWhileAFolderNoneOfThemListedIsLeft() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one top-level folder, so every pass stops early, as when listing them all takes longer than the budget.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        makeFile("new", in: c)
+
+        let run = try await passesInARow(3, from: anchor, limits: WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero))
+
+        #expect(run.passes.map { Array($0.paths.dropFirst()) } == [["/a"], ["/b"], ["/c"]])
+        #expect(run.passes[2].reported.contains("new"), "The follow-ups reach the folder the first pass left.")
+        #expect(run.asked == [true, true, false], "Once each folder was listed by one of the passes, no further pass is asked for.")
+    }
+
+    @Test func aPassWhichDoesNotReachAFolderThatChangedSinceItWasListedAsksForTheNextOne() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let c = makeFolder("c", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one top-level folder, so every pass stops early.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let idle = try await passesInARow(3, from: anchor, limits: limits)
+        try #require(idle.asked == [true, true, false], "The passes went idle once a, b and c were each listed.")
+
+        // The app signals the working set for the new file; a, listed least recently, comes first.
+        makeFile("new", in: c)
+        c.bumpVersion()
+        let run = try await passesInARow(2, from: #require(idle.passes.last?.anchor), limits: limits)
+
+        #expect(run.passes.map { Array($0.paths.dropFirst()) } == [["/a"], ["/c"]])
+        #expect(run.passes[1].reported.contains("new"), "c changed since it was listed, so the follow-up lists it first.")
+        #expect(run.asked == [true, false])
+    }
+
+    @Test(arguments: [false, true])
+    func aPassAfterThePassesWentIdleAsksForTheOnesWhichDecideADeletion(revivalFails: Bool) async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        let f = makeFile("f", in: a)
+        // a and b are listed on every pass; with a zero budget a pass lists one of them, so every pass stops early.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        seed(f, downloaded: true)
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let idle = try await passesInARow(2, from: anchor, limits: limits)
+        try #require(idle.asked == [true, false], "The passes went idle once a and b were each listed.")
+
+        // The app signals the working set for the deletion; a, listed least recently, comes first.
+        a.removeChild(f)
+        // A pass which stopped early revives the tombstone it wrote; when the store refuses, the tombstone stands until a pass decides the deletion.
+        try manager.setRevivalFailureForTesting(revivalFails)
+        let run = try await passesInARow(3, from: #require(idle.passes.last?.anchor), limits: limits)
+
+        #expect(run.passes.map { Array($0.paths.dropFirst()) } == [["/a"], ["/b"], ["/a"]])
+        #expect(!run.passes[0].deleted.contains("f"), "A pass which did not list b cannot tell the deletion from a move into b.")
+        #expect(run.passes[2].deleted.contains("f"), "Once b was listed since f was found missing, the deletion is decided.")
+        #expect(run.asked == [true, true, false])
+    }
+
+    @Test func concurrentListingsConfirmAPendingDeletion() async throws {
+        let parent = makeFolder("a", in: rootItem)
+        let sibling = makeFolder("b", in: rootItem)
+        let file = makeFile("f", in: parent)
+        parent.mountType = "external"
+        sibling.mountType = "external"
+        seedTree()
+        seed(file, downloaded: true)
+        parent.removeChild(file)
+
+        let partial = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let pending = try await passesInARow(2, from: anchor, limits: partial)
+        try #require(pending.passes.map { $0.paths } == [["", "/a"], ["", "/b"]])
+        #expect(pending.passes.allSatisfy { !$0.deleted.contains("f") })
+        #expect(pending.asked == [true, true])
+
+        let gate = ConcurrentCallGate(width: 2)
+        remoteInterface.enumerateHandler = { [recorder] in
+            // The root listing must finish before either child can start.
+            if recorder.count > 1 {
+                await gate.pass()
+            }
+        }
+        defer { remoteInterface.enumerateHandler = nil }
+
+        let concurrent = WorkingSetScanLimits(listingBudget: .seconds(20), resumeDelay: .zero, concurrentListings: 2)
+        let resumed = try await passesInARow(1, from: #require(pending.passes.last?.anchor), limits: concurrent)
+        let final = try #require(resumed.passes.first)
+        #expect(await gate.peak == 2)
+        #expect(Set(final.paths) == ["", "/a", "/b"])
+        #expect(final.deleted == ["f"])
+        #expect(resumed.asked == [false])
+    }
+
+    @Test func aPassAsksForTheNextOneWhileADeletionWaitsAlthoughEveryFolderWasListedSinceItWasFound() async throws {
+        let p = makeFolder("p", in: rootItem)
+        let s = makeFolder("s", in: rootItem)
+        let f = makeFile("f", in: p)
+        p.mountType = "external"
+        s.mountType = "external"
+        seedTree()
+        seed(f, downloaded: true)
+        p.removeChild(f)
+
+        // With a zero budget each pass lists just the least recently covered folder.
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
+        let first = try await passesInARow(2, from: anchor, limits: limits)
+        try #require(first.passes.map { $0.paths } == [["", "/p"], ["", "/s"]])
+        #expect(first.passes.allSatisfy { !$0.deleted.contains("f") })
+        #expect(first.asked == [true, true])
+
+        // When p is listed again, s has changed. Listing s restores coverage but only the next listing of p can decide the deletion.
+        s.bumpVersion()
+        let resumed = try await passesInARow(3, from: #require(first.passes.last?.anchor), limits: limits)
+        #expect(resumed.passes.map { $0.paths } == [["", "/p"], ["", "/s"], ["", "/p"]])
+        #expect(resumed.passes.map { $0.deleted.contains("f") } == [false, false, true])
+        #expect(resumed.asked == [true, true, false])
+    }
+
+    @Test func passesWhichCannotListEveryFolderStopAskingAfterTheLimitUntilOneAsksForNone() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one of them, so every pass stops early. b fails on every pass, so b is never listed.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        remoteInterface.enumerateErrorBySuffix["/b"] = NKError(errorCode: 503, errorDescription: "Storage is temporarily not available")
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero, resumeLimit: 2)
+
+        let capped = try await passesInARow(3, from: anchor, limits: limits)
+
+        #expect(capped.asked == [true, true, false], "Two passes in a row got their follow-up; the third gets none, although b is still not listed.")
+
+        // b lists again, so the next pass, as the app's signal starts it, lists it and asks for none.
+        remoteInterface.enumerateErrorBySuffix = [:]
+        let recovered = try await passesInARow(1, from: #require(capped.passes.last?.anchor), limits: limits)
+        for name in ["c", "d"] {
+            let folder = makeFolder(name, in: rootItem)
+            folder.mountType = "external"
+            seed(folder, visited: true)
+        }
+        let later = try await passesInARow(1, from: #require(recovered.passes.last?.anchor), limits: limits)
+
+        #expect(recovered.asked == [false])
+        #expect(later.asked == [true], "The pass which asked for none starts the count anew, so the pass which leaves d gets its follow-up.")
+    }
+
+    @Test(arguments: [false, true])
+    func passesWhichCannotListAFolderListedBeforeAskForTheNextOneOnlyIfItChanged(changed: Bool) async throws {
+        let a = makeFolder("a", in: rootItem)
+        let b = makeFolder("b", in: rootItem)
+        // a and b are listed on every pass; with a zero budget a pass lists one of them, so every pass stops early.
+        a.mountType = "external"
+        b.mountType = "external"
+        seedTree()
+        let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero, resumeLimit: 2)
+        let idle = try await passesInARow(2, from: anchor, limits: limits)
+        try #require(idle.asked == [true, false], "The passes went idle once a and b were each listed.")
+
+        // Passes start as by a signal from the app; a, listed least recently, comes first, but its listing fails on every pass, so no pass reaches b.
+        if changed {
+            a.bumpVersion()
+        }
+        remoteInterface.enumerateErrorBySuffix["/a"] = NKError(errorCode: 503, errorDescription: "Storage is temporarily not available")
+        let capped = try await passesInARow(3, from: #require(idle.passes.last?.anchor), limits: limits)
+
+        #expect(capped.passes.map { Array($0.paths.dropFirst()) } == [["/a"], ["/a"], ["/a"]])
+        #expect(capped.asked == (changed ? [true, true, false] : [false, false, false]), "Only when a changed since it was listed does a pass which could not list it ask for the next one, up to the limit.")
     }
 
     @Test func aLockChangeIsReportedWhenTheServerPropagatesIt() async throws {

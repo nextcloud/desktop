@@ -27,6 +27,7 @@ ItemDelegate {
     property bool isTalkReplyOptionVisible: model.messageSent !== ""
 
     padding: Style.standardSpacing
+    horizontalPadding: Style.standardSpacing * 2
 
     Accessible.role: Accessible.ListItem
     Accessible.name: (model.path !== "" && model.displayPath !== "") ? qsTr("Open %1 locally").arg(model.displayPath) : model.message
@@ -46,6 +47,7 @@ ItemDelegate {
             id: activityContent
 
             adaptiveTextColor: root.activeFocus ? palette.highlightedText : palette.text
+            secondaryTextColor: Style.secondaryTextColor(adaptiveTextColor, root.activeFocus)
 
             Layout.fillWidth: true
             Layout.minimumHeight: Style.minActivityHeight

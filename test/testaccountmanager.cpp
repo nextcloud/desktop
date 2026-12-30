@@ -307,6 +307,44 @@ private Q_SLOTS:
         QVERIFY(ConfigFile().serverManagedSettings().enforced.isEmpty());
     }
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    void keepsRegisteredDavLocationUntilTheDomainIsReplaced()
+    {
+        const auto manager = AccountManager::instance();
+        const auto originalUrl = QUrl(u"https://cloud.example/old/"_s);
+        const auto settings = ConfigFile::settingsWithGroup(u"Accounts"_s);
+        settings->setValue(u"version"_s, accountSettingsVersion);
+        settings->beginGroup(u"0"_s);
+        settings->setValue(u"version"_s, accountSettingsVersion);
+        settings->setValue(u"url"_s, originalUrl.toString());
+        settings->setValue(u"authType"_s, u"webflow"_s);
+        settings->setValue(u"webflow_user"_s, u"alice"_s);
+        settings->setValue(u"dav_user"_s, u"alice"_s);
+        settings->setValue(u"fileProviderDomainIdentifier"_s, u"registered-domain"_s);
+        settings->sync();
+
+        QCOMPARE(manager->restore(false), AccountManager::AccountsRestoreSuccess);
+        const auto original = manager->accountFromFileProviderDomainIdentifier(u"registered-domain"_s);
+        QVERIFY(original);
+        QVERIFY(!original->account()->fileProviderDomainNeedsReset());
+        original->account()->setUrl(QUrl(u"https://cloud.example/new"_s));
+        original->account()->setDavUser(u"migrated-id"_s);
+        manager->shutdown();
+
+        QCOMPARE(manager->restore(false), AccountManager::AccountsRestoreSuccess);
+        const auto restored = manager->accountFromFileProviderDomainIdentifier(u"registered-domain"_s);
+        QVERIFY(restored);
+        _accountState = restored.data();
+        const auto account = restored->account();
+        QCOMPARE(account->fileProviderServerUrl(), originalUrl);
+        QVERIFY(account->fileProviderDomainNeedsReset());
+        account->setUrl(originalUrl);
+        QVERIFY(account->fileProviderDomainNeedsReset());
+        account->setFileProviderDomainIdentifier(u"replacement-domain"_s);
+        QVERIFY(!account->fileProviderDomainNeedsReset());
+    }
+#endif
+
     void restoresPublicShareLinkWithBasicCredentials()
     {
         const auto accountId = QStringLiteral("public-share");

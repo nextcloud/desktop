@@ -37,7 +37,7 @@ struct CreateDMG: AsyncParsableCommand {
     var sparklePackageSignKey: String?
     
     mutating func run() async throws {
-        try await installIfMissing("create-dmg", "brew install create-dmg")
+        try await requireCommand("create-dmg")
         try await createDmgForAppBundle(
             appBundlePath: appBundlePath,
             productPath: productPath,

@@ -88,6 +88,24 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         return metadata
     }
 
+    /// Seed the files root under the server's file ID, as a visited folder named after the user ID below the DAV files collection.
+    private func seedSplitDAVFilesRoot(syncTime: Date? = nil) {
+        let account = Self.account
+        rootItem.identifier = "server-root"
+        rootItem.name = account.id
+        rootItem.parent = MockRemoteItem(
+            identifier: "files-collection",
+            name: "files",
+            remotePath: account.serverUrl + String(Account.webDavFilesUrlSuffix.dropLast()),
+            directory: true,
+            account: account.ncKitAccount,
+            username: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl
+        )
+        seed(rootItem, visitedDirectory: true, syncTime: syncTime)
+    }
+
     private func makeFolder(name: String, parent: MockRemoteItem, etag: String) -> MockRemoteItem {
         let folder = MockRemoteItem(
             identifier: name,
@@ -144,6 +162,50 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
     }
 
     // MARK: - Tests
+
+    func testWorkingSetItemsOmitTheServerIdentifierForTheFilesRoot() async throws {
+        seedSplitDAVFilesRoot()
+        let folder = makeFolder(name: Self.account.id, parent: rootItem, etag: "folder-v1")
+        seed(folder, visitedDirectory: true)
+
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .workingSet,
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockEnumerationObserver(enumerator: enumerator)
+        observer.suggestedPageSize = 1
+        try await observer.enumerateItems()
+
+        XCTAssertEqual(observer.items.map(\.itemIdentifier.rawValue), [folder.identifier])
+        XCTAssertEqual(observer.items.first?.parentItemIdentifier, .rootContainer)
+        XCTAssertEqual(remote.readOperationCount, 0)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: rootItem.identifier)?.visitedDirectory, true)
+    }
+
+    func testWorkingSetChangesOmitTheServerIdentifierForTheFilesRoot() async throws {
+        // The scan leaves this row alone, so it is stamped after the anchor to be part of the change set.
+        seedSplitDAVFilesRoot(syncTime: Date())
+        let parent = makeFolder(name: "Test", parent: rootItem, etag: "test-v1")
+        let folder = makeFolder(name: "e2eetests", parent: parent, etag: "folder-v1")
+        let file = makeFile(name: "report.txt", parent: folder, etag: "file-v1")
+        seed(parent, visitedDirectory: true)
+        seed(folder, visitedDirectory: true)
+        seed(file, downloaded: true)
+        file.versionIdentifier = "file-v2"
+        file.modificationDate = Date()
+
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let observer = try await runWorkingSetChanges(remote)
+
+        let changedFile = observer.changedItems.first { $0.itemIdentifier.rawValue == file.identifier } as? Item
+        XCTAssertEqual(changedFile?.metadata.etag, "file-v2")
+        XCTAssertFalse(reportedIds(observer).contains(rootItem.identifier))
+        XCTAssertEqual(observer.finishes.last?.moreComing, false)
+    }
 
     /// Baseline (sanity): a downloaded (materialized) file that changed on the server is reported.
     /// Materialized files are PROPFIND'd at `.target` depth and re-stamped every scan, so this is
@@ -641,18 +703,16 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
     /// An upload that starts during the scan keeps a file whose read returned 404 from being deleted.
     func testAnUploadStartedDuringTheScanBlocksTheDeletion() async throws {
         let file = makeFile(name: "f", parent: rootItem, etag: "f-v1")
-        let laterFolder = makeFolder(name: "zzLaterFolder", parent: rootItem, etag: "later-v1")
         let seededFile = seed(file, downloaded: true)
-        seed(laterFolder, visitedDirectory: true)
 
         rootItem.children.removeAll { $0 === file }
 
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
 
-        // The user saves f in an editor while the scan reads a later item.
+        // The user saves f in an editor while the scan reads the folder holding it.
         remoteInterface.enumerateCallHandler = { remotePath, _, _, _, _, _, _, _ in
-            guard remotePath.hasSuffix("/zzLaterFolder") else { return }
-            _ = Self.dbManager.setStatusForItemMetadata(seededFile, status: .uploading)
+            guard remotePath == Self.account.davFilesUrl else { return }
+            _ = try? Self.dbManager.beginContentUpload(ocId: seededFile.ocId, destinationURL: seededFile.remotePath(), baseVersion: Data(seededFile.etag.utf8))
         }
 
         let observer = try await runWorkingSetChanges(remoteInterface)
@@ -1099,7 +1159,7 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
                 dbManager.addItemMetadata(movedRowToWrite)
             }
 
-            Thread.sleep(forTimeInterval: 0.3)
+            try? await Task.sleep(for: .milliseconds(300))
         }
 
         return try await (runWorkingSetChanges(remoteInterface), file)

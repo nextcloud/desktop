@@ -9,6 +9,19 @@ extension NextcloudKit {
     public func appendSession(account: Account, userAgent: String) {
         clearAccountErrorState(for: account.ncKitAccount)
 
+        // NextcloudKit.appendSession leaves the login unchanged on an existing session.
+        if nkCommonInstance.nksessions.contains(account: account.ncKitAccount) {
+            updateSession(
+                account: account.ncKitAccount,
+                urlBase: account.serverUrl,
+                user: account.username,
+                userId: account.id,
+                password: account.password,
+                userAgent: userAgent
+            )
+            return
+        }
+
         appendSession(
             account: account.ncKitAccount,
             urlBase: account.serverUrl,

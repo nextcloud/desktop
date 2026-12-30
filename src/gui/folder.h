@@ -258,6 +258,7 @@ public:
     void saveToSettings() const;
     /// Removes the folder from the account's settings.
     void removeFromSettings() const;
+    static void removeFromSettings(AccountState *accountState, const QString &alias);
 
     /* Check if the path is ignored. */
     [[nodiscard]] bool pathIsIgnored(const QString &path) const;
@@ -320,6 +321,10 @@ public:
      * Whether the folder holds security-scoped access to its local path.
      */
     [[nodiscard]] bool hasSecurityScopedAccess() const;
+    [[nodiscard]] QByteArray securityScopedBookmarkData() const
+    {
+        return _definition.securityScopedBookmarkData;
+    }
 
     /**
      * Whether this folder needs the user to re-approve access for macOS sandbox.

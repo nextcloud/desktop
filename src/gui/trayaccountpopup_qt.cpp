@@ -18,7 +18,6 @@
 #include <QAction>
 #include <QColor>
 #include <QCoreApplication>
-#include <QCursor>
 #include <QFontMetrics>
 #include <QFontMetricsF>
 #include <QGuiApplication>
@@ -32,13 +31,12 @@
 #include <QModelIndex>
 #include <QPainter>
 #include <QPalette>
+#include <QPersistentModelIndex>
 #include <QPixmap>
 #include <QPointer>
-#include <QScreen>
 #include <QSize>
 #include <QStyle>
 #include <QSvgRenderer>
-#include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -46,7 +44,8 @@
 
 using namespace Qt::StringLiterals;
 
-namespace OCC {
+namespace OCC
+{
 
 // Keep behavior and menu taxonomy aligned with the macOS popup in src/gui/macOS/trayaccountpopup/.
 
@@ -58,7 +57,8 @@ QPalette nativeMenuIconPalette(const QMenu *menu)
     return QGuiApplication::palette();
 }
 
-namespace {
+namespace
+{
 
 constexpr auto minimumMenuWidth = 320;
 // QMenu already reserves the icon/check column when painting; only reserve the
@@ -67,7 +67,6 @@ constexpr auto menuTextReservedWidth = 40;
 constexpr auto submenuIndicatorReservedWidth = 18;
 constexpr auto minimumElidedTextWidth = 32;
 
-static QPointer<QMenu> s_trayPopup;
 static QHash<QString, QIcon> s_remoteAppIconCache;
 
 void setMinimumMenuWidth(QMenu *menu)
@@ -91,11 +90,6 @@ QSize nativeMenuIconSize(const QMenu *menu)
         }
     }
     return QSize(iconSize, iconSize);
-}
-
-bool isWaylandPlatform()
-{
-    return QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive);
 }
 
 QImage imageFromImageData(const QByteArray &imageData, const QSize &requestedSize)
@@ -157,10 +151,10 @@ QImage tintImage(const QImage &image, const QColor &color)
 
 QString templateIconPaletteCacheKey(const QPalette &palette)
 {
-    return QStringLiteral("%1:%2:%3").arg(
-        palette.color(QPalette::Active, QPalette::Text).name(QColor::HexArgb),
-        palette.color(QPalette::Active, QPalette::HighlightedText).name(QColor::HexArgb),
-        palette.color(QPalette::Disabled, QPalette::Text).name(QColor::HexArgb));
+    return QStringLiteral("%1:%2:%3")
+        .arg(palette.color(QPalette::Active, QPalette::Text).name(QColor::HexArgb),
+             palette.color(QPalette::Active, QPalette::HighlightedText).name(QColor::HexArgb),
+             palette.color(QPalette::Disabled, QPalette::Text).name(QColor::HexArgb));
 }
 
 void addTemplatePixmap(QIcon &icon, const QImage &image, const QColor &color, const QIcon::Mode mode)
@@ -268,27 +262,20 @@ bool isRemoteIconUrl(const QUrl &url)
     return url.scheme() == QStringLiteral("http") || url.scheme() == QStringLiteral("https");
 }
 
-QString remoteIconCacheKey(const AccountStatePtr &accountState,
-    const QUrl &url,
-    const QSize &requestedSize,
-    const QPalette &iconPalette)
+QString remoteIconCacheKey(const AccountStatePtr &accountState, const QUrl &url, const QSize &requestedSize, const QPalette &iconPalette)
 {
     if (!accountState || !accountState->account()) {
         return {};
     }
-    return QStringLiteral("%1:%2x%3:%4:%5").arg(
-        accountState->account()->id(),
-        QString::number(requestedSize.width()),
-        QString::number(requestedSize.height()),
-        templateIconPaletteCacheKey(iconPalette),
-        url.toString());
+    return QStringLiteral("%1:%2x%3:%4:%5")
+        .arg(accountState->account()->id(),
+             QString::number(requestedSize.width()),
+             QString::number(requestedSize.height()),
+             templateIconPaletteCacheKey(iconPalette),
+             url.toString());
 }
 
-void fetchRemoteAppIcon(QAction *action,
-    const AccountStatePtr &accountState,
-    const QUrl &iconUrl,
-    const QSize &requestedSize,
-    const QPalette &iconPalette)
+void fetchRemoteAppIcon(QAction *action, const AccountStatePtr &accountState, const QUrl &iconUrl, const QSize &requestedSize, const QPalette &iconPalette)
 {
     if (!action || !accountState || !accountState->account() || !isRemoteIconUrl(iconUrl)) {
         return;
@@ -306,21 +293,18 @@ void fetchRemoteAppIcon(QAction *action,
 
     const auto actionPointer = QPointer<QAction>(action);
     auto iconJob = new IconJob(accountState->account(), iconUrl, action);
-    QObject::connect(iconJob,
-        &IconJob::jobFinished,
-        action,
-        [actionPointer, cacheKey, requestedSize, iconPalette](const QByteArray &iconData) {
-            const auto image = imageFromImageData(iconData, requestedSize);
-            if (image.isNull()) {
-                return;
-            }
+    QObject::connect(iconJob, &IconJob::jobFinished, action, [actionPointer, cacheKey, requestedSize, iconPalette](const QByteArray &iconData) {
+        const auto image = imageFromImageData(iconData, requestedSize);
+        if (image.isNull()) {
+            return;
+        }
 
-            const auto icon = templateIconFromImage(image, iconPalette);
-            s_remoteAppIconCache.insert(cacheKey, icon);
-            if (actionPointer) {
-                actionPointer->setIcon(icon);
-            }
-        });
+        const auto icon = templateIconFromImage(image, iconPalette);
+        s_remoteAppIconCache.insert(cacheKey, icon);
+        if (actionPointer) {
+            actionPointer->setIcon(icon);
+        }
+    });
 }
 
 QIcon activityIcon(const QVariantMap &activityData)
@@ -382,9 +366,7 @@ QString elidedTimedMenuText(const QMenu *menu, const QString &text, const QStrin
 
     const auto timeSuffix = QString{u" - "_s + dateTime};
     const auto availableTextWidth = menuTextWidth(hasSubmenu);
-    const auto messageTextWidth = std::max(
-        availableTextWidth - menu->fontMetrics().horizontalAdvance(timeSuffix),
-        minimumElidedTextWidth);
+    const auto messageTextWidth = std::max(availableTextWidth - menu->fontMetrics().horizontalAdvance(timeSuffix), minimumElidedTextWidth);
     return menu->fontMetrics().elidedText(text, Qt::ElideRight, messageTextWidth) + timeSuffix;
 }
 
@@ -456,41 +438,13 @@ QAction *addSectionHeading(QMenu *menu, const QString &text)
     return action;
 }
 
-QPoint clampedMenuPosition(const QPoint &position, const QSize &menuSize, const QRect &availableGeometry)
-{
-    auto clampedPosition = position;
-    if (clampedPosition.x() + menuSize.width() > availableGeometry.right() + 1) {
-        clampedPosition.setX(availableGeometry.right() - menuSize.width() + 1);
-    }
-    if (clampedPosition.x() < availableGeometry.left()) {
-        clampedPosition.setX(availableGeometry.left());
-    }
-    if (clampedPosition.y() + menuSize.height() > availableGeometry.bottom() + 1) {
-        clampedPosition.setY(availableGeometry.bottom() - menuSize.height() + 1);
-    }
-    if (clampedPosition.y() < availableGeometry.top()) {
-        clampedPosition.setY(availableGeometry.top());
-    }
-    return clampedPosition;
-}
-
-void closeTrayPopup()
-{
-    if (s_trayPopup) {
-        s_trayPopup->close();
-    }
-}
-
 void openActivitiesForUser(const int userId)
 {
-    closeTrayPopup();
     Systray::instance()->showActivitiesWindow(userId);
 }
 
 void openLocalFolderForUser(const int userId)
 {
-    closeTrayPopup();
-
     const auto userModel = UserModel::instance();
     if (!userModel) {
         return;
@@ -514,8 +468,6 @@ void openLocalFolderForUser(const int userId)
 
 void reconnectUser(const int userId)
 {
-    closeTrayPopup();
-
     if (const auto userModel = UserModel::instance()) {
         userModel->login(userId);
     }
@@ -523,38 +475,17 @@ void reconnectUser(const int userId)
 
 void openUserStatusForUser(const int userId)
 {
-    closeTrayPopup();
     Systray::instance()->showUserStatusWindow(userId);
 }
 
 void openAssistantForUser(const int userId)
 {
-    closeTrayPopup();
     Systray::instance()->showAssistantWindow(userId);
 }
 
 void openSearchForUser(const int userId)
 {
-    closeTrayPopup();
     Systray::instance()->showSearchWindow(userId);
-}
-
-void openSettingsAfterTrayPopupCloses()
-{
-    closeTrayPopup();
-    QTimer::singleShot(0, Systray::instance(), [] {
-        Q_EMIT Systray::instance()->openSettings();
-    });
-}
-
-void openNotification(const int userId, const bool opensSettings)
-{
-    if (opensSettings) {
-        openSettingsAfterTrayPopupCloses();
-        return;
-    }
-    closeTrayPopup();
-    Systray::instance()->showActivitiesWindow(userId);
 }
 
 bool populateAppsMenu(QMenu *menu, const int userId)
@@ -566,9 +497,7 @@ bool populateAppsMenu(QMenu *menu, const int userId)
     appsModel->setUserId(userId);
     const auto appCount = appsModel->rowCount();
     const auto accounts = AccountManager::instance()->accounts();
-    const auto accountState = userId >= 0 && userId < accounts.size()
-        ? accounts.at(userId)
-        : AccountStatePtr{};
+    const auto accountState = userId >= 0 && userId < accounts.size() ? accounts.at(userId) : AccountStatePtr{};
     const auto appIconPalette = nativeMenuIconPalette(menu);
     const auto appIconSize = nativeMenuIconSize(menu);
 
@@ -587,7 +516,6 @@ bool populateAppsMenu(QMenu *menu, const int userId)
         const auto action = addMenuAction(menu, appIcon, appName);
         fetchRemoteAppIcon(action, accountState, appIconUrl, appIconSize, appIconPalette);
         QObject::connect(action, &QAction::triggered, action, [appUrl] {
-            closeTrayPopup();
             TrayAccountAppsModel::instance()->openAppUrl(appUrl);
         });
     }
@@ -600,7 +528,13 @@ bool populateAppsMenu(QMenu *menu, const int userId)
     return appCount > 0;
 }
 
-void populateNotificationActionsMenu(QMenu *menu, const int userId, const int activityIndex, const QVariantList &actions)
+bool isCurrentNotification(const UserModel &users, const int userId, const QPersistentModelIndex &activityIndex)
+{
+    const auto user = users.user(userId);
+    return activityIndex.isValid() && user && user->getActivityModel() == activityIndex.model();
+}
+
+void populateNotificationActionsMenu(QMenu *const menu, const int userId, const QPersistentModelIndex &activityIndex, const QVariantList &actions)
 {
     for (const auto &actionVariant : actions) {
         const auto actionData = actionVariant.toMap();
@@ -613,27 +547,36 @@ void populateNotificationActionsMenu(QMenu *menu, const int userId, const int ac
         const auto actionIndex = actionData.value(QStringLiteral("actionIndex")).toInt();
         const auto action = addMenuAction(menu, QIcon{}, title);
         QObject::connect(action, &QAction::triggered, action, [userId, activityIndex, actionType, actionIndex] {
-            if (actionType == QStringLiteral("dismiss")) {
-                UserModel::instance()->dismissNotification(userId, activityIndex);
+            const auto users = UserModel::instance();
+            if (!isCurrentNotification(*users, userId, activityIndex)) {
+                return;
+            }
+            if (actionType == u"dismiss"_s) {
+                users->dismissNotification(userId, activityIndex.row());
                 return;
             }
             if (actionType == QStringLiteral("openActivities")) {
                 openActivitiesForUser(userId);
                 return;
             }
-            closeTrayPopup();
-            UserModel::instance()->triggerNotificationAction(userId, activityIndex, actionIndex);
+            users->triggerNotificationAction(userId, activityIndex.row(), actionIndex);
         });
     }
 }
 
-void addNotifications(QMenu *menu, const int userId, const QVariantList &notifications)
+void addNotifications(QMenu *const menu, const int userId)
 {
+    const auto user = UserModel::instance()->user(userId);
+    if (!user) {
+        return;
+    }
+    const auto notifications = user->trayNotifications();
     if (notifications.isEmpty()) {
         return;
     }
 
     addSectionHeading(menu, QCoreApplication::translate("TrayAccountPopup", "Notifications"));
+    const auto model = user->getActivityModel();
     for (const auto &notificationVariant : notifications) {
         const auto notificationData = notificationVariant.toMap();
         const auto title = notificationData.value(QStringLiteral("title")).toString();
@@ -642,25 +585,33 @@ void addNotifications(QMenu *menu, const int userId, const QVariantList &notific
         }
 
         const auto opensSettings = notificationData.value(QStringLiteral("opensSettings")).toBool();
-        const auto activityIndex = notificationData.value(QStringLiteral("activityIndex")).toInt();
         const auto actions = notificationData.value(QStringLiteral("actions")).toList();
         const auto dateTime = notificationData.value(QStringLiteral("dateTime")).toString();
         const auto subtitle = notificationData.value(QStringLiteral("subtitle")).toString();
         const auto displayTitle = subtitle.isEmpty() ? title : QStringLiteral("%1: %2").arg(title, subtitle);
+        // A refresh can move or remove the notification while the menu is open.
+        const auto row = notificationData.value(u"activityIndex"_s).toInt();
+        const auto activityIndex = QPersistentModelIndex(model->index(row));
+        const auto openNotification = [userId, activityIndex, opensSettings] {
+            if (!isCurrentNotification(*UserModel::instance(), userId, activityIndex)) {
+                return;
+            }
+            if (opensSettings) {
+                Q_EMIT Systray::instance()->openSettings();
+            } else {
+                openActivitiesForUser(userId);
+            }
+        };
         if (actions.isEmpty()) {
             const auto action = addTimedMenuAction(menu, activityIcon(notificationData), displayTitle, dateTime);
-            QObject::connect(action, &QAction::triggered, action, [userId, opensSettings] {
-                openNotification(userId, opensSettings);
-            });
+            QObject::connect(action, &QAction::triggered, action, openNotification);
             continue;
         }
 
         const auto notificationMenu = addTimedSubMenu(menu, activityIcon(notificationData), displayTitle, dateTime);
         setMinimumMenuWidth(notificationMenu);
         const auto openAction = addMenuAction(notificationMenu, QIcon{}, QCoreApplication::translate("TrayAccountPopup", "Open"));
-        QObject::connect(openAction, &QAction::triggered, openAction, [userId, opensSettings] {
-            openNotification(userId, opensSettings);
-        });
+        QObject::connect(openAction, &QAction::triggered, openAction, openNotification);
         notificationMenu->addSeparator();
         populateNotificationActionsMenu(notificationMenu, userId, activityIndex, actions);
     }
@@ -676,8 +627,8 @@ void addRecentActivities(QMenu *menu, const int userId, const QVariantList &rece
         const auto menuIconPalette = nativeMenuIconPalette(menu);
         const auto menuIconSize = nativeMenuIconSize(menu);
         const auto noRecentActivity = addMenuAction(menu,
-            templateBlackThemeIcon(QStringLiteral("activity.svg"), menuIconSize, menuIconPalette),
-            QCoreApplication::translate("TrayAccountPopup", "No recent activity"));
+                                                    templateBlackThemeIcon(QStringLiteral("activity.svg"), menuIconSize, menuIconPalette),
+                                                    QCoreApplication::translate("TrayAccountPopup", "No recent activity"));
         noRecentActivity->setEnabled(false);
     }
 
@@ -733,8 +684,8 @@ void populateAccountMenu(QMenu *menu, const int userId, const bool fetchActivity
             switch (entry) {
             case TrayAccountMenuPolicy::Entry::LocalFolder: {
                 const auto openFolderAction = addMenuAction(menu,
-                    templateBlackThemeIcon(QStringLiteral("folder.svg"), menuIconSize, menuIconPalette),
-                    QCoreApplication::translate("TrayFoldersMenuButton", "Local folder"));
+                                                            templateBlackThemeIcon(QStringLiteral("folder.svg"), menuIconSize, menuIconPalette),
+                                                            QCoreApplication::translate("TrayFoldersMenuButton", "Local folder"));
                 QObject::connect(openFolderAction, &QAction::triggered, openFolderAction, [userId] {
                     openLocalFolderForUser(userId);
                 });
@@ -744,9 +695,7 @@ void populateAccountMenu(QMenu *menu, const int userId, const bool fetchActivity
                 menu->addSeparator();
                 break;
             case TrayAccountMenuPolicy::Entry::Reconnect: {
-                const auto reconnectAction = addMenuAction(menu,
-                    QIcon{},
-                    QCoreApplication::translate("OCC::AccountSettings", "Log in"));
+                const auto reconnectAction = addMenuAction(menu, QIcon{}, QCoreApplication::translate("OCC::AccountSettings", "Log in"));
                 QObject::connect(reconnectAction, &QAction::triggered, reconnectAction, [userId] {
                     reconnectUser(userId);
                 });
@@ -763,8 +712,8 @@ void populateAccountMenu(QMenu *menu, const int userId, const bool fetchActivity
     const auto accountAlertTitle = accountAlert.value(QStringLiteral("title")).toString();
     if (!accountAlertTitle.isEmpty()) {
         const auto resolveAction = addMenuAction(menu,
-            themeIcon(QStringLiteral("warning.svg")),
-            QCoreApplication::translate("TrayAccountPopup", "Resolve: %1").arg(accountAlertTitle));
+                                                 themeIcon(QStringLiteral("warning.svg")),
+                                                 QCoreApplication::translate("TrayAccountPopup", "Resolve: %1").arg(accountAlertTitle));
         QObject::connect(resolveAction, &QAction::triggered, resolveAction, [userId] {
             openActivitiesForUser(userId);
         });
@@ -774,9 +723,8 @@ void populateAccountMenu(QMenu *menu, const int userId, const bool fetchActivity
         addSectionHeading(menu, QCoreApplication::translate("TrayAccountPopup", "User status"));
         const auto status = userModel->data(userModelIndex, UserModel::StatusRole).value<UserStatus::OnlineStatus>();
         const auto statusMessage = userModel->data(userModelIndex, UserModel::StatusMessageRole).toString();
-        const auto statusAction = addMenuAction(menu,
-            iconFromUrl(userModel->data(userModelIndex, UserModel::StatusIconRole).toUrl()),
-            statusMenuText(status, statusMessage));
+        const auto statusAction =
+            addMenuAction(menu, iconFromUrl(userModel->data(userModelIndex, UserModel::StatusIconRole).toUrl()), statusMenuText(status, statusMessage));
         statusAction->setEnabled(onlineStatusEnabled);
         QObject::connect(statusAction, &QAction::triggered, statusAction, [userId] {
             openUserStatusForUser(userId);
@@ -786,8 +734,8 @@ void populateAccountMenu(QMenu *menu, const int userId, const bool fetchActivity
     menu->addSeparator();
 
     const auto openFolderAction = addMenuAction(menu,
-        templateBlackThemeIcon(QStringLiteral("folder.svg"), menuIconSize, menuIconPalette),
-        QCoreApplication::translate("TrayFoldersMenuButton", "Local folder"));
+                                                templateBlackThemeIcon(QStringLiteral("folder.svg"), menuIconSize, menuIconPalette),
+                                                QCoreApplication::translate("TrayFoldersMenuButton", "Local folder"));
     QObject::connect(openFolderAction, &QAction::triggered, openFolderAction, [userId] {
         openLocalFolderForUser(userId);
     });
@@ -795,29 +743,29 @@ void populateAccountMenu(QMenu *menu, const int userId, const bool fetchActivity
     const auto assistantEnabled = userModel->data(userModelIndex, UserModel::AssistantEnabledRole).toBool();
     if (assistantEnabled) {
         const auto assistantAction = addMenuAction(menu,
-            templateBlackThemeIcon(QStringLiteral("nc-assistant-app.svg"), menuIconSize, menuIconPalette),
-            QCoreApplication::translate("MainWindow", "Assistant"));
+                                                   templateBlackThemeIcon(QStringLiteral("nc-assistant-app.svg"), menuIconSize, menuIconPalette),
+                                                   QCoreApplication::translate("MainWindow", "Assistant"));
         QObject::connect(assistantAction, &QAction::triggered, assistantAction, [userId] {
             openAssistantForUser(userId);
         });
     }
 
     const auto searchAction = addMenuAction(menu,
-        templateBlackThemeIcon(QStringLiteral("search.svg"), menuIconSize, menuIconPalette),
-        QCoreApplication::translate("TrayAccountPopup", "Search"));
+                                            templateBlackThemeIcon(QStringLiteral("search.svg"), menuIconSize, menuIconPalette),
+                                            QCoreApplication::translate("TrayAccountPopup", "Search"));
     QObject::connect(searchAction, &QAction::triggered, searchAction, [userId] {
         openSearchForUser(userId);
     });
 
     const auto appsMenu = addSubMenu(menu,
-        templateBlackThemeIcon(QStringLiteral("more-apps.svg"), menuIconSize, menuIconPalette),
-        QCoreApplication::translate("TrayWindowHeader", "Apps"));
+                                     templateBlackThemeIcon(QStringLiteral("more-apps.svg"), menuIconSize, menuIconPalette),
+                                     QCoreApplication::translate("TrayWindowHeader", "Apps"));
     setMinimumMenuWidth(appsMenu);
     appsMenu->menuAction()->setEnabled(populateAppsMenu(appsMenu, userId));
 
     menu->addSeparator();
 
-    addNotifications(menu, userId, userModel->data(userModelIndex, UserModel::TrayNotificationsRole).toList());
+    addNotifications(menu, userId);
     addRecentActivities(menu, userId, userModel->data(userModelIndex, UserModel::RecentActivitiesRole).toList());
 }
 
@@ -854,30 +802,26 @@ void populateTrayMenu(QMenu *menu, Systray *systray)
                 populateAccountMenu(accountMenu, userId, true);
             });
             QObject::connect(userModel,
-                &QAbstractItemModel::dataChanged,
-                accountMenu,
-                [accountMenu, userId](const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &roles) {
-                    if (!accountMenu->isVisible() || userId < topLeft.row() || userId > bottomRight.row()) {
-                        return;
-                    }
-                    if (!roles.isEmpty()
-                        && !roles.contains(UserModel::RecentActivitiesRole)
-                        && !roles.contains(UserModel::TrayNotificationsRole)
-                        && !roles.contains(UserModel::IsConnectedRole)) {
-                        return;
-                    }
-                    populateAccountMenu(accountMenu, userId, false);
-                });
+                             &QAbstractItemModel::dataChanged,
+                             accountMenu,
+                             [accountMenu, userId](const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &roles) {
+                                 if (!accountMenu->isVisible() || userId < topLeft.row() || userId > bottomRight.row()) {
+                                     return;
+                                 }
+                                 if (!roles.isEmpty() && !roles.contains(UserModel::RecentActivitiesRole) && !roles.contains(UserModel::TrayNotificationsRole)
+                                     && !roles.contains(UserModel::IsConnectedRole)) {
+                                     return;
+                                 }
+                                 populateAccountMenu(accountMenu, userId, false);
+                             });
         }
         menu->addSeparator();
     }
 
     if (systray->enableAddAccount()) {
-        const auto addAccountAction = addMenuAction(menu,
-            templateThemeIcon(QStringLiteral("add.svg"), menuIconSize, menuIconPalette),
-            Systray::tr("Add account"));
+        const auto addAccountAction =
+            addMenuAction(menu, templateThemeIcon(QStringLiteral("add.svg"), menuIconSize, menuIconPalette), Systray::tr("Add account"));
         QObject::connect(addAccountAction, &QAction::triggered, addAccountAction, [] {
-            closeTrayPopup();
             Q_EMIT Systray::instance()->openAccountWizard();
         });
     }
@@ -888,11 +832,8 @@ void populateTrayMenu(QMenu *menu, Systray *systray)
         const auto syncControlAction = addMenuAction(menu,
                                                      templateThemeIcon(syncControlIconName, menuIconSize, menuIconPalette),
                                                      pausesSync ? Systray::tr("Pause sync for all") : Systray::tr("Resume sync for all"));
-        syncControlAction->setObjectName(pausesSync
-                ? QStringLiteral("trayPauseSyncAction")
-                : QStringLiteral("trayResumeSyncAction"));
+        syncControlAction->setObjectName(pausesSync ? QStringLiteral("trayPauseSyncAction") : QStringLiteral("trayResumeSyncAction"));
         QObject::connect(syncControlAction, &QAction::triggered, syncControlAction, [systray, pausesSync] {
-            closeTrayPopup();
             systray->setSyncIsPaused(pausesSync);
         });
     };
@@ -911,18 +852,20 @@ void populateTrayMenu(QMenu *menu, Systray *systray)
         break;
     }
 
-    const auto settingsAction = addMenuAction(menu,
-        templateThemeIcon(QStringLiteral("settings.svg"), menuIconSize, menuIconPalette),
-        Systray::tr("Settings"));
+    const auto settingsAction = addMenuAction(menu, templateThemeIcon(QStringLiteral("settings.svg"), menuIconSize, menuIconPalette), Systray::tr("Settings"));
     QObject::connect(settingsAction, &QAction::triggered, settingsAction, [] {
-        openSettingsAfterTrayPopupCloses();
+        Q_EMIT Systray::instance()->openSettings();
     });
 
-    const auto quitAction = addMenuAction(menu,
-        templateThemeIcon(QStringLiteral("close.svg"), menuIconSize, menuIconPalette),
-        Systray::tr("Quit"));
-    QObject::connect(quitAction, &QAction::triggered, quitAction, [] {
-        closeTrayPopup();
+    const auto helpAction = addMenuAction(menu, templateThemeIcon(QStringLiteral("info.svg"), menuIconSize, menuIconPalette), Systray::tr("Help"));
+    QObject::connect(helpAction, &QAction::triggered, helpAction, [] {
+        Q_EMIT Systray::instance()->openHelp();
+    });
+
+    const auto exitAction = addMenuAction(menu,
+                                          templateThemeIcon(QStringLiteral("close.svg"), menuIconSize, menuIconPalette),
+                                          Systray::tr("Exit %1").arg(Theme::instance()->appNameGUI()));
+    QObject::connect(exitAction, &QAction::triggered, exitAction, [] {
         Q_EMIT Systray::instance()->shutdown();
     });
 }
@@ -963,38 +906,6 @@ QVariantList trayMenuState(const QMenu *menu, const Systray *systray)
     return state;
 }
 
-QPoint trayPopupPosition(const QMenu *menu, const QRect &iconRect, const Systray::WindowPosition position)
-{
-    const auto cursorScreen = QGuiApplication::screenAt(QCursor::pos());
-    const auto trayScreen = iconRect.isValid() && !iconRect.isNull()
-        ? QGuiApplication::screenAt(iconRect.center())
-        : nullptr;
-    const auto screen = trayScreen ? trayScreen : (cursorScreen ? cursorScreen : QGuiApplication::primaryScreen());
-    if (!screen) {
-        return QCursor::pos();
-    }
-
-    const auto availableGeometry = screen->availableGeometry();
-    const auto menuSize = menu->sizeHint();
-
-    if (position == Systray::WindowPosition::Center) {
-        const auto screenCenter = availableGeometry.center();
-        return clampedMenuPosition(screenCenter - QPoint(menuSize.width() / 2, menuSize.height() / 2), menuSize, availableGeometry);
-    }
-
-    const auto trayCenter = iconRect.isValid() && !iconRect.isNull()
-        ? iconRect.center()
-        : QCursor::pos();
-    auto positionPoint = QPoint(trayCenter.x() - menuSize.width() / 2, trayCenter.y());
-    if (trayCenter.y() < availableGeometry.center().y()) {
-        positionPoint.setY(availableGeometry.top());
-    } else {
-        positionPoint.setY(availableGeometry.bottom() - menuSize.height() + 1);
-    }
-
-    return clampedMenuPosition(positionPoint, menuSize, availableGeometry);
-}
-
 } // namespace
 
 void setupQtTrayContextMenu(QMenu *menu, Systray *systray)
@@ -1027,43 +938,6 @@ void setupQtTrayContextMenu(QMenu *menu, Systray *systray)
     QObject::connect(menu, &QObject::destroyed, systray, [systray] {
         systray->setTrayContextMenuVisible(false);
     });
-}
-
-bool showQtTrayPopup(Systray *systray, const QRect &iconRect, const Systray::WindowPosition position)
-{
-    if (!systray) {
-        return false;
-    }
-
-    // Wayland cannot create an arbitrary QWidget popup from a tray activation.
-    if (isWaylandPlatform()) {
-        systray->showWindow();
-        return false;
-    }
-
-    hideQtTrayPopup();
-
-    const auto menu = new QMenu();
-    s_trayPopup = menu;
-    populateTrayMenu(menu, systray);
-
-    QObject::connect(menu, &QMenu::aboutToHide, menu, [menu, systray] {
-        if (s_trayPopup == menu) {
-            s_trayPopup = nullptr;
-        }
-        systray->setIsOpen(false);
-        menu->deleteLater();
-    });
-
-    menu->popup(trayPopupPosition(menu, iconRect, position));
-    return true;
-}
-
-void hideQtTrayPopup()
-{
-    if (s_trayPopup) {
-        s_trayPopup->close();
-    }
 }
 
 } // namespace OCC

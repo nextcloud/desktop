@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+import CryptoKit
 @preconcurrency import FileProvider
 import NextcloudKit
 import UniformTypeIdentifiers
@@ -23,8 +24,17 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
     private let displayFileActions: Bool
     private let remoteSupportsTrash: Bool
 
+    /// The stored lock can outlive the real one, because the server drops a lapsed lock only when it next reads or cleans up the lock. A lock without a known timeout counts as held.
+    private var lockHasExpired: Bool {
+        guard let lockTimeOut = metadata.lockTimeOut else {
+            return false
+        }
+
+        return lockTimeOut <= Date()
+    }
+
     private var lockStateAllowsModifications: Bool {
-        metadata.lock == false || (
+        metadata.lock == false || lockHasExpired || (
             metadata.lockOwnerType == NKLockType.token.rawValue &&
                 account.id == metadata.lockOwner &&
                 metadata.lockToken != nil
@@ -45,12 +55,14 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             capabilities.insert(.allowsReading)
         }
 
-        if lockStateAllowsModifications {
-            if permissions.contains("D") { // Deletable
-                capabilities.insert(.allowsDeleting)
-            }
+        let allowsModifications = lockStateAllowsModifications
+        // Deleting a pending conflict copy only discards the synthetic local item.
+        if metadata.isPendingConflictCopy || (allowsModifications && permissions.contains("D")) {
+            capabilities.insert(.allowsDeleting)
+        }
 
-            if remoteSupportsTrash, !isLockFileName(filename) {
+        if allowsModifications {
+            if remoteSupportsTrash, !metadata.isPendingConflictCopy, !isLockFileName(filename) {
                 capabilities.insert(.allowsTrashing)
             }
 
@@ -58,7 +70,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
                 capabilities.insert(.allowsWriting)
             }
 
-            if permissions.contains("NV") { // Renameable, moveable
+            if permissions.contains("NV"), !metadata.isPendingConflictCopy { // Renameable, moveable
                 capabilities.formUnion([.allowsRenaming, .allowsReparenting])
             }
 
@@ -99,6 +111,11 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         // See nextcloud/desktop#10065.
         let extensionVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         var metadataVersionString = "\(metadata.etag)|\(extensionVersion)"
+        let includesLocation = metadata.isPendingConflictCopy || metadata.awaitsUploadVerification
+        if includesLocation {
+            metadataVersionString += "|\(parentItemIdentifier.rawValue)|\(metadata.fileName)"
+            metadataVersionString += "|\(requiresExplicitConflictCopyRecovery)"
+        }
 
         // Reacquiring an existing lock can restore the local token without changing the etag.
         // Include the resulting capability state so File Provider re-reads the item as writable.
@@ -123,7 +140,13 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         }
 
         let contentVersion = metadata.fileProviderContentVersion ?? metadata.etag
-        return NSFileProviderItemVersion(contentVersion: Data(contentVersion.utf8), metadataVersion: Data(metadataVersionString.utf8))
+        let attributes = Data(metadataVersionString.utf8)
+        // A fresh base at a rediscovered location can request a new move to the original destination.
+        let metadataVersion = includesLocation ? Data(SHA256.hash(data: attributes)) : attributes
+        return NSFileProviderItemVersion(
+            contentVersion: Data(contentVersion.utf8),
+            metadataVersion: metadataVersion
+        )
     }
 
     public var filename: String {
@@ -196,12 +219,34 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         metadata.uploaded
     }
 
+    private var requiresExplicitConflictCopyRecovery: Bool {
+        metadata.requiresExplicitConflictCopyRecovery || dbManager.conflictCopyWasPublishedAtAnotherPath(metadata)
+    }
+
     public var isUploading: Bool {
-        metadata.isUpload
+        metadata.isUpload && !requiresExplicitConflictCopyRecovery
+    }
+
+    static var unconfirmedConflictCopyUploadError: NSFileProviderError {
+        NSFileProviderError(
+            .cannotSynchronize,
+            userInfo: [
+                NSLocalizedDescriptionKey: String(
+                    localized: "The upload could not be confirmed. To keep your edits, copy this file to a local folder that isn't synced.",
+                    bundle: .module
+                ),
+                NSLocalizedRecoverySuggestionErrorKey: String(
+                    localized: "Before uploading the saved file, check whether a copy already exists on the server.",
+                    bundle: .module
+                )
+            ]
+        )
     }
 
     public var uploadingError: Error? {
-        if metadata.status == Status.uploadError.rawValue {
+        if requiresExplicitConflictCopyRecovery {
+            Self.unconfirmedConflictCopyUploadError
+        } else if metadata.hasUploadError {
             FileProviderItemTransferError.uploadError
         } else {
             nil
@@ -248,10 +293,10 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             ]
         }
 
+        // `lockStateAllowsModifications` already treats a lapsed lock as released.
         if metadata.lock,
            !lockStateAllowsModifications,
-           metadata.lockOwnerType != NKLockType.user.rawValue || metadata.lockOwner != account.username,
-           metadata.lockTimeOut ?? Date() > Date()
+           metadata.lockOwnerType != NKLockType.user.rawValue || metadata.lockOwner != account.username
         {
             return [
                 .userReadable
@@ -266,9 +311,10 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
 
     public var userInfo: [AnyHashable: Any]? {
         var userInfoDict = [AnyHashable: Any]()
-        userInfoDict["displayFileActions"] = displayFileActions
+        userInfoDict["allowsRemoteActions"] = metadata.allowsRemoteActions
+        userInfoDict["displayFileActions"] = displayFileActions && metadata.allowsRemoteActions
 
-        if metadata.lock {
+        if metadata.lock, metadata.allowsRemoteActions {
             // Can be used to display lock/unlock context menu entries for FPUIActions
             // Note that only files, not folders, should be lockable/unlockable
             userInfoDict["locked"] = metadata.lock
@@ -304,7 +350,7 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             userInfoDict["displayEvict"] = false
             userInfoDict["displayEvictDescendants"] = dbManager.hasEvictableDescendantFile(directoryMetadata: metadata) && notPinned
         } else {
-            userInfoDict["displayEvict"] = metadata.downloaded && notPinned
+            userInfoDict["displayEvict"] = metadata.downloaded && notPinned && !metadata.isPendingConflictCopy
             userInfoDict["displayEvictDescendants"] = false
         }
 
@@ -318,19 +364,24 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         // The numeric `fileId` check is defensive — a successfully uploaded
         // item should always carry one, and internal links require it.
         // See nextcloud/desktop#10025.
-        userInfoDict["displayOpenInBrowser"] = ![.rootContainer, .trashContainer].contains(itemIdentifier)
+        userInfoDict["displayOpenInBrowser"] = metadata.allowsRemoteActions
+            && ![.rootContainer, .trashContainer].contains(itemIdentifier)
             && !metadata.isLockFileOfLocalOrigin
             && metadata.uploaded
             && !metadata.fileId.isEmpty
 
         // Copying and opening an internal link require the same server file ID.
-        userInfoDict["displayCopyInternalLink"] = ![.rootContainer, .trashContainer].contains(itemIdentifier)
+        userInfoDict["displayCopyInternalLink"] = metadata.allowsRemoteActions
+            && ![.rootContainer, .trashContainer].contains(itemIdentifier)
             && !metadata.isLockFileOfLocalOrigin
             && metadata.uploaded
             && !metadata.fileId.isEmpty
 
         // https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html
-        if metadata.permissions.uppercased().contains("R") /* Shareable */, ![.rootContainer, .trashContainer].contains(itemIdentifier) {
+        if metadata.allowsRemoteActions,
+           metadata.permissions.uppercased().contains("R"),
+           ![.rootContainer, .trashContainer].contains(itemIdentifier)
+        {
             userInfoDict["displayShare"] = true
         }
 

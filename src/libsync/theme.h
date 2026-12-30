@@ -379,6 +379,7 @@ public:
      * Legal notice dialog version detail contents
      */
     [[nodiscard]] QString aboutDetails() const;
+    [[nodiscard]] static QString vendorNoticeForBranding(const QString &vendor);
 
     /**
      * Define if the systray icons should be using mono design

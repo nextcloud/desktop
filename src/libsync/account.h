@@ -19,25 +19,27 @@
 #include "updatechannel.h"
 
 #include <QByteArray>
-#include <QUrl>
+#include <QHttpMultiPart>
 #include <QNetworkCookie>
 #include <QNetworkProxy>
 #include <QNetworkRequest>
-#include <QSslSocket>
-#include <QSslCertificate>
-#include <QSslConfiguration>
-#include <QSslCipher>
-#include <QSslError>
 #include <QSharedPointer>
-#include <QHttpMultiPart>
+#include <QSslCertificate>
+#include <QSslCipher>
+#include <QSslConfiguration>
+#include <QSslError>
+#include <QSslSocket>
 #include <QTimer>
+#include <QUrl>
 #include <QUuid>
+#include <functional>
 
 #ifndef TOKEN_AUTH_ONLY
 #include <QPixmap>
 #endif
 
 #include <memory>
+#include <optional>
 
 class QSettings;
 class QNetworkReply;
@@ -190,6 +192,7 @@ public:
 
     /** Returns webdav entry URL, based on url() */
     [[nodiscard]] QUrl davUrl() const;
+    [[nodiscard]] QUrl davUrlForUser(const QString &davUser) const;
 
     /** @brief Builds an internal link using the Global Scale token when available.
      * @returns An empty URL when the numeric file ID is empty.
@@ -333,9 +336,17 @@ public:
     /// Used in RemoteWipe
     void retrieveAppPassword();
     void writeAppPasswordOnce(const QString &appPassword);
-    void deleteAppPassword();
+    void deleteAppPassword(std::function<void(bool)> completion = {});
 
     void deleteAppToken();
+    void markRemoteWipeCleanupComplete()
+    {
+        _remoteWipeCleanupComplete = true;
+    }
+    [[nodiscard]] bool remoteWipeCleanupComplete() const
+    {
+        return _remoteWipeCleanupComplete;
+    }
 
     /// Direct Editing
     // Check for the directEditing capability
@@ -349,6 +360,31 @@ public:
     void trySetupClientStatusReporting();
 
     void reportClientStatus(const ClientStatusReportingStatus status) const;
+
+    // An empty map means resolved; nullopt means the activity inventory is not ready.
+    void setSyncConflictReport(std::optional<QVariantMap> report, std::optional<quint64> resolvedAt = std::nullopt)
+    {
+        _usesActivityConflictReports = true;
+        _syncConflictReport = std::move(report);
+        _serverErrorsResolvedAt = resolvedAt.value_or(_serverErrorsResolvedAt);
+        if (_syncConflictReport) {
+            Q_EMIT syncConflictInventoryReady();
+        }
+    }
+    [[nodiscard]] bool usesActivityConflictReports() const
+    {
+        return _usesActivityConflictReports;
+    }
+    [[nodiscard]] const std::optional<QVariantMap> &syncConflictReport() const
+    {
+        return _syncConflictReport;
+    }
+
+    // Only server-error events older than this confirmed recovery may be cleared.
+    [[nodiscard]] quint64 serverErrorsResolvedAt() const
+    {
+        return _serverErrorsResolvedAt;
+    }
 
     [[nodiscard]] std::shared_ptr<UserStatusConnector> userStatusConnector() const;
 
@@ -443,6 +479,9 @@ public:
 #ifdef BUILD_FILE_PROVIDER_MODULE
     [[nodiscard]] QString fileProviderDomainIdentifier() const;
     void setFileProviderDomainIdentifier(const QString &identifier);
+    /// Keep the registered spelling for the extension's cached absolute URLs.
+    [[nodiscard]] QUrl fileProviderServerUrl() const;
+    [[nodiscard]] bool fileProviderDomainNeedsReset() const;
 
     /**
      * Runtime-only property for tracking the last fetched root folder ETag.
@@ -469,6 +508,8 @@ public Q_SLOTS:
                           OCC::SyncJournalDb *journalForFolder);
 
 Q_SIGNALS:
+    void syncConflictInventoryReady();
+
     /// Emitted whenever there's network activity
     void propagatorNetworkActivity();
 
@@ -537,12 +578,16 @@ private Q_SLOTS:
     void removeLockStatusChangeInprogress(const QString &serverRelativePath, const OCC::SyncFileItemEnums::LockStatus lockStatus);
 
 private:
+    std::optional<QVariantMap> _syncConflictReport;
+    bool _usesActivityConflictReports = false;
+    quint64 _serverErrorsResolvedAt = 0;
     Account(QObject *parent = nullptr);
     void setSharedThis(AccountPtr sharedThis);
     void updateServerColors();
     void updateProxyInUse();
 
     [[nodiscard]] static QString davPathBase();
+    [[nodiscard]] QString davPathRootForUser(const QString &davUser) const;
     [[nodiscard]] QColor serverColor() const;
 
     bool _trustCertificates = false;
@@ -629,6 +674,8 @@ private:
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
     QString _fileProviderDomainIdentifier;
+    QUrl _fileProviderServerUrl;
+    QString _fileProviderDavUser;
     QByteArray _lastRootETag; // Runtime-only, not persisted
 #endif
 
@@ -636,21 +683,7 @@ private:
     bool _serverHasIntegration;
     QUuid _uuid;
 
-    /* IMPORTANT - remove later - FIXME MS@2019-12-07 -->
-     * TODO: For "Log out" & "Remove account": Remove client CA certs and KEY!
-     *
-     *       Disabled as long as selecting another cert is not supported by the UI.
-     *
-     *       Being able to specify a new certificate is important anyway: expiry etc.
-     *
-     *       We introduce this dirty hack here, to allow deleting them upon Remote Wipe.
-    */
-    public:
-        void setRemoteWipeRequested_HACK() { _isRemoteWipeRequested_HACK = true; }
-        bool isRemoteWipeRequested_HACK() { return _isRemoteWipeRequested_HACK; }
-    private:
-        bool _isRemoteWipeRequested_HACK = false;
-    // <-- FIXME MS@2019-12-07
+    bool _remoteWipeCleanupComplete = false;
 };
 }
 

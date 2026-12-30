@@ -616,7 +616,7 @@ void SyncEngine::startSync()
         qCInfo(lcEngine) << (usingSelectiveSync ? "Using Selective Sync" : "NOT Using Selective Sync");
     } else {
         qCWarning(lcEngine) << "Could not retrieve selective sync list from DB";
-        Q_EMIT syncError(tr("Unable to read the blacklist from the local database"), ErrorCategory::GenericError);
+        Q_EMIT syncError(tr("Unable to read the \"Choose what to sync\" settings from the local database"), ErrorCategory::GenericError);
         finalize(false);
         return;
     }

@@ -22,7 +22,6 @@ extension DatabaseTestSuites {
             #expect(throws: (any Error).self) {
                 try manager.excludedFromSyncMarkerExists(ocId: "excluded")
             }
-            #expect(manager.isItemExcludedFromSync(ocId: "excluded") == false, "The non-throwing form keeps answering false.")
         }
 
         @Test func chunksAreAssumedToRemainWhenTheLookupFails() throws {

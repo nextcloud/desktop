@@ -118,6 +118,9 @@ public:
     void signIn();
 
     bool isConnected() const;
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    [[nodiscard]] bool canDiscoverFileProviderDavUser(const ConnectionValidator *validator = nullptr) const;
+#endif
 
     bool needsToSignTermsOfService() const;
 
@@ -190,6 +193,10 @@ Q_SIGNALS:
     void isConnectedChanged();
     void hasFetchedNavigationApps();
     void statusChanged();
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    /// A full connection check confirmed the server URL and the authenticated DAV user.
+    void fileProviderBindingValidated();
+#endif
     void desktopNotificationsAllowedChanged();
     void termsOfServiceChanged(OCC::AccountPtr account, OCC::AccountState::State state);
 

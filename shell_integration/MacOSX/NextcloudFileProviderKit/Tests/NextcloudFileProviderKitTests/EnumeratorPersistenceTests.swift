@@ -2,6 +2,7 @@
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
 @preconcurrency import Alamofire
+import CryptoKit
 @preconcurrency import FileProvider
 import Foundation
 @testable import NextcloudFileProviderKit
@@ -9,9 +10,113 @@ import NextcloudFileProviderKitMocks
 @testable import NextcloudKit
 import Testing
 @testable import TestInterface
+import UniformTypeIdentifiers
 
 @Suite("Enumerator metadata persistence")
 struct EnumeratorPersistenceTests {
+    enum AbandonedUploadMutation: CaseIterable {
+        case rename
+        case delete
+        case excludedDelete
+    }
+
+    enum FirstConflictCopyAttempt: CaseIterable {
+        case abandonedAfterServerMove
+        case liveNameCollision
+        case ambiguousServerResponse
+        case timeoutWithoutCommit
+        case unconfirmedChunkAssembly
+        case chunkStagingCancellation
+    }
+
+    enum AmbiguousSupersedingCopyEdit: CaseIterable {
+        case committed
+        case committedWithUnavailableResponse
+        case notCommitted
+        case differentServerEdit
+        case rejected
+
+        var committed: Bool {
+            self == .committed || self == .committedWithUnavailableResponse
+        }
+    }
+
+    enum ConflictCopyReadback: CaseIterable {
+        case reopened
+        case replacedIdentity
+        case changedServerContents
+        case missingIdentityWithETag
+        case movedParent
+        case movedCopy
+        case movedCopyWithCachedIdentity
+    }
+
+    enum DeletedFile: CaseIterable {
+        /// A listing stored the server's file ID.
+        case listed
+        /// Created on this Mac and deleted on the server before a listing stored its file ID, on a server whose instance ID begins with digits.
+        case createdHere
+        /// The first upload could not reach the server, so the next attempt checks the file at its path before it writes.
+        case serverUnreachableAtFirst
+        case timedOut
+        case connectionLost
+    }
+
+    enum ServerFileAtPath: CaseIterable {
+        /// Another client edited the file.
+        case changed
+        /// Another file took the name.
+        case replaced
+    }
+
+    enum FileIdSearchReply: CaseIterable {
+        /// A multistatus which lists the file at its new path.
+        case found
+        /// An empty multistatus with a success status other than 207.
+        case otherSuccessStatus
+        /// The server refuses the search.
+        case errorStatus
+        /// A multistatus which ends in the middle of an element.
+        case truncated
+        /// A well-formed page which is no DAV multistatus.
+        case htmlPage
+        /// A multistatus whose response NextcloudKit could not turn into a file.
+        case unreadableResponse
+        case responseWithoutNamespace
+        case errorElement
+        case unsupportedQuery
+
+        var statusCode: Int {
+            switch self {
+                case .otherSuccessStatus: 200
+                case .errorStatus: 405
+                case .found, .truncated, .htmlPage, .unreadableResponse, .responseWithoutNamespace, .errorElement, .unsupportedQuery: 207
+            }
+        }
+
+        /// A body which NextcloudKit reads no file from.
+        var body: Data? {
+            switch self {
+                case .found, .errorStatus:
+                    nil
+                case .otherSuccessStatus:
+                    Data(#"<d:multistatus xmlns:d="DAV:"/>"#.utf8)
+                case .truncated:
+                    Data(#"<d:multistatus xmlns:d="DAV:"><d:response><d:hr"#.utf8)
+                case .htmlPage:
+                    Data("<!DOCTYPE html><html><body><p>Moved</p></body></html>".utf8)
+                case .responseWithoutNamespace:
+                    Data(#"<d:multistatus xmlns:d="DAV:"><response><href>/elsewhere</href></response></d:multistatus>"#.utf8)
+                case .errorElement:
+                    Data(#"<d:multistatus xmlns:d="DAV:"><d:error/></d:multistatus>"#.utf8)
+                case .unsupportedQuery:
+                    Data(#"<d:multistatus xmlns:d="DAV:"><d:responsedescription>Unsupported query</d:responsedescription></d:multistatus>"#.utf8)
+                case .unreadableResponse:
+                    Data(#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/remote.php/dav/files/user/file.txt</d:href></d:response></d:multistatus>"#.utf8)
+            }
+        }
+    }
+
     private let account: Account
     private let manager: FilesDatabaseManager
     private let folder: MockRemoteItem
@@ -63,6 +168,280 @@ struct EnumeratorPersistenceTests {
         var fileMetadata = file.toItemMetadata(account: account)
         fileMetadata.syncTime = folderMetadata.syncTime
         manager.addItemMetadata(fileMetadata)
+    }
+
+    @Test(arguments: [(412, false), (412, true), (503, false)])
+    func permanentlyDeletingARejectedEditWithNoServerSourceDiscardsOnlyLocalState(
+        uploadStatus: Int,
+        refreshBeforeRemoval: Bool
+    ) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        remote.uploadError = NKError(statusCode: uploadStatus, fallbackDescription: "Upload rejected")
+        let (reported, error) = try await uploadEdit(
+            metadata: original,
+            contents: Data("Pending edit".utf8),
+            modifiedAt: Date()
+        )
+        #expect(reported == nil)
+        if uploadStatus == 412 {
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        } else {
+            #expect((error as? NSFileProviderError)?.code == .serverUnreachable)
+        }
+
+        if !refreshBeforeRemoval {
+            folder.removeChild(file)
+        }
+        let listing = await readFolder()
+        try #require(listing.error == nil)
+        let pending = try #require(manager.itemMetadata(ocId: original.ocId))
+        let awaitsListing = uploadStatus == 412 && !refreshBeforeRemoval
+        let status: Status = awaitsListing ? .uploadAwaitingReconciliation : .uploadError
+        #expect(pending.status == status.rawValue)
+        #expect(pending.uploaded == refreshBeforeRemoval)
+        if refreshBeforeRemoval {
+            folder.removeChild(file)
+        }
+        let item = Item(
+            metadata: pending,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+
+        #expect(await item.delete(trashing: true, dbManager: manager) != nil)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+
+        remote.enumerateErrorBySuffix[pending.fileName] = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        #expect(await item.delete(dbManager: manager) != nil)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+        remote.enumerateErrorBySuffix = [:]
+
+        if awaitsListing {
+            folder.addChild(file)
+            #expect(await item.delete(dbManager: manager) != nil)
+            #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+            folder.removeChild(file)
+        }
+        let replacement = Self.makeConflictCopyOccupant(metadata: original, contents: Data("Replacement".utf8), account: account)
+        folder.addChild(replacement)
+        #expect(await item.delete(dbManager: manager) != nil)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+        #expect(folder.children.contains(replacement))
+        folder.removeChild(replacement)
+
+        #expect(await item.delete(dbManager: manager) == nil)
+        let discarded = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(discarded.deleted)
+        #expect(!discarded.hasPendingUpload)
+        #expect(remote.lastDeleteRemotePath == nil)
+    }
+
+    @Test(arguments: [Status.uploading.rawValue, Status.inUpload.rawValue], AbandonedUploadMutation.allCases)
+    func abandonedOrdinaryUploadAllowsExplicitMutation(status: Int, mutation: AbandonedUploadMutation) async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        let originalPath = file.remotePath
+        let acceptedBytes = Data("The server accepted the interrupted edit".utf8)
+        file.data = acceptedBytes
+        file.versionIdentifier = "accepted-before-reopen"
+
+        var persisted = try #require(manager.itemMetadata(ocId: file.identifier))
+        persisted.status = status
+        persisted.uploaded = false
+        persisted.downloaded = true
+        persisted.session = status == Status.uploading.rawValue ? UUID().uuidString : nil
+        manager.addItemMetadata(persisted)
+        if mutation == .excludedDelete {
+            try #require(manager.markItemAsExcludedFromSync(ocId: persisted.ocId))
+        }
+
+        let reopened = try reopenDatabase()
+        let current = try #require(reopened.itemMetadata(ocId: persisted.ocId))
+        #expect(current.status == status)
+        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let item = Item(metadata: current, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: reopened)
+
+        if mutation == .rename {
+            var targetMetadata = current
+            targetMetadata.fileName = "renamed.txt"
+            let target = Item(metadata: targetMetadata, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: reopened)
+            let (renamed, error) = await item.modify(itemTarget: target, changedFields: [.filename], contents: nil, dbManager: reopened)
+            #expect(error == nil)
+            #expect(renamed?.itemIdentifier == item.itemIdentifier)
+            #expect(file.remotePath == folder.remotePath + "/renamed.txt")
+            #expect(file.data == acceptedBytes)
+            #expect(remote.lastMoveIfMatchHeader == "\"accepted-before-reopen\"")
+        } else {
+            #expect(await item.delete(dbManager: reopened) == nil)
+            #expect(reopened.itemMetadata(ocId: persisted.ocId)?.deleted == true)
+            #expect(remote.lastDeleteRemotePath == (mutation == .excludedDelete ? nil : originalPath))
+            #expect(remote.lastDeleteIfMatchHeader == (mutation == .excludedDelete ? nil : "\"accepted-before-reopen\""))
+        }
+    }
+
+    @Test(arguments: [Status.uploading.rawValue, Status.inUpload.rawValue], [AbandonedUploadMutation.rename, .delete])
+    func abandonedUploadFollowsTheOriginalAtItsNewServerName(status: Int, mutation: AbandonedUploadMutation) async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        var pending = try #require(manager.itemMetadata(ocId: file.identifier))
+        pending.status = status
+        pending.uploaded = false
+        pending.downloaded = true
+        pending.session = status == Status.uploading.rawValue ? UUID().uuidString : nil
+        manager.addItemMetadata(pending)
+        let remoteName = "renamed-on-server.txt"
+        let remotePath = folder.remotePath + "/" + remoteName
+        let (_, _, moveError) = await remote.move(
+            remotePathSource: file.remotePath,
+            remotePathDestination: remotePath,
+            account: account
+        )
+        try #require(moveError == .success)
+        file.versionIdentifier = "server-v2"
+        let reopened = try reopenDatabase()
+
+        func readFolder() async -> RemoteReadResult {
+            await Enumerator.readServerUrl(
+                folder.remotePath,
+                account: account,
+                remoteInterface: remote,
+                dbManager: reopened,
+                log: FileProviderLogMock()
+            )
+        }
+
+        do {
+            try #require(reopened.beginItemModification(ocId: pending.ocId))
+            defer { reopened.endItemModification(ocId: pending.ocId) }
+            let read = await readFolder()
+            #expect(read.error == nil)
+            #expect(reopened.itemMetadata(ocId: pending.ocId) == pending)
+        }
+
+        let read = await readFolder()
+        #expect(read.error == nil)
+        let relocated = try #require(reopened.itemMetadata(ocId: pending.ocId))
+        #expect(relocated.remotePath() == remotePath)
+        #expect(relocated.status == Status.uploadError.rawValue)
+        #expect(relocated.hasPendingUpload)
+        #expect(relocated.downloaded)
+        #expect(relocated.session == pending.session)
+        #expect(relocated.etag == pending.etag)
+        #expect(read.changes?.updated.contains { $0.ocId == relocated.ocId } == true)
+        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let item = Item(metadata: relocated, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: reopened)
+
+        if mutation == .rename {
+            let (moved, error) = await item.move(
+                newFileName: "renamed-locally.txt",
+                newParentItemIdentifier: parent,
+                newParentItemRemotePath: folder.remotePath,
+                progress: Progress(),
+                dbManager: reopened
+            )
+            #expect(error == nil)
+            #expect(moved?.filename == "renamed-locally.txt")
+            #expect(remote.lastMoveRemotePathSource == remotePath)
+            #expect(remote.lastMoveIfMatchHeader == "\"server-v2\"")
+        } else {
+            #expect(await item.delete(dbManager: reopened) == nil)
+            #expect(reopened.itemMetadata(ocId: relocated.ocId)?.deleted == true)
+            #expect(remote.lastDeleteRemotePath == remotePath)
+            #expect(remote.lastDeleteIfMatchHeader == "\"server-v2\"")
+        }
+    }
+
+    @Test(arguments: [Status.uploading.rawValue, Status.uploadError.rawValue], [AbandonedUploadMutation.rename, .delete])
+    func abandonedUploadMutationLeavesReplacementUntouched(status: Int, mutation: AbandonedUploadMutation) async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        let path = file.remotePath
+        var current = try #require(manager.itemMetadata(ocId: file.identifier))
+        current.status = status
+        current.uploaded = false
+        manager.addItemMetadata(current)
+        file.identifier = "replacement"
+        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let item = Item(metadata: current, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)
+
+        if mutation == .rename {
+            let (moved, error) = await item.move(
+                newFileName: "renamed.txt",
+                newParentItemIdentifier: parent,
+                newParentItemRemotePath: folder.remotePath,
+                progress: Progress(),
+                dbManager: manager
+            )
+            #expect(moved == nil)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        } else {
+            let error = await item.delete(dbManager: manager)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        }
+        #expect(remote.lastDeleteRemotePath == nil)
+        #expect(remote.lastMoveRemotePathSource == nil)
+        #expect(manager.itemMetadata(ocId: current.ocId) == current)
+        #expect(remote.item(remotePath: path, account: account.ncKitAccount)?.identifier == "replacement")
+    }
+
+    @Test func excludingAFailedEditDoesNotDeleteTheReplacement() async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        let path = file.remotePath
+        var pending = try #require(manager.itemMetadata(ocId: file.identifier))
+        pending.status = Status.uploadError.rawValue
+        pending.uploaded = false
+        manager.addItemMetadata(pending)
+        file.identifier = "replacement"
+        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let item = Item(metadata: pending, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)
+        var target = pending
+        target.apply(fileName: "renamed.ignore")
+        let targetItem = Item(metadata: target, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)
+        let ignoredFiles = IgnoredFilesMatcher(ignoreList: ["*.ignore"], log: FileProviderLogMock())
+
+        let (modified, error) = await item.modify(
+            itemTarget: targetItem,
+            changedFields: [.filename],
+            contents: nil,
+            ignoredFiles: ignoredFiles,
+            dbManager: manager
+        )
+
+        #expect(modified == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(remote.lastDeleteRemotePath == nil)
+        #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+        #expect(try !manager.excludedFromSyncMarkerExists(ocId: pending.ocId))
+        #expect(remote.item(remotePath: path, account: account.ncKitAccount)?.identifier == "replacement")
+    }
+
+    @Test(arguments: AbandonedUploadMutation.allCases)
+    func activeModificationBlocksACompetingMutation(mutation: AbandonedUploadMutation) async throws {
+        let current = try #require(manager.itemMetadata(ocId: file.identifier))
+        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let item = Item(metadata: current, parentItemIdentifier: parent, account: account, remoteInterface: remote, dbManager: manager)
+        if mutation == .excludedDelete {
+            try #require(manager.markItemAsExcludedFromSync(ocId: current.ocId))
+        }
+
+        try #require(manager.beginItemModification(ocId: current.ocId))
+        defer { manager.endItemModification(ocId: current.ocId) }
+        if mutation == .rename {
+            let (moved, error) = await item.move(
+                newFileName: "renamed.txt",
+                newParentItemIdentifier: parent,
+                newParentItemRemotePath: folder.remotePath,
+                progress: Progress(),
+                dbManager: manager
+            )
+            #expect(moved == nil)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        } else {
+            let error = await item.delete(dbManager: manager)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        }
+        #expect(remote.lastDeleteRemotePath == nil)
+        #expect(remote.lastMoveRemotePathSource == nil)
+        #expect(manager.itemMetadata(ocId: current.ocId) == current)
     }
 
     @Test func failedWriteReturnsAnErrorWithoutUnpersistedMetadata() async throws {
@@ -151,6 +530,47 @@ struct EnumeratorPersistenceTests {
         let changes = try #require(result.changes)
         #expect(changes.updated.contains { $0.ocId == file.identifier && $0.etag == "file-v2" })
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
+    }
+
+    @Test func conflictRefreshDoesNotReportARemoteMoveAsDeletion() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let attempt = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
+        let waiting = try #require(manager.recordUploadFailure(
+            attempt,
+            errorDescription: "Conflict",
+            staleLockToken: nil,
+            serverVersionConflict: true,
+            recovery: .conflict(needsRefresh: true)
+        ))
+        #expect(waiting.uploadRecovery?.conflictNeedsRefresh == true)
+        let destination = account.davFilesUrl + "/" + file.name
+        let (_, _, moveError) = await remote.move(
+            remotePathSource: file.remotePath,
+            remotePathDestination: destination,
+            account: account
+        )
+        try #require(moveError == .success)
+        file.versionIdentifier = "file-v2"
+
+        let oldFolder = await readFolder()
+        #expect(oldFolder.error == nil)
+        #expect(oldFolder.changes?.deleted.isEmpty == true)
+        #expect(manager.itemMetadata(ocId: file.identifier)?.deleted == false)
+
+        let newFolder = await Enumerator.readServerUrl(
+            account.davFilesUrl,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .targetAndDirectChildren,
+            log: FileProviderLogMock()
+        )
+        #expect(newFolder.error == nil)
+        let reported = try #require(newFolder.changes?.updated.first { $0.ocId == file.identifier })
+        #expect(reported.remotePath() == destination)
+        #expect(reported.etag == "file-v2")
+        #expect(reported.uploadRecovery?.conflictNeedsRefresh == false)
+        #expect(manager.itemMetadata(ocId: file.identifier) == reported)
     }
 
     @Test func serverErrorIsPreserved() async {
@@ -731,7 +1151,7 @@ struct EnumeratorPersistenceTests {
     @Test(arguments: [Status.inUpload, .uploading, .uploadError].map(\.rawValue))
     func folderReadKeepsPendingChildUpload(status: Int) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        var pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        var pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         pending.status = status
         pending.chunkUploadId = "pending-chunks"
         pending.fileProviderContentVersion = "pending-version"
@@ -763,17 +1183,18 @@ struct EnumeratorPersistenceTests {
     @Test(arguments: ReadKind.allCases)
     func olderReadCannotReplaceCompletedUpload(kind: ReadKind) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         let manager = manager
         remote.enumerateHandler = {
             // The in-flight read still returns file-v1 after the upload completes locally.
-            _ = try? manager.recordSuccessfulUpload(
+            let completed = manager.recordSuccessfulUpload(
                 pending,
                 uploadedOcId: pending.ocId,
                 etag: "uploaded-etag",
                 modificationDate: pending.date,
                 size: pending.size
             )
+            #expect(completed?.etag == "uploaded-etag")
         }
 
         if kind == .folderMissingChild {
@@ -803,9 +1224,223 @@ struct EnumeratorPersistenceTests {
         #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "server-v3")
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func reconcilingARejectedEditKeepsMutationsAndFetchesBoundToItsIdentity(replaced: Bool, fetchContents: Bool) async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        let (_, error) = try await uploadEdit(
+            metadata: original,
+            contents: Data("Pending local edit".utf8),
+            modifiedAt: Date()
+        )
+        #expect(error != nil)
+
+        let listing = await readFolder()
+        #expect(listing.error == nil)
+        let rejected = try #require(manager.itemMetadata(ocId: original.ocId))
+        try #require(rejected.status == Status.uploadError.rawValue)
+        try #require(rejected.uploaded)
+        try #require(rejected.uploadRecovery == nil)
+
+        let occupant: MockRemoteItem
+        if replaced {
+            folder.removeChild(file)
+            occupant = Self.makeConflictCopyOccupant(metadata: original, contents: Data("Replacement".utf8), account: account)
+            occupant.versionIdentifier = "unrelated-server-version"
+            folder.addChild(occupant)
+        } else {
+            occupant = file
+        }
+        let item = Item(
+            metadata: rejected,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        if fetchContents {
+            let (url, fetched, fetchError) = await item.fetchContents(dbManager: manager)
+            defer {
+                if let url {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            if replaced {
+                #expect(url == nil)
+                #expect(fetched == nil)
+                #expect(fetchError != nil)
+                #expect(remote.downloadOperationCount == 0)
+            } else {
+                #expect(url != nil)
+                #expect(fetched?.itemIdentifier.rawValue == original.ocId)
+                #expect(fetchError == nil)
+                #expect(remote.lastDownloadIfMatchHeader == "\"\(rejected.etag)\"")
+            }
+            #expect(manager.itemMetadata(ocId: original.ocId) == rejected)
+        } else {
+            let deletionError = await item.delete(dbManager: manager)
+            if replaced {
+                #expect(deletionError != nil)
+                #expect(remote.lastDeleteRemotePath == nil)
+                #expect(folder.children.contains { $0.identifier == occupant.identifier })
+                #expect(manager.itemMetadata(ocId: original.ocId) == rejected)
+            } else {
+                #expect(deletionError == nil)
+                #expect(remote.lastDeleteIfMatchHeader == "\"\(rejected.etag)\"")
+                #expect(manager.itemMetadata(ocId: original.ocId)?.deleted == true)
+            }
+        }
+    }
+
+    @Test(arguments: [false, true], [nil, "W/\"later-server-version\"", "\"later-server-version-gzip\""] as [String?])
+    func aMaterializedRejectedEditFetchesOnlyItsConfirmedServerCopy(fetchParent: Bool, responseETag: String?) async throws {
+        var original = try #require(manager.itemMetadata(ocId: file.identifier))
+        original.downloaded = true
+        manager.addItemMetadata(original)
+
+        let serverContents = Data("Server edit".utf8)
+        file.data = serverContents
+        file.versionIdentifier = "later-server-version"
+        remote.enforceUploadIfMatch = true
+        let (_, editError) = try await uploadEdit(
+            metadata: original,
+            contents: Data("Local edit".utf8),
+            modifiedAt: Date()
+        )
+        #expect((editError as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(remote.lastUploadIfMatchHeader == "\"\(original.etag)\"")
+
+        let listing = await readFolder()
+        try #require(listing.error == nil)
+        let rejected = try #require(manager.itemMetadata(ocId: original.ocId))
+        try #require(rejected.status == Status.uploadError.rawValue)
+        try #require(rejected.downloaded && rejected.uploaded && rejected.etag == file.versionIdentifier)
+
+        var requested = rejected
+        if fetchParent {
+            requested = try #require(manager.itemMetadata(ocId: folder.identifier))
+            // The test runtime does not load the system UTI hierarchy.
+            requested.contentType = UTType.directory.identifier
+            manager.addItemMetadata(requested)
+        }
+        let item = Item(
+            metadata: requested,
+            parentItemIdentifier: fetchParent ? .rootContainer : .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        // Web servers that compress the answer weaken its ETag or append the encoding to it.
+        remote.conditionalDownloadETag = responseETag
+        let (url, fetched, error) = await item.fetchContents(dbManager: manager)
+        #expect(error == nil)
+        #expect(fetched?.itemIdentifier == item.itemIdentifier)
+        let fetchedURL = try #require(url)
+        defer { try? FileManager.default.removeItem(at: fetchedURL) }
+        let fileURL = fetchParent ? fetchedURL.appendingPathComponent(file.name) : fetchedURL
+        #expect(try Data(contentsOf: fileURL) == serverContents)
+        #expect(remote.lastDownloadIfMatchHeader == "\"\(rejected.etag)\"")
+        #expect(manager.itemMetadata(ocId: rejected.ocId) == rejected)
+
+        if !fetchParent {
+            file.identifier = "replacement"
+            let (replacementURL, replacement, replacementError) = await item.fetchContents(dbManager: manager)
+            #expect(replacementURL == nil)
+            #expect(replacement == nil)
+            #expect((replacementError as? NSFileProviderError)?.code == .cannotSynchronize)
+            #expect(remote.downloadOperationCount == 1)
+            #expect(manager.itemMetadata(ocId: rejected.ocId) == rejected)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func aReconciledUploadRejectionDoesNotBlockAReplacement(paged: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        let (reported, error) = try await uploadEdit(
+            metadata: original,
+            contents: Data("Pending local edit".utf8),
+            modifiedAt: Date()
+        )
+        #expect(reported == nil)
+        #expect(error != nil)
+        let waiting = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(waiting.status == Status.uploadAwaitingReconciliation.rawValue)
+        #expect(waiting.hasPendingUpload)
+
+        let first = await readFolder()
+        #expect(first.error == nil)
+        let rejected = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(rejected.status == Status.uploadError.rawValue)
+        #expect(rejected.uploaded)
+        #expect(!rejected.hasPendingUpload)
+
+        remote.pagination = paged
+        file.versionIdentifier = "refreshed-server-version"
+        let interveningRead = await Enumerator.readServerUrl(
+            paged ? folder.remotePath : original.remotePath(),
+            pageSettings: paged ? (page: nil, index: 0, size: 2) : nil,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: paged ? .targetAndDirectChildren : .target,
+            log: FileProviderLogMock()
+        )
+        #expect(interveningRead.error == nil)
+        let interveningRow = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(interveningRow.etag == file.versionIdentifier)
+        #expect(interveningRow.status == Status.uploadError.rawValue)
+        #expect(interveningRow.sessionError == rejected.sessionError)
+
+        let replacement = Self.makeConflictCopyOccupant(metadata: original, contents: Data("Replacement".utf8), account: account)
+        if paged {
+            file.move(to: folder, renamingTo: "moved.txt")
+        } else {
+            folder.removeChild(file)
+        }
+        replacement.parent = folder
+        folder.children.insert(replacement, at: 0)
+
+        let directRead = await Enumerator.readServerUrl(
+            original.remotePath(),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+        #expect(directRead.error == .staleRemoteRead)
+        #expect(manager.itemMetadata(ocId: replacement.identifier) == nil)
+
+        if paged {
+            for pageIndex in 0 ... 1 {
+                let page = await Enumerator.readServerUrl(
+                    folder.remotePath,
+                    pageSettings: (page: nil, index: pageIndex, size: 2),
+                    account: account,
+                    remoteInterface: remote,
+                    dbManager: manager,
+                    log: FileProviderLogMock()
+                )
+                #expect(page.error == nil)
+                #expect(page.changes?.hasDeferredRemoteChanges == true)
+                #expect(page.metadatas?.map(\.ocId) == (pageIndex == 0 ? [original.ocId] : []))
+            }
+            #expect(manager.itemMetadata(ocId: replacement.identifier) == nil)
+        }
+
+        let second = await readFolder()
+        #expect(second.error == nil)
+        let copy = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(copy.isPendingConflictCopy)
+        #expect(copy.hasPendingUpload)
+        #expect(manager.itemMetadata(ocId: replacement.identifier)?.fileName == original.fileName)
+    }
+
     @Test func folderReadRefreshesServerCopyAfterUploadConflict() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         manager.recordUploadFailure(
             pending,
             errorDescription: "Precondition Failed",
@@ -824,7 +1459,7 @@ struct EnumeratorPersistenceTests {
 
     @Test func oldParentListingKeepsAnUnrefreshedUploadConflict() async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         manager.recordUploadFailure(
             pending,
             errorDescription: "Precondition Failed",
@@ -868,6 +1503,214 @@ struct EnumeratorPersistenceTests {
         case folderMissingChild
     }
 
+    @Test func aReconciledRejectedEditRetriesAtTheNewServerName() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Pending local edit".utf8)
+        remote.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+        let (_, rejection) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
+        try #require(rejection != nil)
+        let first = await readFolder()
+        try #require(first.error == nil)
+        let rejected = try #require(manager.itemMetadata(ocId: original.ocId))
+        try #require(rejected.status == Status.uploadError.rawValue)
+        try #require(rejected.uploaded)
+
+        file.move(to: folder, renamingTo: "renamed-on-server.txt")
+        let second = await readFolder()
+        try #require(second.error == nil)
+        let relocated = try #require(manager.itemMetadata(ocId: original.ocId))
+        #expect(relocated.status == Status.uploadError.rawValue)
+        #expect(relocated.remotePath() == file.remotePath)
+        #expect(relocated.uploaded)
+
+        remote.uploadError = nil
+        let (modified, retryError) = try await uploadEdit(
+            metadata: relocated,
+            contents: contents,
+            modifiedAt: Date(),
+            targetMetadata: original
+        )
+        #expect(retryError == nil)
+        #expect(modified?.metadata.remotePath() == file.remotePath)
+        #expect(file.data == contents)
+        #expect(remote.uploadOperationCount == 2)
+        #expect(remote.lastMoveRemotePathSource == nil)
+    }
+
+    @Test(arguments: DeletedFile.allCases)
+    func anEditOfAFileDeletedOnTheServerUploadsAsANewFile(deletedFile: DeletedFile) async throws {
+        var original = try #require(manager.itemMetadata(ocId: file.identifier))
+        folder.removeChild(file)
+        if deletedFile == .createdHere {
+            folder.identifier = "00000007123abc"
+            folder.fileId = "7"
+            manager.addItemMetadata(folder.toItemMetadata(account: account))
+            original.ocId = "00000042123abc"
+            original.fileId = ""
+            original.apply(fileName: "created.txt")
+            manager.addItemMetadata(original)
+        }
+        let contents = Data("Pending local edit".utf8)
+        let initialFailure: URLError.Code? = switch deletedFile {
+            case .serverUnreachableAtFirst: .cannotConnectToHost
+            case .timedOut: .timedOut
+            case .connectionLost: .networkConnectionLost
+            case .listed, .createdHere: nil
+        }
+        if let initialFailure {
+            remote.uploadError = NKError(error: URLError(initialFailure))
+            let (_, unreachable) = try await uploadEdit(metadata: original, contents: contents)
+            #expect((unreachable as? NSFileProviderError)?.code == .serverUnreachable)
+            remote.uploadError = nil
+        }
+        let (_, rejection) = try await uploadEdit(metadata: manager.itemMetadata(ocId: original.ocId), contents: contents)
+        #expect((rejection as? CocoaError)?.code == .fileWriteUnknown)
+
+        let (uploaded, error) = try await retryEdit(ocId: original.ocId, contents: contents)
+
+        #expect(error == nil)
+        let newFile = try #require(folder.children.first { $0.name == original.fileName })
+        #expect(newFile.identifier != original.ocId)
+        #expect(newFile.data == contents)
+        #expect(remote.lastUploadIfNoneMatchHeader == "*")
+        #expect(remote.lastSearchedFileId == (deletedFile == .createdHere ? "42" : original.fileId))
+        #expect(uploaded?.itemIdentifier.rawValue == newFile.identifier)
+        #expect(uploaded?.filename == original.fileName)
+        #expect(uploaded?.isUploaded == true)
+    }
+
+    private func timedOutEdit(contents: Data) async throws -> SendableItemMetadata {
+        remote.uploadError = NKError(error: URLError(.timedOut))
+        let (_, failure) = try await uploadEdit(contents: contents)
+        try #require((failure as? NSFileProviderError)?.code == .serverUnreachable)
+        remote.uploadError = nil
+        let pending = try #require(manager.itemMetadata(ocId: file.identifier))
+        try #require(pending.awaitsUploadVerification)
+        return pending
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func aTimedOutEditRequiresItsOriginalFolderBeforeRecreation(usesChunks: Bool, parentReadFails: Bool) async throws {
+        let contents = Data("Pending local edit".utf8)
+        let pending = try await timedOutEdit(contents: contents)
+        folder.removeChild(file)
+        let (_, rejection) = try await uploadEdit(metadata: pending, contents: contents)
+        try #require((rejection as? CocoaError)?.code == .fileWriteUnknown)
+        let copy = try #require(manager.itemMetadata(ocId: pending.ocId))
+        try #require(copy.isPendingConflictCopy)
+
+        if parentReadFails {
+            remote.enumerateErrorBySuffix[folder.remotePath] = NKError(error: URLError(.timedOut))
+        } else {
+            folder.identifier = "replacement"
+        }
+        let (item, error) = try await uploadEdit(metadata: copy, contents: contents, usesChunks: usesChunks)
+
+        #expect(item == nil)
+        #expect(error != nil)
+        #expect(folder.children.isEmpty)
+        #expect(manager.itemMetadata(ocId: pending.ocId)?.retainsLocalUpload == true)
+    }
+
+    @Test func aConflictCopyStopsIfItsParentChangesDuringChunking() async throws {
+        let copy = makePendingConflictCopy()
+        var replacement = folder.toItemMetadata(account: account)
+        replacement.ocId = "replacement"
+        remote.chunkPreparationHandler = { [manager, replacement] in
+            manager.addItemMetadata(replacement)
+        }
+
+        let (item, error) = try await uploadEdit(metadata: copy, contents: Data("Pending local edit".utf8), usesChunks: true)
+
+        #expect(item == nil)
+        #expect(error != nil)
+        #expect(remote.chunkUploadOperationCount == 1)
+        #expect(remote.uploadOperationCount == 0)
+        #expect(manager.itemMetadata(ocId: copy.ocId)?.retainsLocalUpload == true)
+    }
+
+    @Test(arguments: FileIdSearchReply.allCases)
+    func aTimedOutEditStaysPendingUntilSearchConfirmsDeletion(searchReply: FileIdSearchReply) async throws {
+        let contents = Data("Pending local edit".utf8)
+        let pending = try await timedOutEdit(contents: contents)
+        let root = try #require(folder.parent)
+        file.move(to: root)
+        remote.fileIdSearchStatusCode = searchReply.statusCode
+        remote.fileIdSearchResponseBody = searchReply.body
+        let (item, error) = try await uploadEdit(metadata: pending, contents: contents)
+
+        #expect(item == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(remote.lastSearchedFileId == pending.fileId)
+        #expect(manager.itemMetadata(ocId: file.identifier) == pending)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(folder.children.isEmpty)
+    }
+
+    @Test(arguments: FileIdSearchReply.allCases)
+    func aRejectedEditFollowsAFileMovedOnTheServer(searchReply: FileIdSearchReply) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let root = try #require(folder.parent)
+        file.move(to: root)
+        remote.fileIdSearchStatusCode = searchReply.statusCode
+        remote.fileIdSearchResponseBody = searchReply.body
+        let contents = Data("Pending local edit".utf8)
+        let (_, rejection) = try await uploadEdit(metadata: original, contents: contents)
+        #expect((rejection as? CocoaError)?.code == .fileWriteUnknown)
+        let waiting = try #require(manager.itemMetadata(ocId: original.ocId))
+        try #require(waiting.status == Status.uploadAwaitingReconciliation.rawValue)
+        let (_, retryBeforeListing) = try await uploadEdit(metadata: waiting, contents: contents)
+        #expect((retryBeforeListing as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(manager.itemMetadata(ocId: original.ocId) == waiting)
+        #expect(remote.lastSearchedFileId == original.fileId)
+
+        let listing = await Enumerator.readServerUrl(
+            root.remotePath,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager,
+            depth: .targetAndDirectChildren,
+            log: FileProviderLogMock()
+        )
+        try #require(listing.error == nil)
+        let moved = try #require(manager.itemMetadata(ocId: original.ocId))
+        let (uploaded, retryError) = try await uploadEdit(metadata: moved, contents: contents, targetMetadata: original)
+
+        #expect(retryError == nil)
+        #expect(uploaded?.itemIdentifier.rawValue == original.ocId)
+        #expect(uploaded?.metadata.remotePath() == file.remotePath)
+        #expect(file.data == contents)
+        #expect(folder.children.isEmpty)
+    }
+
+    @Test(arguments: ServerFileAtPath.allCases)
+    func aRetryOfARejectedEditWaitsForAListingWhileTheServerHasAFileAtItsPath(serverFile: ServerFileAtPath) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        var occupant: MockRemoteItem = file
+        switch serverFile {
+            case .changed:
+                file.versionIdentifier = "file-v2"
+            case .replaced:
+                folder.removeChild(file)
+                occupant = Self.makeConflictCopyOccupant(metadata: original, contents: Data("Replacement".utf8), account: account)
+                folder.addChild(occupant)
+        }
+        let serverContents = occupant.data
+        let contents = Data("Pending local edit".utf8)
+        let (_, rejection) = try await uploadEdit(metadata: original, contents: contents)
+        #expect((rejection as? CocoaError)?.code == .fileWriteUnknown)
+        let waiting = try #require(manager.itemMetadata(ocId: original.ocId))
+        try #require(waiting.status == Status.uploadAwaitingReconciliation.rawValue)
+
+        let (retried, retryError) = try await uploadEdit(metadata: waiting, contents: contents)
+
+        #expect(retried == nil)
+        #expect((retryError as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(manager.itemMetadata(ocId: original.ocId) == waiting)
+        #expect(occupant.data == serverContents)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
     @Test(arguments: [ReadKind.singleItem, .folderChanges, .folderPage])
     func remoteRenamePreservesFailedUpload(discovery: ReadKind) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
@@ -878,7 +1721,7 @@ struct EnumeratorPersistenceTests {
             remoteInterface: remote,
             dbManager: manager
         )
-        var pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        var pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         pending.chunkUploadId = "pending-chunks"
         manager.addItemMetadata(pending)
         manager.recordUploadFailure(
@@ -889,11 +1732,16 @@ struct EnumeratorPersistenceTests {
         )
         file.name = "renamed.txt"
         file.remotePath = folder.remotePath + "/" + file.name
-        file.versionIdentifier = "server-etag"
 
         let result = await read(discovery)
 
         #expect(result.error == nil)
+        if discovery == .folderPage {
+            #expect(manager.itemMetadata(ocId: original.ocId)?.remotePath() == original.remotePath())
+            let workingSet = try makeEnumerator(.workingSet)
+            let changes = await workingSet.scanMaterialisedItemsForRemoteChanges()
+            #expect(changes.updated.contains { $0.ocId == original.ocId && $0.remotePath() == file.remotePath })
+        }
         let stored = try #require(manager.itemMetadata(ocId: file.identifier))
         #expect(stored.remotePath() == file.remotePath)
         #expect(stored.status == Status.uploadError.rawValue)
@@ -901,9 +1749,7 @@ struct EnumeratorPersistenceTests {
         #expect(stored.chunkUploadId == pending.chunkUploadId)
         #expect(stored.etag == original.etag)
         #expect(!stored.uploaded)
-        if discovery == .folderPage {
-            #expect(result.metadatas?.first { $0.ocId == file.identifier } == stored)
-        } else {
+        if discovery != .folderPage {
             #expect(result.changes?.created.isEmpty == true)
             #expect(result.changes?.updated == [stored])
         }
@@ -936,7 +1782,7 @@ struct EnumeratorPersistenceTests {
     @Test(arguments: [false, true])
     func olderFolderListingKeepsRediscoveredUploadPath(paged: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let pending = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let pending = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         manager.recordUploadFailure(
             pending,
             errorDescription: "Not Found",
@@ -986,7 +1832,7 @@ struct EnumeratorPersistenceTests {
         var pinned = original
         pinned.keepDownloaded = true
         manager.addItemMetadata(pinned)
-        file.versionIdentifier = "file-v2"
+        remote.uploadCommittedETag = "file-v2"
         let contents = Data("New uploaded content".utf8)
         let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
         try await manager.rejectMetadataWriteForTesting(.insert, size: Int64(contents.count))
@@ -1016,74 +1862,717 @@ struct EnumeratorPersistenceTests {
         #expect(reported?.metadata == stored)
     }
 
-    @Test(arguments: [nil, "", "W/\"file-v2\""] as [String?])
-    func acceptedUploadWithoutUsableETagKeepsThePreviousVersionUntilRefresh(responseETag: String?) async throws {
+    @Test(arguments: [nil, "", "W/\"file-v2\""] as [String?], [false, true])
+    func editWithoutUsableUploadETagRecoversAfterReopening(responseETag: String?, usesChunks: Bool) async throws {
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
         let contents = Data("Uploaded without a usable response ETag".utf8)
         remote.omitUploadETag = responseETag == nil
-        file.versionIdentifier = responseETag ?? "file-v2"
+        remote.uploadResponseETag = responseETag
+        remote.uploadCommittedETag = "file-v2"
 
-        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
-
-        #expect(error == nil)
-        let stored = try #require(manager.itemMetadata(ocId: file.identifier))
-        #expect(reported?.metadata == stored)
-        #expect(stored.etag == original.etag)
-        #expect(stored.fileProviderContentVersion == original.fileProviderContentVersion)
-        #expect(stored.size == Int64(contents.count))
-        #expect(stored.uploaded)
-        #expect(!stored.hasPendingUpload)
-        #expect(file.data == contents)
-
-        file.versionIdentifier = "refreshed-etag"
-        let refreshed = await readFile()
-        #expect(refreshed.error == nil)
-        #expect(refreshed.metadatas?.first?.etag == "refreshed-etag")
-        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "refreshed-etag")
-        #expect(remote.uploadOperationCount == 1)
-    }
-
-    @Test func failedCompletionWriteAcknowledgesTheAcceptedUploadAndAllowsRefresh() async throws {
-        let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let contents = Data("On the server despite a failed database write".utf8)
-        file.versionIdentifier = "file-v2"
-        try await manager.rejectMetadataWriteForTesting(.update, size: Int64(contents.count))
-
-        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
-
-        #expect(error == nil)
-        #expect(reported?.metadata.etag == "file-v2")
-        #expect(reported?.metadata.size == Int64(contents.count))
-        #expect(file.data == contents)
-        let stored = try #require(manager.itemMetadata(ocId: file.identifier))
-        #expect(stored.etag == original.etag)
-        #expect(stored.size == original.size)
-        #expect(stored.date == original.date)
-        #expect(!stored.hasPendingUpload)
-
-        try await manager.writer.write { db in
-            try db.execute(sql: "DROP TRIGGER audit_fail_uploaded_size")
-        }
-        let refreshed = await readFile()
-        #expect(refreshed.error == nil)
-        #expect(manager.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
-        #expect(remote.uploadOperationCount == 1)
-    }
-
-    @Test func uploadRejectsReceiptForAnotherFileAtTheSamePath() async throws {
-        let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let contents = Data("Uploaded to a replaced file".utf8)
-        file.identifier = "replacement-file"
-        file.versionIdentifier = "replacement-etag"
-
-        let (reported, error) = try await uploadEdit(metadata: original, contents: contents, modifiedAt: Date())
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let (reported, error) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            modifiedAt: modifiedAt,
+            usesChunks: usesChunks
+        )
 
         #expect(reported == nil)
-        #expect(error as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.downloadOperationCount == 0)
+        #expect(file.data == contents)
+        let stored = try #require(manager.itemMetadata(ocId: file.identifier))
+        #expect(stored.etag == original.etag)
+        #expect(stored.status == Status.uploadAwaitingReconciliation.rawValue)
+        #expect(stored.hasPendingUpload)
+
+        let recovered = try await retryEditAfterReopening(
+            contents,
+            from: original,
+            modifiedAt: modifiedAt,
+            usesChunks: usesChunks
+        )
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.chunkUploadOperationCount == (usesChunks ? 1 : 0))
+        #expect(remote.downloadOperationCount == 1)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
+        #expect(recovered.etag == "file-v2")
+        #expect(recovered.fileProviderContentVersion == recovered.etag)
+        #expect(recovered.size == Int64(contents.count))
+        #expect(recovered.date == modifiedAt)
+        #expect(recovered.status == Status.normal.rawValue)
+    }
+
+    private func retryEditAfterReopening(
+        _ contents: Data,
+        from base: SendableItemMetadata? = nil,
+        modifiedAt: Date = Date(),
+        usesChunks: Bool = false
+    ) async throws -> SendableItemMetadata {
+        let reopened = try reopenDatabase()
+        let pending = try #require(reopened.itemMetadata(ocId: file.identifier))
+        try #require(pending.hasPendingUpload)
+        let (item, error) = try await uploadEdit(
+            metadata: base ?? pending,
+            contents: contents,
+            modifiedAt: modifiedAt,
+            database: reopened,
+            usesChunks: usesChunks
+        )
+        #expect(error == nil)
+        let stored = try #require(reopened.itemMetadata(ocId: pending.ocId))
+        #expect(item?.metadata == stored)
+        #expect(!stored.hasPendingUpload)
+        return stored
+    }
+
+    @discardableResult
+    private func submitEditLosingReply(
+        _ contents: Data,
+        error: NKError,
+        modifiedAt: Date = Date(),
+        usesChunks: Bool
+    ) async throws -> Error {
+        remote.uploadCommittedETag = "file-v2"
+        remote.uploadReplyError = error
+        defer { remote.uploadReplyError = nil }
+        let (item, failure) = try await uploadEdit(contents: contents, modifiedAt: modifiedAt, usesChunks: usesChunks)
+        #expect(item == nil)
+        try #require(file.data == contents)
+        #expect(remote.downloadOperationCount == 0)
+        return try #require(failure)
+    }
+
+    private static func checksum(of contents: Data) -> String {
+        "SHA256:" + SHA256.hash(data: contents).map { String(format: "%02x", $0) }.joined()
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func lostEditReplyUsesUploadedChecksumWithoutDownloading(usesChunks: Bool, editedAgain: Bool) async throws {
+        let contents = Data("Committed edit".utf8)
+        try await submitEditLosingReply(contents, error: NKError(error: URLError(.timedOut)), usesChunks: usesChunks)
+        let checksum = Self.checksum(of: contents)
+        if usesChunks {
+            #expect(remote.lastChunkUploadChecksumHeader == nil)
+            #expect(remote.lastChunkAssemblyChecksum == checksum)
+        } else {
+            #expect(remote.lastUploadChecksumHeader == checksum)
+        }
+
+        remote.targetChecksumsByPath[file.remotePath] = checksum.uppercased()
+        remote.uploadCommittedETag = "file-v3"
+        let current = editedAgain ? Data("A newer local edit".utf8) : contents
+        let retried = try await retryEditAfterReopening(current, usesChunks: usesChunks)
+        #expect(retried.etag == (editedAgain ? "file-v3" : "file-v2"))
+        #expect(remote.downloadOperationCount == 0)
+        #expect(remote.uploadOperationCount == (editedAgain ? 2 : 1))
+        #expect(file.data == current)
+        if editedAgain {
+            #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
+            #expect((usesChunks ? remote.lastChunkAssemblyChecksum : remote.lastUploadChecksumHeader) == Self.checksum(of: current))
+        }
+    }
+
+    @Test func chunkedEditRestartsForDifferentBytesInTheSameSecond() async throws {
+        let first = Data("First edit".utf8)
+        let second = Data("Later edit".utf8)
+        remote.chunkTransferError = NKError(error: URLError(.timedOut))
+        let (_, failure) = try await uploadEdit(
+            contents: first,
+            modifiedAt: Date(timeIntervalSince1970: 1_700_000_000.1),
+            usesChunks: true
+        )
+        try #require(failure != nil)
+        let pending = try #require(manager.itemMetadata(ocId: file.identifier))
+        let staged = try #require(pending.chunkUploadId)
+        try #require(manager.hasRemoteFileChunks(uploadId: staged))
+
+        remote.chunkTransferError = nil
+        remote.uploadCommittedETag = "file-v2"
+        let (retried, error) = try await uploadEdit(
+            metadata: pending,
+            contents: second,
+            modifiedAt: Date(timeIntervalSince1970: 1_700_000_000.3),
+            usesChunks: true
+        )
+
+        #expect(error == nil)
+        #expect(retried?.metadata.etag == "file-v2")
+        #expect(remote.completedChunkTransferSize[staged] == nil)
+        #expect(remote.completedChunkTransferSize.values.first == 0)
+        #expect(remote.lastChunkAssemblyChecksum == Self.checksum(of: second))
+        #expect(!manager.hasRemoteFileChunks(uploadId: staged))
+    }
+
+    @Test(arguments: [false, true])
+    func lostEditReplyWithoutChecksumUsesMatchingSizeAndModificationTimes(usesChunks: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Edit with preserved timestamp".utf8)
+        try await submitEditLosingReply(
+            contents,
+            error: NKError(error: URLError(.networkConnectionLost)),
+            modifiedAt: original.date,
+            usesChunks: usesChunks
+        )
+        let retried = try await retryEditAfterReopening(contents, modifiedAt: original.date, usesChunks: usesChunks)
+        #expect(retried.etag == "file-v2")
+        #expect(retried.date == original.date)
+        #expect(remote.downloadOperationCount == 0)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func uploadRetryRecognisesCurrentLocalChecksumAfterAnotherEdit(usesChunks: Bool) async throws {
+        let accepted = Data("First edit".utf8)
+        let pending = try await submitEditWithoutETag(accepted, usesChunks: usesChunks)
+        let current = Data("Converged edit".utf8)
+        file.data = current
+        file.versionIdentifier = "file-v3"
+        remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: current)
+
+        let (retried, error) = try await uploadEdit(metadata: pending, contents: current, usesChunks: usesChunks)
+        #expect(error == nil)
+        #expect(retried?.metadata.etag == "file-v3")
+        #expect(remote.downloadOperationCount == 0)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func uploadRetryWithoutChecksumComparesDownloadedBytesWithCurrentEdit(usesChunks: Bool) async throws {
+        let accepted = Data("First edit".utf8)
+        let pending = try await submitEditWithoutETag(accepted, usesChunks: usesChunks)
+        let newer = Data("Newer edit".utf8)
+        remote.omitUploadETag = false
+        remote.targetPathsWithoutModificationDate.insert(file.remotePath)
+        let (retried, error) = try await uploadEdit(
+            metadata: pending,
+            contents: newer,
+            modifiedAt: pending.date,
+            usesChunks: usesChunks
+        )
+
+        #expect(retried == nil)
+        #expect(error != nil)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
+        #expect(remote.uploadOperationCount == 1)
+        #expect(file.data == accepted)
+    }
+
+    @Test(arguments: [URLError.timedOut, URLError.networkConnectionLost], [false, true])
+    func lostEditReplyVerifiesCommittedBytesAfterReopen(code: URLError.Code, usesChunks: Bool) async throws {
+        let contents = Data("Committed before the connection dropped".utf8)
+        let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let failure = try await submitEditLosingReply(
+            contents,
+            error: NKError(error: URLError(code)),
+            modifiedAt: modifiedAt,
+            usesChunks: usesChunks
+        )
+        #expect((failure as? NSFileProviderError)?.code == .serverUnreachable)
+        let retried = try await retryEditAfterReopening(contents, modifiedAt: modifiedAt, usesChunks: usesChunks)
+        #expect(retried.etag == "file-v2")
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.chunkUploadOperationCount == (usesChunks ? 1 : 0))
+        #expect(remote.downloadOperationCount == 1)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
+    }
+
+    private func failMetadataWrites(ocId: String) -> @Sendable () async -> Void {
+        { [manager] in
+            do {
+                try manager.setItemMetadataWriteFailureForTesting(true, ocId: ocId)
+            } catch {
+                Issue.record(error)
+            }
+        }
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func timedOutEditRetriesAgainstItsOriginalVersion(usesLock: Bool, usesChunks: Bool) async throws {
+        file.data = Data("Original version".utf8)
+        var original = try #require(manager.itemMetadata(ocId: file.identifier))
+        original.size = file.size
+        if usesLock {
+            original.lock = true
+            original.lockToken = "files_lock/test-token"
+            original.fileProviderContentVersion = "before-lock"
+        } else {
+            remote.uploadHandler = failMetadataWrites(ocId: original.ocId)
+        }
+        manager.addItemMetadata(original)
+        let contents = Data("Uncommitted edit".utf8)
+        remote.uploadError = NKError(error: URLError(.timedOut))
+        let (_, failure) = try await uploadEdit(contents: contents, modifiedAt: anchorDate, usesChunks: usesChunks)
+        try #require(failure != nil)
+        try #require(file.versionIdentifier == original.etag)
+        #expect(remote.lastUploadIfMatchHeader == (usesLock ? nil : "\"file-v1\""))
+        #expect((remote.lastUploadIfHeader != nil) == usesLock)
+
+        remote.uploadError = nil
+        remote.uploadHandler = nil
+        if !usesLock {
+            try manager.setItemMetadataWriteFailureForTesting(false)
+        }
+        remote.uploadCommittedETag = "file-v2"
+        let retried = try await retryEditAfterReopening(contents, modifiedAt: anchorDate, usesChunks: usesChunks)
+        #expect(retried.etag == "file-v2")
+        #expect(remote.uploadOperationCount == 2)
+        #expect(remote.lastUploadIfMatchHeader == "\"file-v1\"")
+        #expect((remote.lastUploadIfHeader != nil) == usesLock)
+        #expect(file.data == contents)
+    }
+
+    @Test(arguments: [false, true])
+    func interruptedEditAllowsListingToPublishAReplacement(usesChunks: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Committed edit".utf8)
+        remote.uploadHandler = failMetadataWrites(ocId: original.ocId)
+        try await submitEditLosingReply(
+            contents,
+            error: NKError(error: URLError(.networkConnectionLost)),
+            modifiedAt: anchorDate,
+            usesChunks: usesChunks
+        )
+        try manager.setItemMetadataWriteFailureForTesting(false)
+        remote.uploadHandler = nil
+        let reopened = try reopenDatabase()
+        let replacement = Self.makeConflictCopyOccupant(metadata: original, contents: Data("Replacement".utf8), account: account)
+        folder.removeChild(file)
+        folder.addChild(replacement)
+
+        let (_, retryError) = try await uploadEdit(
+            contents: contents,
+            modifiedAt: anchorDate,
+            database: reopened,
+            usesChunks: usesChunks
+        )
+        #expect(retryError != nil)
+        let listing = await readFolder(database: reopened)
+
+        #expect(listing.error == nil)
+        #expect(reopened.itemMetadata(ocId: replacement.identifier)?.remotePath() == original.remotePath())
+        #expect(reopened.itemMetadata(ocId: original.ocId)?.isPendingConflictCopy == true)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func timedOutNewerEditRetriesAgainstUnchangedBaseWithoutAnotherDownload(usesChunks: Bool) async throws {
+        let accepted = Data("Accepted edit".utf8)
+        let pending = try await submitEditWithoutETag(accepted)
+        remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: accepted)
+        let newer = Data("Uncommitted newer edit".utf8)
+        remote.omitUploadETag = false
+        remote.uploadError = NKError(error: URLError(.timedOut))
+        let (_, failure) = try await uploadEdit(metadata: pending, contents: newer, usesChunks: usesChunks)
+        #expect((failure as? NSFileProviderError)?.code == .serverUnreachable)
+        try #require(remote.lastUploadIfMatchHeader == "\"file-v2\"")
+        try #require(remote.downloadOperationCount == 0)
+
+        remote.uploadError = nil
+        remote.uploadCommittedETag = "file-v3"
+        let retried = try await retryEditAfterReopening(newer, usesChunks: usesChunks)
+        #expect(retried.etag == "file-v3")
+        #expect(file.data == newer)
+        #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
+        #expect(remote.downloadOperationCount == 0)
+    }
+
+    @Test(arguments: [false, true])
+    func lostEditReplyCannotAuthorizeWritingOverAnotherVersion(usesChunks: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Local edit".utf8)
+        try await submitEditLosingReply(
+            contents,
+            error: NKError(statusCode: 504, fallbackDescription: "Gateway timeout"),
+            modifiedAt: original.date,
+            usesChunks: usesChunks
+        )
+        let other = Data("Other edit".utf8)
+        file.data = other
+        file.versionIdentifier = "file-v3"
+        remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: other)
+
+        let (reported, error) = try await uploadEdit(contents: contents, modifiedAt: original.date, usesChunks: usesChunks)
+
+        #expect(reported == nil)
+        #expect(error != nil)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v3\"")
+        #expect(remote.uploadOperationCount == 1)
+        #expect(file.data == other)
+    }
+
+    @Test(arguments: [false, true])
+    func acknowledgedEditWithUnchangedETagDoesNotRepeatTheWrite(usesChunks: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Identical edit".utf8)
+        file.data = contents
+        remote.uploadCommittedETag = original.etag
+        remote.omitUploadETag = true
+        let (_, firstError) = try await uploadEdit(contents: contents, usesChunks: usesChunks)
+        try #require(firstError != nil)
+        let (retried, retryError) = try await uploadEdit(contents: contents, usesChunks: usesChunks)
+
+        #expect(retryError == nil)
+        #expect(retried?.metadata.etag == original.etag)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    private func submitEditWithoutETag(_ contents: Data, usesChunks: Bool = false) async throws -> SendableItemMetadata {
+        remote.omitUploadETag = true
+        remote.uploadCommittedETag = "file-v2"
+        let (reported, error) = try await uploadEdit(
+            contents: contents,
+            modifiedAt: Date(timeIntervalSince1970: 1_700_000_000.125),
+            usesChunks: usesChunks
+        )
+        #expect(reported == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(file.data == contents)
+        return try #require(manager.itemMetadata(ocId: file.identifier))
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func deleteAfterEditWithoutETagVerifiesTheServerFile(usesChunks: Bool, removedBeforeRetry: Bool) async throws {
+        remote.rootTrashItem = MockRemoteItem.rootTrashItem(account: account)
+        let accepted = try await submitEditWithoutETag(Data("Accepted edit".utf8), usesChunks: usesChunks)
+        let listing = await readFolder()
+        try #require(listing.error == nil)
+        let pending = try #require(manager.itemMetadata(ocId: accepted.ocId))
+        let item = Item(
+            metadata: pending,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+
+        if removedBeforeRetry {
+            remote.deleteError = NKError(statusCode: 404, fallbackDescription: "Not Found")
+            #expect(await item.delete(dbManager: manager) != nil)
+            #expect(manager.itemMetadata(ocId: pending.ocId) == pending)
+            remote.deleteError = nil
+            folder.removeChild(file)
+        }
+
+        #expect(await item.delete(dbManager: manager) == nil)
+        #expect(remote.lastDeleteRemotePath == pending.remotePath())
+        #expect(remote.lastDeleteIfMatchHeader == "\"file-v2\"")
+        #expect(!folder.children.contains(file))
+        #expect(manager.itemMetadata(ocId: pending.ocId)?.deleted == true)
+    }
+
+    enum InterruptedReadback: CaseIterable {
+        case partialResponse
+        case truncatedFile
+        case preconditionFailed
+        case cancelled
+        case weakVersion
+        case replacement
+    }
+
+    @Test(arguments: InterruptedReadback.allCases)
+    func uploadRetryVerifiesContentsWithoutWritingAgain(interruption: InterruptedReadback) async throws {
+        let contents = Data("Accepted edit".utf8)
+        let pending = try await submitEditWithoutETag(contents)
+        let progress = Progress()
+        switch interruption {
+            case .partialResponse:
+                remote.conditionalDownloadStatusCode = 206
+            case .truncatedFile:
+                remote.downloadCompletionHandler = { [weak remote] in
+                    do {
+                        let destination = try #require(remote?.downloadDestinationURL)
+                        try contents.dropLast().write(to: destination)
+                    } catch {
+                        Issue.record(error)
+                    }
+                }
+            case .preconditionFailed:
+                file.modificationDate = pending.date
+                remote.targetPathsWithoutModificationDate.insert(file.remotePath)
+                remote.downloadError = NKError(statusCode: 412, fallbackDescription: "Precondition failed")
+            case .cancelled:
+                remote.downloadCompletionHandler = { progress.cancel() }
+            case .weakVersion:
+                file.versionIdentifier = "W/\"file-v2\""
+                remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: contents)
+            case .replacement:
+                file.identifier = "replacement"
+                remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: contents)
+        }
+
+        let (reported, error) = try await uploadEdit(
+            metadata: pending,
+            contents: contents,
+            modifiedAt: pending.date,
+            progress: progress
+        )
+
+        #expect(reported == nil)
+        #expect((error as? CocoaError)?.code == (interruption == .cancelled ? .userCancelled : .fileWriteUnknown))
+        #expect(remote.downloadOperationCount == (interruption == .weakVersion || interruption == .replacement ? 0 : 1))
+        #expect(manager.itemMetadata(ocId: pending.ocId)?.hasPendingUpload == true)
+        remote.conditionalDownloadStatusCode = 200
+        remote.downloadError = nil
+        remote.downloadCompletionHandler = nil
+        file.identifier = pending.ocId
+        file.versionIdentifier = "file-v2"
+
+        let retried = try await retryEditAfterReopening(contents, from: pending)
+        #expect(retried.etag == "file-v2")
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: ["W/\"file-v2\"", "\"file-v2-gzip\""])
+    func uploadRetryVerifiesContentsDownloadedWithACompressedETag(responseETag: String) async throws {
+        let contents = Data("Accepted edit".utf8)
+        let pending = try await submitEditWithoutETag(contents)
+        remote.conditionalDownloadETag = responseETag
+
+        let retried = try await retryEditAfterReopening(contents, from: pending)
+        #expect(retried.etag == "file-v2")
+        #expect(remote.downloadOperationCount == 1)
+        #expect(remote.lastDownloadIfMatchHeader == "\"file-v2\"")
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func uploadRetryVerifiesAcceptedVersionBeforeSendingNewerLocalEdit(usesChunks: Bool) async throws {
+        let accepted = Data("First edit".utf8)
+        _ = try await submitEditWithoutETag(accepted)
+        remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: accepted)
+        let listing = await readFolder()
+        #expect(listing.error == nil)
+        let newer = Data("Later edit".utf8)
+        remote.omitUploadETag = false
+        remote.uploadCommittedETag = "file-v3"
+
+        let reported = try await retryEditAfterReopening(newer, usesChunks: usesChunks)
+        #expect(remote.downloadOperationCount == 0)
+        #expect(remote.uploadOperationCount == 2)
+        #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
+        #expect(file.data == newer)
+        #expect(reported.etag == "file-v3")
+    }
+
+    @Test(arguments: [false, true])
+    func acceptedEditDoesNotOverwriteDivergentBytes(rename: Bool) async throws {
+        let accepted = Data("Accepted edit".utf8)
+        let pending = try await submitEditWithoutETag(accepted)
+        let divergent = Data("External edit".utf8)
+        file.data = divergent
+        file.versionIdentifier = "other-edit"
+        remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: divergent)
+        var target = pending
+        if rename {
+            target.apply(fileName: "another.txt")
+        }
+
+        let (reported, error) = try await uploadEdit(
+            metadata: pending,
+            contents: Data("Newer local edit".utf8),
+            targetMetadata: target,
+            changedFields: rename ? [.contents, .filename] : [.contents]
+        )
+
+        #expect(reported == nil)
+        #expect(error != nil)
+        #expect(remote.lastDownloadIfMatchHeader == "\"other-edit\"")
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.lastMoveRemotePathSource == nil)
+        #expect(file.data == divergent)
+        let listing = await readFolder()
+        #expect(listing.error == nil)
+        let refreshed = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(refreshed.etag == "other-edit")
+        let staleBase = NSFileProviderItemVersion(contentVersion: Data(pending.etag.utf8), metadataVersion: Data())
+        let (_, staleError) = try await uploadEdit(
+            metadata: refreshed,
+            contents: accepted,
+            baseVersion: staleBase
+        )
+        #expect(staleError != nil)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func acceptedUploadRetryDoesNotReplayMoveAfterServerRelocation(retry: Bool) async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let source = Item(
+            metadata: original,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        let contents = Data("Moved edit".utf8)
+        var target = original
+        target.apply(fileName: "requested.txt")
+        remote.omitUploadETag = true
+        remote.uploadCommittedETag = "file-v2"
+        let (_, firstError) = try await uploadEdit(
+            metadata: original,
+            contents: contents,
+            targetMetadata: target,
+            changedFields: [.contents, .filename]
+        )
+        #expect((firstError as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(file.remotePath == target.remotePath())
+        file.move(to: folder, renamingTo: original.fileName)
+        let reopened = try reopenDatabase()
+        let read = await readFile(database: reopened)
+        #expect(read.error == nil)
+        let current = try #require(reopened.itemMetadata(ocId: original.ocId))
+        #expect(current.remotePath() == original.remotePath())
+
+        let (reported, error) = try await uploadEdit(
+            metadata: current,
+            contents: contents,
+            targetMetadata: target,
+            changedFields: [.contents, .filename],
+            database: reopened,
+            baseVersion: retry ? source.itemVersion : nil
+        )
+
+        let expectedPath = retry ? original.remotePath() : target.remotePath()
+        #expect(error == nil)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(file.remotePath == expectedPath)
+        #expect(reported?.metadata.remotePath() == expectedPath)
+        if !retry {
+            #expect(remote.lastMoveIfMatchHeader == "\"file-v2\"")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func failedCompletionUpdateKeepsAcceptedEditPending(duringVerification: Bool) async throws {
+        let contents = Data("On the server despite a failed database write".utf8)
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let current = duringVerification ? try await submitEditWithoutETag(contents) : original
+        remote.uploadCommittedETag = "file-v2"
+        try await manager.rejectMetadataWriteForTesting(.update, size: Int64(contents.count))
+
+        let (reported, error) = try await uploadEdit(metadata: current, contents: contents)
+
+        #expect(reported == nil)
+        #expect(error != nil)
         let stored = try #require(manager.itemMetadata(ocId: original.ocId))
         #expect(stored.etag == original.etag)
-        #expect(stored.status == Status.uploadError.rawValue)
-        #expect(stored.session?.isEmpty == true)
+        #expect(stored.hasPendingUpload)
+        let retried = try await retryEditAfterReopening(contents, from: stored)
+        #expect(retried.etag == "file-v2")
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func identicalEditSurvivesFailedCompletionWithUnchangedETag(usesChunks: Bool, listsChecksum: Bool) async throws {
+        let contents = Data("Identical contents".utf8)
+        file.data = contents
+        var original = try #require(manager.itemMetadata(ocId: file.identifier))
+        original.size = file.size
+        manager.addItemMetadata(original)
+        remote.uploadCommittedETag = original.etag
+        remote.uploadHandler = failMetadataWrites(ocId: original.ocId)
+        let (_, firstError) = try await uploadEdit(contents: contents, modifiedAt: original.date, usesChunks: usesChunks)
+        try #require(firstError != nil)
+        try manager.setItemMetadataWriteFailureForTesting(false)
+        remote.uploadHandler = nil
+        if listsChecksum {
+            remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: contents)
+        }
+        let reported = try await retryEditAfterReopening(contents, modifiedAt: original.date, usesChunks: usesChunks)
+        #expect(reported.etag == original.etag)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.downloadOperationCount == (listsChecksum ? 0 : 1))
+    }
+
+    @Test func acceptedEditSurvivesFailedReceiptUpdate() async throws {
+        let original = try #require(manager.itemMetadata(ocId: file.identifier))
+        let contents = Data("Accepted before the database failed".utf8)
+        remote.omitUploadETag = true
+        remote.uploadCommittedETag = "file-v2"
+        remote.uploadCompletionHandler = failMetadataWrites(ocId: original.ocId)
+        let (_, firstError) = try await uploadEdit(contents: contents)
+        #expect(firstError != nil)
+        try manager.setItemMetadataWriteFailureForTesting(false)
+        remote.uploadCompletionHandler = nil
+        let reported = try await retryEditAfterReopening(contents)
+        #expect(reported.etag == "file-v2")
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test func acceptedEditUsesVerifiedVersionIfServerChangesBeforeNextWrite() async throws {
+        let accepted = Data("Accepted edit".utf8)
+        let pending = try await submitEditWithoutETag(accepted)
+        remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: accepted)
+        let external = Data("Concurrent server edit".utf8)
+        remote.uploadHandler = { [weak remote, account] in
+            let file = remote?.item(remotePath: pending.remotePath(), account: account.ncKitAccount)
+            file?.versionIdentifier = "concurrent"
+            file?.data = external
+        }
+        let (reported, error) = try await uploadEdit(
+            metadata: pending,
+            contents: Data("Newer local edit".utf8)
+        )
+
+        #expect(reported == nil)
+        #expect(error != nil)
+        #expect(remote.uploadOperationCount == 2)
+        #expect(remote.lastUploadIfMatchHeader == "\"file-v2\"")
+        #expect(file.data == external)
+    }
+
+    @Test func acceptedEditDoesNotTreatRestoredBytesAsTheLatestUpload() async throws {
+        let first = Data("First edit".utf8)
+        let pending = try await submitEditWithoutETag(first)
+        remote.targetChecksumsByPath[file.remotePath] = Self.checksum(of: first)
+        remote.uploadCommittedETag = "file-v3"
+        let second = Data("Second edit".utf8)
+        let (_, secondError) = try await uploadEdit(metadata: pending, contents: second)
+        #expect(secondError != nil)
+        try #require(file.data == second)
+
+        file.data = first
+        file.versionIdentifier = "restored"
+        let reopened = try reopenDatabase()
+        let current = try #require(reopened.itemMetadata(ocId: pending.ocId))
+        let (reported, error) = try await uploadEdit(
+            metadata: current,
+            contents: Data("Third edit".utf8),
+            database: reopened
+        )
+
+        #expect(reported == nil)
+        #expect(error != nil)
+        #expect(remote.uploadOperationCount == 2)
+        #expect(file.data == first)
+    }
+
+    @Test func retryOfPendingEditDoesNotWriteToReplacementWithTheSameETag() async throws {
+        var pending = try #require(manager.itemMetadata(ocId: file.identifier))
+        pending.status = Status.uploadError.rawValue
+        pending.uploaded = false
+        manager.addItemMetadata(pending)
+        let replacementContents = file.data
+        file.identifier = "replacement"
+
+        let (reported, error) = try await uploadEdit(
+            metadata: pending,
+            contents: Data("Pending local edit".utf8),
+            modifiedAt: Date()
+        )
+
+        #expect(reported == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        #expect(remote.uploadOperationCount == 0)
+        #expect(file.data == replacementContents)
+        let stored = try #require(manager.itemMetadata(ocId: pending.ocId))
+        #expect(stored.status == Status.uploadAwaitingReconciliation.rawValue)
+        #expect(stored.hasPendingUpload)
+        #expect(manager.itemMetadata(ocId: file.identifier) == nil)
     }
 
     @Test(arguments: [true, false])
@@ -1095,7 +2584,7 @@ struct EnumeratorPersistenceTests {
         let oldParentPath = folder.remotePath
         let renamedParentPath = account.davFilesUrl + "/renamed-folder"
         let contents = Data("Uploaded before parent rename".utf8)
-        file.versionIdentifier = "file-v2"
+        remote.uploadCommittedETag = "file-v2"
         if !matchesIdentity {
             file.identifier = "replacement-file"
         }
@@ -1137,7 +2626,8 @@ struct EnumeratorPersistenceTests {
             #expect(stored.status == Status.normal.rawValue)
             #expect(stored.uploaded)
         } else {
-            #expect(error as? NSFileProviderError == NSFileProviderError(.cannotSynchronize))
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+            #expect(stored.status == Status.uploadAwaitingReconciliation.rawValue)
             #expect(reported == nil)
             #expect(stored.etag == original.etag)
             #expect(stored.size == original.size)
@@ -1145,12 +2635,168 @@ struct EnumeratorPersistenceTests {
         }
     }
 
+    @Test func aListingAfterReopeningIsNotStaleBecauseOfAStampFromTheFuture() async throws {
+        try stampFileAWeekAhead(in: manager)
+        file.versionIdentifier = "file-v2"
+
+        let reopened = try reopenDatabase()
+        let listing = await readFolder(database: reopened)
+
+        #expect(listing.error == nil)
+        #expect(reopened.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
+    }
+
+    /// - Parameter deletedAhead: Whether the deletion was written while the clock was still ahead, rather than after it was set back.
+    @Test(arguments: [false, true])
+    func anAnchorHandedOutWhileTheClockWasAheadFindsALaterDeletion(deletedAhead: Bool) throws {
+        var deleted = try #require(manager.itemMetadata(ocId: file.identifier))
+        deleted.downloaded = true
+        deleted.deleted = true
+        deleted.syncTime = deletedAhead ? Date(timeIntervalSinceNow: 600) : Date()
+        manager.addItemMetadata(deleted)
+        let anchor = Date(timeIntervalSinceNow: 300)
+
+        let reopened = try reopenDatabase()
+        let pending = try #require(reopened.pendingWorkingSetChanges(since: anchor))
+
+        #expect(pending.deleted.map(\.ocId).contains(file.identifier))
+    }
+
+    @Test func reopeningSetsOnlyStampsFromTheFutureToTheCurrentTime() throws {
+        let folderStamp = try #require(manager.itemMetadata(ocId: folder.identifier)).syncTime
+        try stampFileAWeekAhead(in: manager)
+
+        let openedAt = Date()
+        let reopened = try reopenDatabase()
+        let fileStamp = try #require(reopened.itemMetadata(ocId: file.identifier)).syncTime
+
+        #expect(reopened.itemMetadata(ocId: folder.identifier)?.syncTime == folderStamp)
+        #expect(fileStamp >= openedAt && fileStamp <= Date())
+    }
+
+    @Test func aListingAfterTheClockWasSetIsNotStaleBecauseOfAStampFromTheFuture() async throws {
+        let notificationCenter = NotificationCenter()
+        let running = try reopenDatabase(notificationCenter: notificationCenter)
+        try stampFileAWeekAhead(in: running)
+        file.versionIdentifier = "file-v2"
+
+        notificationCenter.post(name: .NSSystemClockDidChange, object: nil)
+        let listing = await readFolder(database: running)
+
+        #expect(listing.error == nil)
+        #expect(running.itemMetadata(ocId: file.identifier)?.etag == "file-v2")
+    }
+
+    /// Store the file as written while the clock was a week ahead.
+    private func stampFileAWeekAhead(in database: FilesDatabaseManager) throws {
+        var stamped = try #require(database.itemMetadata(ocId: file.identifier))
+        stamped.syncTime = Date(timeIntervalSinceNow: 7 * 24 * 60 * 60)
+        database.addItemMetadata(stamped)
+    }
+
+    private func reopenDatabase(notificationCenter: NotificationCenter = .default) throws -> FilesDatabaseManager {
+        let url = try #require(manager.databaseURL)
+        return try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: url.deletingLastPathComponent(),
+            fileProviderDomainIdentifier: .init(url.deletingPathExtension().lastPathComponent),
+            log: FileProviderLogMock(),
+            defaults: DatabaseTestSuites.defaults,
+            notificationCenter: notificationCenter
+        )
+    }
+
+    @Test func aLastUsedDateUpdateLeavesAPendingConflictCopyAvailable() async {
+        let copy = makePendingConflictCopy()
+        let item = Item(
+            metadata: copy,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        let (updated, error) = await item.modify(
+            itemTarget: item,
+            baseVersion: item.itemVersion,
+            changedFields: .lastUsedDate,
+            contents: nil,
+            dbManager: manager
+        )
+
+        #expect(error == nil)
+        #expect(updated?.metadata == copy)
+        #expect(manager.itemMetadata(ocId: copy.ocId) == copy)
+        #expect(remote.uploadOperationCount == 0)
+    }
+
+    @Test func aPendingConflictCopyRefusesRemoteMovesAndFetches() async {
+        var copy = makePendingConflictCopy()
+        copy.permissions = "GWNV"
+        manager.addItemMetadata(copy)
+        let item = Item(
+            metadata: copy,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        #expect(item.capabilities.isDisjoint(with: [.allowsRenaming, .allowsReparenting]))
+
+        let (renamed, renameError) = await item.modify(
+            itemTarget: item,
+            baseVersion: item.itemVersion,
+            changedFields: [.filename, .parentItemIdentifier],
+            contents: nil,
+            dbManager: manager
+        )
+        #expect(renamed == nil)
+        #expect(renameError != nil)
+        let (url, fetched, fetchError) = await item.fetchContents(dbManager: manager)
+        #expect(url == nil)
+        #expect(fetched == nil)
+        #expect(fetchError != nil)
+        #expect(remote.downloadOperationCount == 0)
+        #expect(manager.itemMetadata(ocId: copy.ocId) == copy)
+    }
+
+    private func makePendingConflictCopy() -> SendableItemMetadata {
+        var copy = SendableItemMetadata(ocId: "pending-copy", fileName: "file (conflicted copy).txt", account: account)
+        copy.serverUrl = folder.remotePath
+        copy.status = Status.uploadConflictCopy.rawValue
+        copy.uploaded = false
+        copy.downloaded = true
+        manager.addItemMetadata(copy)
+        return copy
+    }
+
+    private static func makeConflictCopyOccupant(metadata: SendableItemMetadata, contents: Data, account: Account) -> MockRemoteItem {
+        MockRemoteItem(
+            identifier: "server-occupant",
+            name: metadata.fileName,
+            remotePath: metadata.remotePath(),
+            data: contents,
+            account: account.ncKitAccount,
+            username: account.username,
+            userId: account.id,
+            serverUrl: account.serverUrl
+        )
+    }
+
     private func uploadEdit(
-        metadata: SendableItemMetadata,
+        metadata: SendableItemMetadata? = nil,
         contents: Data,
-        modifiedAt: Date
+        modifiedAt: Date = Date(),
+        targetMetadata: SendableItemMetadata? = nil,
+        changedFields: NSFileProviderItemFields = [.contents, .contentModificationDate],
+        options: NSFileProviderModifyItemOptions = [],
+        database: FilesDatabaseManager? = nil,
+        baseVersion: NSFileProviderItemVersion? = nil,
+        usesChunks: Bool = false,
+        progress: Progress = .init()
     ) async throws -> (Item?, Error?) {
-        let parent = NSFileProviderItemIdentifier(folder.identifier)
+        let manager = database ?? manager
+        let metadata = try metadata ?? #require(manager.itemMetadata(ocId: file.identifier))
+        let parent = manager.parentItemIdentifierFromMetadata(metadata) ?? .init(folder.identifier)
         let item = Item(
             metadata: metadata,
             parentItemIdentifier: parent,
@@ -1158,7 +2804,7 @@ struct EnumeratorPersistenceTests {
             remoteInterface: remote,
             dbManager: manager
         )
-        var edited = metadata
+        var edited = targetMetadata ?? metadata
         edited.date = modifiedAt
         let target = Item(
             metadata: edited,
@@ -1172,11 +2818,25 @@ struct EnumeratorPersistenceTests {
         try contents.write(to: url)
         return await item.modify(
             itemTarget: target,
-            baseVersion: item.itemVersion,
-            changedFields: [.contents, .contentModificationDate],
+            baseVersion: baseVersion ?? item.itemVersion,
+            changedFields: changedFields,
             contents: url,
+            options: options,
+            forcedChunkSize: usesChunks ? contents.count / 2 : nil,
+            progress: progress,
             dbManager: manager
         )
+    }
+
+    /// Retry the edit with the stored metadata, as File Provider does after a retryable error, until it is accepted or `attempts` retries have failed.
+    private func retryEdit(ocId: String, contents: Data, attempts: Int = 3) async throws -> (Item?, Error?) {
+        var result: (Item?, Error?) = (nil, nil)
+        for _ in 0 ..< attempts {
+            let current = try #require(manager.itemMetadata(ocId: ocId))
+            result = try await uploadEdit(metadata: current, contents: contents)
+            guard (result.1 as? CocoaError)?.code == .fileWriteUnknown else { break }
+        }
+        return result
     }
 
     private func read(_ kind: ReadKind) async -> RemoteReadResult {
@@ -1197,23 +2857,23 @@ struct EnumeratorPersistenceTests {
         }
     }
 
-    private func readFile() async -> RemoteReadResult {
+    private func readFile(database: FilesDatabaseManager? = nil) async -> RemoteReadResult {
         await Enumerator.readServerUrl(
             file.remotePath,
             account: account,
             remoteInterface: remote,
-            dbManager: manager,
+            dbManager: database ?? manager,
             depth: .target,
             log: FileProviderLogMock()
         )
     }
 
-    private func readFolder() async -> RemoteReadResult {
+    private func readFolder(database: FilesDatabaseManager? = nil) async -> RemoteReadResult {
         await Enumerator.readServerUrl(
             folder.remotePath,
             account: account,
             remoteInterface: remote,
-            dbManager: manager,
+            dbManager: database ?? manager,
             depth: .targetAndDirectChildren,
             log: FileProviderLogMock()
         )
@@ -1310,6 +2970,612 @@ struct EnumeratorPersistenceTests {
         \(elements.joined(separator: "\n"))
         </d:multistatus>
         """.utf8)
+    }
+
+    @Test(arguments: FirstConflictCopyAttempt.allCases)
+    func interruptedFirstConflictCopyCannotCreateAgain(outcome: FirstConflictCopyAttempt) async throws {
+        let contents = Data("Pending local edit".utf8)
+        let cancelledBeforeWrite = outcome == .chunkStagingCancellation
+        let usesChunks = outcome == .unconfirmedChunkAssembly || outcome == .chunkStagingCancellation
+        let occupantContents = outcome == .liveNameCollision ? Data("Unrelated remote file".utf8) : contents
+        let copy = makePendingConflictCopy()
+
+        let occupant = Self.makeConflictCopyOccupant(metadata: copy, contents: occupantContents, account: account)
+        if !cancelledBeforeWrite,
+           outcome != .unconfirmedChunkAssembly,
+           outcome != .ambiguousServerResponse,
+           outcome != .timeoutWithoutCommit
+        {
+            occupant.parent = folder
+            folder.children.append(occupant)
+        }
+
+        if outcome == .abandonedAfterServerMove {
+            let started = try manager.beginContentUpload(
+                ocId: copy.ocId,
+                destinationURL: copy.remotePath(),
+                baseVersion: Data(copy.etag.utf8)
+            )
+            let active = try #require(started)
+            #expect(active.isUpload)
+            #expect(active.uploadRecovery?.isConflictCopyStaging == true)
+            _ = try manager.markUploadDestinationStarted(active, at: active.remotePath())
+            let (_, _, error) = await remote.move(
+                remotePathSource: copy.remotePath(),
+                remotePathDestination: folder.remotePath + "/moved-copy.txt",
+                account: account
+            )
+            try #require(error == .success)
+        }
+
+        let reopened = try reopenDatabase()
+        let pending = try #require(reopened.itemMetadata(ocId: copy.ocId))
+        if outcome == .ambiguousServerResponse || outcome == .unconfirmedChunkAssembly {
+            let folderPath = folder.remotePath
+            remote.uploadHandler = { [weak remote, account] in
+                guard let parent = remote?.item(remotePath: folderPath, account: account.ncKitAccount) else { return }
+                let accepted = Self.makeConflictCopyOccupant(metadata: copy, contents: contents, account: account)
+                accepted.parent = parent
+                parent.children.append(accepted)
+            }
+            remote.uploadError = outcome == .unconfirmedChunkAssembly
+                ? .errorChunkMoveFile
+                : NKError(statusCode: 500, fallbackDescription: "PUT response failed")
+        } else if outcome == .timeoutWithoutCommit {
+            remote.uploadError = NKError(error: URLError(.timedOut))
+        } else if outcome == .chunkStagingCancellation {
+            remote.chunkPreparationError = NKError(error: URLError(.cancelled))
+        }
+        let (reported, firstError) = try await uploadEdit(
+            metadata: pending,
+            contents: contents,
+            modifiedAt: Date(),
+            database: reopened,
+            usesChunks: usesChunks
+        )
+        #expect(reported == nil)
+        #expect(firstError != nil)
+        if outcome == .timeoutWithoutCommit {
+            #expect((firstError as? NSFileProviderError)?.code == .cannotSynchronize)
+        }
+        if outcome == .ambiguousServerResponse {
+            #expect(remote.lastUploadIfNoneMatchHeader == "*")
+            #expect(reopened.itemMetadata(ocId: copy.ocId)?.awaitsUploadVerification == true)
+            let movedPath = folder.remotePath + "/moved-copy.txt"
+            let (_, _, moveError) = await remote.move(
+                remotePathSource: copy.remotePath(),
+                remotePathDestination: movedPath,
+                account: account
+            )
+            try #require(moveError == .success)
+            #expect(remote.item(remotePath: movedPath, account: account.ncKitAccount)?.identifier == occupant.identifier)
+        }
+        remote.uploadError = nil
+        remote.uploadHandler = nil
+        remote.chunkPreparationError = nil
+        if cancelledBeforeWrite {
+            #expect(remote.uploadOperationCount == 0)
+            #expect(reopened.itemMetadata(ocId: copy.ocId)?.uploadRecovery == nil)
+        }
+
+        let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
+        let scan = try MockChangeObserver(enumerator: makeEnumerator(.workingSet))
+        try await scan.enumerateChanges(from: anchor)
+        let retry = try #require(reopened.itemMetadata(ocId: copy.ocId))
+        remote.uploadIdentifierOverride = "new-conflict-copy"
+        let (completed, error) = try await uploadEdit(
+            metadata: retry,
+            contents: contents,
+            modifiedAt: Date(),
+            database: reopened,
+            usesChunks: usesChunks
+        )
+
+        if outcome == .liveNameCollision {
+            #expect(retry.remotePath() != copy.remotePath())
+            #expect(error == nil)
+            #expect(completed?.itemIdentifier.rawValue == "new-conflict-copy")
+            #expect(remote.lastUploadIfNoneMatchHeader == "*")
+            #expect(remote.uploadOperationCount == 2)
+            #expect(folder.children.count == 3)
+        } else if cancelledBeforeWrite {
+            #expect(retry.remotePath() == copy.remotePath())
+            #expect(error == nil)
+            #expect(completed?.itemIdentifier.rawValue == "new-conflict-copy")
+            if usesChunks {
+                #expect(remote.lastChunkedUploadOverwrite == false)
+            } else {
+                #expect(remote.lastUploadIfNoneMatchHeader == "*")
+            }
+            #expect(remote.uploadOperationCount == 1)
+            #expect(folder.children.count == 2)
+        } else {
+            #expect(retry.remotePath() == copy.remotePath())
+            #expect(retry.awaitsUploadVerification)
+            #expect(!retry.deleted)
+            #expect(completed == nil)
+            #expect((error as? NSFileProviderError)?.code == .cannotSynchronize)
+            #expect(remote.uploadOperationCount == (outcome == .abandonedAfterServerMove ? 0 : 1))
+            #expect(folder.children.count == (outcome == .timeoutWithoutCommit ? 1 : 2))
+        }
+        if outcome == .timeoutWithoutCommit {
+            let item = Item(
+                metadata: retry,
+                parentItemIdentifier: .init(folder.identifier),
+                account: account,
+                remoteInterface: remote,
+                dbManager: reopened
+            )
+            let uploadError = try #require(item.uploadingError as NSError?)
+            #expect(uploadError.localizedDescription.contains("copy this file to a local folder that isn't synced"))
+            #expect(uploadError.localizedRecoverySuggestion?.contains("already exists on the server") == true)
+            #expect((error as NSError?) == uploadError)
+            #expect(item.isDownloaded)
+            #expect(!item.isUploading)
+            #expect(item.userInfo?["displayEvict"] as? Bool == false)
+            let parent = try #require(reopened.itemMetadata(ocId: folder.identifier))
+            #expect(!reopened.evictableDescendantFileIdentifiers(directoryMetadata: parent).contains(item.itemIdentifier))
+            #expect(remote.item(remotePath: copy.remotePath(), account: account.ncKitAccount) == nil)
+        }
+        if outcome == .ambiguousServerResponse {
+            #expect(remote.item(remotePath: copy.remotePath(), account: account.ncKitAccount) == nil)
+        }
+        let retainedOccupant = folder.children.first { $0.identifier == occupant.identifier }
+        let createdNoRemoteItem = cancelledBeforeWrite || outcome == .timeoutWithoutCommit
+        #expect(retainedOccupant?.data == (createdNoRemoteItem ? nil : occupantContents))
+    }
+
+    @Test func conflictCopyCanRetryWhenTheProcessExitedDuringStaging() async throws {
+        let bytes = Data("Local conflict copy".utf8)
+        let copy = makePendingConflictCopy()
+
+        let attempt = try manager.beginContentUpload(
+            ocId: copy.ocId,
+            destinationURL: copy.remotePath(),
+            baseVersion: Data(copy.etag.utf8)
+        )
+        let started = try #require(attempt)
+        #expect(started.isUpload)
+        #expect(remote.uploadOperationCount == 0)
+
+        let reopened = try reopenDatabase()
+        let staged = try #require(reopened.itemMetadata(ocId: copy.ocId))
+        remote.uploadIdentifierOverride = "accepted-copy"
+        let (completed, error) = try await uploadEdit(metadata: staged, contents: bytes, modifiedAt: Date(), database: reopened)
+
+        #expect(error == nil)
+        #expect(completed?.itemIdentifier.rawValue == "accepted-copy")
+        #expect(remote.lastUploadIfNoneMatchHeader == "*")
+        #expect(remote.uploadOperationCount == 1)
+        #expect(folder.children.first { $0.identifier == "accepted-copy" }?.data == bytes)
+        #expect(reopened.itemMetadata(ocId: copy.ocId)?.deleted == true)
+    }
+
+    @Test func independentlyPublishedConflictCopyLeavesTheLocalEditPending() async throws {
+        let contents = Data("Pending local edit".utf8)
+        let copy = makePendingConflictCopy()
+        let copyPath = copy.remotePath()
+        let destination = folder.remotePath + "/moved-copy.txt"
+        let acceptedId = "accepted-before-receipt"
+        remote.uploadIdentifierOverride = acceptedId
+        remote.uploadCompletionHandler = { [weak remote, account, manager] in
+            guard let remote else { return }
+            let (_, _, moveError) = await remote.move(
+                remotePathSource: copyPath,
+                remotePathDestination: destination,
+                account: account
+            )
+            #expect(moveError == .success)
+            let read = await Enumerator.readServerUrl(
+                destination,
+                account: account,
+                remoteInterface: remote,
+                dbManager: manager,
+                depth: .target,
+                log: FileProviderLogMock()
+            )
+            #expect(read.error == nil)
+        }
+        defer { remote.uploadCompletionHandler = nil }
+
+        let (reported, firstError) = try await uploadEdit(metadata: copy, contents: contents, modifiedAt: Date())
+        #expect(reported == nil)
+        #expect(firstError != nil)
+        let pending = try #require(manager.itemMetadata(ocId: copy.ocId))
+        #expect(pending.uploadRecovery?.conflictCopyReceipt?.ocId == acceptedId)
+        let item = Item(
+            metadata: pending,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+        #expect(item.isDownloaded)
+        #expect(!item.isUploading)
+        #expect((item.uploadingError as? NSFileProviderError)?.code == .cannotSynchronize)
+
+        remote.uploadCompletionHandler = nil
+        let (completed, error) = try await uploadEdit(metadata: pending, contents: contents, modifiedAt: Date())
+        #expect(completed == nil)
+        #expect((error as? NSFileProviderError)?.code == .cannotSynchronize)
+        #expect(manager.itemMetadata(ocId: copy.ocId) == pending)
+        #expect(manager.itemMetadata(ocId: acceptedId)?.remotePath() == destination)
+        #expect(remote.item(remotePath: destination, account: account.ncKitAccount)?.data == contents)
+        #expect(remote.uploadOperationCount == 1)
+    }
+
+    @Test(arguments: AmbiguousSupersedingCopyEdit.allCases)
+    func conflictCopyRecognizesAnotherAcceptedEditAfterTheResponseFailed(outcome: AmbiguousSupersedingCopyEdit) async throws {
+        let contents = Data("First local edit".utf8)
+        let acceptedWithoutResponse = Data("Second local edit".utf8)
+        let newerContents = Data("Third local edit".utf8)
+        let copy = makePendingConflictCopy()
+
+        let copyPath = copy.remotePath()
+        let acceptedId = "accepted-copy"
+        remote.uploadIdentifierOverride = acceptedId
+        try manager.setItemMetadataWriteFailureForTesting(true, ocId: acceptedId)
+        let (reported, firstError) = try await uploadEdit(metadata: copy, contents: contents, modifiedAt: Date())
+        try manager.setItemMetadataWriteFailureForTesting(false)
+        try #require(reported == nil)
+        try #require(firstError != nil)
+        let first = try #require(manager.itemMetadata(ocId: copy.ocId))
+        try #require(first.uploadRecovery?.conflictCopyReceipt?.ocId == acceptedId)
+        try #require(first.acceptedUploadDigest != nil)
+
+        remote.enforceUploadIfMatch = true
+        let originalETag = try #require(remote.item(remotePath: copyPath, account: account.ncKitAccount)?.versionIdentifier)
+        let differentServerContents = Data("Unrelated server edit".utf8)
+        remote.uploadHandler = { [weak remote, account] in
+            guard let remote, let accepted = remote.item(remotePath: copyPath, account: account.ncKitAccount) else { return }
+            #expect(remote.lastUploadIfMatchHeader == "\"\(accepted.versionIdentifier)\"")
+            if outcome.committed {
+                accepted.data = acceptedWithoutResponse
+                accepted.versionIdentifier = "accepted-before-error"
+            } else if outcome == .differentServerEdit {
+                accepted.data = differentServerContents
+                accepted.versionIdentifier = "another-client-etag"
+            }
+            let statusCode = switch outcome {
+                case .rejected: 412
+                case .committedWithUnavailableResponse: 503
+                default: 500
+            }
+            remote.uploadError = NKError(statusCode: statusCode, fallbackDescription: "PUT response failed")
+        }
+        defer { remote.uploadHandler = nil }
+        let (secondReported, secondError) = try await uploadEdit(metadata: first, contents: acceptedWithoutResponse, modifiedAt: Date())
+        remote.uploadHandler = nil
+        remote.uploadError = nil
+        try #require(secondReported == nil)
+        try #require(secondError != nil)
+        try #require(remote.uploadOperationCount == 2)
+        let reopened = try reopenDatabase()
+        let second = try #require(reopened.itemMetadata(ocId: copy.ocId))
+        #expect(second.uploadRecovery?.conflictCopyReceipt?.digest == first.acceptedUploadDigest)
+        #expect((second.uploadRecovery?.conflictCopyReceipt?.attemptedDigest != nil) == (outcome != .rejected))
+        let (completed, error) = try await uploadEdit(
+            metadata: second,
+            contents: newerContents,
+            modifiedAt: Date(),
+            database: reopened
+        )
+        if outcome == .differentServerEdit {
+            #expect(completed == nil)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+            #expect(remote.uploadOperationCount == 2)
+            #expect(remote.item(remotePath: copyPath, account: account.ncKitAccount)?.data == differentServerContents)
+        } else {
+            #expect(error == nil)
+            #expect(completed?.itemIdentifier.rawValue == acceptedId)
+            #expect(remote.uploadOperationCount == 3)
+            let currentETag = outcome.committed ? "accepted-before-error" : originalETag
+            #expect(remote.lastUploadIfMatchHeader == "\"\(currentETag)\"")
+            #expect(remote.item(remotePath: copyPath, account: account.ncKitAccount)?.data == newerContents)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func conflictCopyWithoutUploadETagDoesNotReadBackContents(usesChunks: Bool) async throws {
+        let copy = makePendingConflictCopy()
+        let contents = Data("Local conflict copy".utf8)
+        let acceptedID = "accepted-copy"
+        remote.uploadIdentifierOverride = acceptedID
+        remote.omitUploadETag = true
+
+        let (reported, error) = try await uploadEdit(
+            metadata: copy,
+            contents: contents,
+            modifiedAt: Date(),
+            usesChunks: usesChunks
+        )
+
+        #expect(reported == nil)
+        #expect((error as? NSFileProviderError)?.code == .cannotSynchronize)
+        #expect(remote.downloadOperationCount == 0)
+        #expect(remote.item(remotePath: copy.remotePath(), account: account.ncKitAccount)?.data == contents)
+        let listing = await readFolder()
+        #expect(listing.error == nil)
+        let pending = try #require(manager.itemMetadata(ocId: copy.ocId))
+        #expect(pending.hasPendingUpload)
+        #expect(pending.requiresExplicitConflictCopyRecovery)
+        #expect(pending.uploadRecovery?.conflictCopyReceipt?.ocId == acceptedID)
+        #expect(manager.itemMetadata(ocId: acceptedID) == nil)
+
+        let (retried, retryError) = try await uploadEdit(metadata: pending, contents: contents, modifiedAt: Date())
+
+        #expect(retried == nil)
+        #expect((retryError as? NSFileProviderError)?.code == .cannotSynchronize)
+        #expect(remote.uploadOperationCount == 1)
+        #expect(remote.downloadOperationCount == 0)
+    }
+
+    @Test(arguments: ConflictCopyReadback.allCases)
+    func acceptedConflictCopyIsNotCreatedAgain(outcome: ConflictCopyReadback) async throws {
+        let isMissingIdentity = outcome == .missingIdentityWithETag
+        var original = try #require(manager.itemMetadata(ocId: file.identifier))
+        if isMissingIdentity {
+            original.permissions = "GW"
+            manager.addItemMetadata(original)
+        }
+        let started = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
+        _ = try #require(manager.recordUploadFailure(
+            started,
+            errorDescription: "The original server item was replaced.",
+            staleLockToken: nil,
+            awaitingReconciliation: true
+        ))
+        let replacementData = Data("Unrelated server replacement".utf8)
+        file.identifier = "replacement"
+        file.versionIdentifier = "replacement-etag"
+        file.data = replacementData
+        let anchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
+        let firstScan = try MockChangeObserver(enumerator: makeEnumerator(.workingSet))
+        try await firstScan.enumerateChanges(from: anchor)
+        let copy = try #require(manager.itemMetadata(ocId: original.ocId))
+        try #require(copy.isPendingConflictCopy)
+
+        let edit = Data("The pending local edit".utf8)
+        let acceptedID = "accepted-copy"
+        remote.uploadIdentifierOverride = acceptedID
+        if !isMissingIdentity {
+            try manager.setItemMetadataWriteFailureForTesting(true, ocId: acceptedID)
+        }
+        if isMissingIdentity {
+            remote.uploadResponseOcId = ""
+        }
+        let (reported, error) = try await uploadEdit(
+            metadata: copy,
+            contents: edit,
+            modifiedAt: Date(),
+            targetMetadata: original
+        )
+        try manager.setItemMetadataWriteFailureForTesting(false)
+
+        let accepted = try #require(folder.children.first { $0.remotePath == copy.remotePath() })
+        #expect(accepted.identifier == acceptedID)
+        #expect(accepted.data == edit)
+        #expect(remote.lastUploadIfNoneMatchHeader == "*")
+        #expect(reported == nil)
+        #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+        let pending = try #require(manager.itemMetadata(ocId: copy.ocId))
+        #expect(pending.awaitsUploadVerification)
+
+        var oldNameOccupant: MockRemoteItem?
+        var movedCopyDestination: MockRemoteItem?
+        if outcome == .movedCopy || outcome == .movedCopyWithCachedIdentity {
+            let root = try #require(folder.parent)
+            let destination = MockRemoteItem(
+                identifier: "unvisited-receipt-destination",
+                name: "unvisited-receipt-destination",
+                remotePath: root.remotePath + "/unvisited-receipt-destination",
+                directory: true,
+                account: account.ncKitAccount,
+                username: account.username,
+                userId: account.id,
+                serverUrl: account.serverUrl
+            )
+            destination.parent = root
+            root.children.append(destination)
+            movedCopyDestination = destination
+            let (_, _, moveError) = await remote.move(
+                remotePathSource: copy.remotePath(),
+                remotePathDestination: destination.remotePath + "/moved-edit.txt",
+                account: account
+            )
+            try #require(moveError == .success)
+
+            let occupant = MockRemoteItem(
+                identifier: "new-copy-name-occupant",
+                name: copy.fileName,
+                remotePath: copy.remotePath(),
+                data: replacementData,
+                account: account.ncKitAccount,
+                username: account.username,
+                userId: account.id,
+                serverUrl: account.serverUrl
+            )
+            occupant.parent = folder
+            folder.children.append(occupant)
+            oldNameOccupant = occupant
+
+            let directRead = await Enumerator.readServerUrl(
+                accepted.remotePath,
+                account: account,
+                remoteInterface: remote,
+                dbManager: manager,
+                depth: .target,
+                log: FileProviderLogMock()
+            )
+            #expect(directRead.error == .staleRemoteRead)
+            #expect(manager.itemMetadata(ocId: acceptedID) == nil)
+            if outcome == .movedCopyWithCachedIdentity {
+                let cachedCopy = accepted.toItemMetadata(account: account)
+                manager.addItemMetadata(cachedCopy)
+                let otherEdit = try #require(try manager.beginContentUpload(ocId: cachedCopy.ocId, destinationURL: cachedCopy.remotePath(), baseVersion: Data(cachedCopy.etag.utf8)))
+                _ = try #require(manager.recordUploadFailure(
+                    otherEdit,
+                    errorDescription: "The cached server item has its own pending edit.",
+                    staleLockToken: nil
+                ))
+            }
+        }
+
+        let secondScan = try MockChangeObserver(enumerator: makeEnumerator(.workingSet))
+        try await secondScan.enumerateChanges(from: anchor)
+        if let movedCopyDestination {
+            if outcome == .movedCopy {
+                let unobservedCopy = try #require(manager.itemMetadata(ocId: copy.ocId))
+                #expect(unobservedCopy.remotePath() == copy.remotePath())
+                #expect(unobservedCopy.session == pending.session)
+                #expect(manager.itemMetadata(ocId: acceptedID) == nil)
+            }
+
+            let destinationItems = try MockEnumerationObserver(enumerator: makeEnumerator(.init(movedCopyDestination.identifier)))
+            try await destinationItems.enumerateItems()
+            let listedId = outcome == .movedCopy ? copy.ocId : acceptedID
+            #expect(destinationItems.items.contains { $0.itemIdentifier.rawValue == listedId })
+
+            if outcome == .movedCopy {
+                let sourceItems = try MockEnumerationObserver(enumerator: makeEnumerator(.init(folder.identifier)))
+                try await sourceItems.enumerateItems()
+                #expect(sourceItems.items.contains { $0.itemIdentifier.rawValue == oldNameOccupant?.identifier })
+            }
+        }
+        let reopened = try reopenDatabase()
+        let persisted = try #require(reopened.itemMetadata(ocId: copy.ocId))
+        if outcome == .movedCopy {
+            #expect(persisted.remotePath() == accepted.remotePath)
+            #expect(persisted.session != pending.session)
+            #expect(persisted.awaitsUploadVerification)
+            #expect(reopened.itemMetadata(ocId: acceptedID) == nil)
+            #expect(reopened.itemMetadata(ocId: "new-copy-name-occupant")?.remotePath() == copy.remotePath())
+        } else {
+            #expect(persisted.remotePath() == copy.remotePath())
+            #expect(persisted.session == pending.session)
+        }
+
+        remote.downloadError = nil
+        remote.uploadIdentifierOverride = "duplicate-copy"
+        if outcome == .movedCopy {
+            let downloadsBeforeRetry = remote.downloadOperationCount
+            let (staleCopy, error) = try await uploadEdit(
+                metadata: pending,
+                contents: edit,
+                modifiedAt: Date(),
+                database: reopened
+            )
+            #expect(staleCopy == nil)
+            #expect((error as? CocoaError)?.code == .fileWriteUnknown)
+            #expect(remote.downloadOperationCount == downloadsBeforeRetry)
+            #expect(remote.uploadOperationCount == 1)
+        }
+        let acceptedETag = accepted.versionIdentifier
+        let editedServerBytes = Data("Different server contents".utf8)
+        if outcome == .replacedIdentity {
+            accepted.identifier = "different-item"
+        } else if outcome == .changedServerContents {
+            accepted.data = editedServerBytes
+            accepted.versionIdentifier = "remote-edit"
+        }
+        let newParentPath = account.davFilesUrl + "/relocated-folder"
+        let pendingItem = Item(
+            metadata: persisted,
+            parentItemIdentifier: .init(folder.identifier),
+            account: account,
+            remoteInterface: remote,
+            dbManager: reopened
+        )
+        if outcome == .movedParent {
+            remote.downloadCompletionHandler = { [weak remote, account, parentPath = folder.remotePath] in
+                guard let remote else { return }
+                let (_, _, moveError) = await remote.move(
+                    remotePathSource: parentPath,
+                    remotePathDestination: newParentPath,
+                    account: account
+                )
+                #expect(moveError == .success)
+                let read = await Enumerator.readServerUrl(
+                    account.davFilesUrl,
+                    account: account,
+                    remoteInterface: remote,
+                    dbManager: reopened,
+                    log: FileProviderLogMock()
+                )
+                #expect(read.error == nil)
+                #expect(reopened.itemMetadata(ocId: copy.ocId)?.serverUrl == newParentPath)
+            }
+        } else if outcome == .reopened {
+            remote.downloadCompletionHandler = {
+                let error = await pendingItem.delete(dbManager: reopened)
+                #expect((error as? NSFileProviderError)?.code == .cannotSynchronize)
+                #expect(reopened.itemMetadata(ocId: copy.ocId)?.awaitsUploadVerification == true)
+            }
+        }
+
+        defer { remote.downloadCompletionHandler = nil }
+        let (retried, retryError) = try await uploadEdit(
+            metadata: persisted,
+            contents: edit,
+            modifiedAt: Date(),
+            targetMetadata: original,
+            database: reopened
+        )
+        remote.downloadCompletionHandler = nil
+
+        switch outcome {
+            case .reopened, .movedCopy:
+                #expect(retryError == nil)
+                #expect(retried?.itemIdentifier.rawValue == acceptedID)
+                #expect(retried?.metadata.etag == acceptedETag)
+                #expect(reopened.itemMetadata(ocId: acceptedID)?.uploaded == true)
+            case .replacedIdentity, .changedServerContents, .missingIdentityWithETag, .movedParent, .movedCopyWithCachedIdentity:
+                #expect(retried == nil)
+                if outcome == .movedCopyWithCachedIdentity {
+                    #expect((retryError as? NSFileProviderError)?.code == .cannotSynchronize)
+                } else {
+                    #expect((retryError as? CocoaError)?.code == .fileWriteUnknown)
+                }
+                #expect(reopened.itemMetadata(ocId: copy.ocId)?.awaitsUploadVerification == true)
+                #expect(reopened.itemMetadata(ocId: accepted.identifier)?.uploaded != true)
+        }
+        if outcome == .movedParent {
+            let moved = try #require(reopened.itemMetadata(ocId: copy.ocId))
+            let (completed, error) = try await uploadEdit(metadata: moved, contents: edit, modifiedAt: Date(), database: reopened)
+            #expect(error == nil)
+            #expect(completed?.itemIdentifier.rawValue == acceptedID)
+            #expect(completed?.metadata.serverUrl == newParentPath)
+        }
+        if outcome == .movedCopy {
+            #expect(retried?.metadata.remotePath() == accepted.remotePath)
+            #expect(retried?.parentItemIdentifier.rawValue == "unvisited-receipt-destination")
+        } else if outcome == .movedCopyWithCachedIdentity {
+            let cachedCopy = try #require(reopened.itemMetadata(ocId: acceptedID))
+            #expect(cachedCopy.remotePath() == accepted.remotePath)
+            #expect(cachedCopy.status == Status.uploadError.rawValue)
+            #expect(cachedCopy.hasPendingUpload)
+        }
+        if isMissingIdentity {
+            #expect(persisted.permissions == "GW")
+            #expect(pendingItem.capabilities.contains(.allowsDeleting))
+            #expect(!pendingItem.capabilities.contains(.allowsTrashing))
+            #expect(remote.downloadOperationCount == 0)
+            let discardError = await pendingItem.delete(dbManager: reopened)
+            #expect(discardError == nil)
+            #expect(reopened.itemMetadata(ocId: copy.ocId)?.deleted == true)
+            #expect(remote.lastDeleteRemotePath == nil)
+            let folderItems = try MockEnumerationObserver(enumerator: makeEnumerator(.init(folder.identifier)))
+            try await folderItems.enumerateItems()
+            #expect(folderItems.items.contains { $0.itemIdentifier.rawValue == acceptedID })
+            #expect(reopened.itemMetadata(ocId: acceptedID)?.uploaded == true)
+        }
+        if let oldNameOccupant {
+            #expect(oldNameOccupant.data == replacementData)
+        }
+        #expect(accepted.data == (outcome == .changedServerContents ? editedServerBytes : edit))
+        #expect(remote.uploadOperationCount == 1)
+        #expect(folder.children.count == 2)
+        #expect(file.data == replacementData)
     }
 
     private func makeEnumerator(_ identifier: NSFileProviderItemIdentifier) throws -> Enumerator {

@@ -58,6 +58,7 @@ public:
      * Return the account state pointer for an account identified by its display name
      */
     AccountStatePtr account(const QString &name);
+    [[nodiscard]] AccountStatePtr accountState(const AccountPtr &account) const;
 
     /**
      * Return the account state pointer for an account from its id

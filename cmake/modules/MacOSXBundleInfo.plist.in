@@ -25,6 +25,14 @@
     <key>CFBundleIconFile</key>
     <string>@MACOSX_BUNDLE_ICON_FILE@</string>
     @MACOSX_BUNDLE_ICON_NAME_BLOCK@
+    <key>CFBundleIcons</key>
+    <dict>
+        <key>CFBundlePrimaryIcon</key>
+        <dict>
+            <key>CFBundleSymbolName</key>
+            <string>@MACOSX_BUNDLE_SYMBOL_NAME@</string>
+        </dict>
+    </dict>
     <key>CFBundleIdentifier</key>
     <string>@APPLICATION_REV_DOMAIN@</string>
     <key>CFBundleInfoDictionaryVersion</key>

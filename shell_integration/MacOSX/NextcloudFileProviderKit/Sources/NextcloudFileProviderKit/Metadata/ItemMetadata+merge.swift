@@ -9,6 +9,7 @@ extension ItemMetadata {
     /// - `visitedDirectory` is preserved for directories when `preserveVisitedDirectory` is enabled.
     /// - `lockToken` is preserved, taken from the incoming metadata, or cleared according to `lock`.
     /// - `fileProviderContentVersion` is preserved when the incoming and stored ETags match.
+    /// - A rejected local edit remains recorded when the same live server item is refreshed.
     func mergingRemoteMetadata(
         _ metadata: SendableItemMetadata,
         preserveVisitedDirectory: Bool,
@@ -30,8 +31,17 @@ extension ItemMetadata {
             case .useIncoming: metadata.lockToken
             case .clear: nil
         }
-        if merged.etag == etag {
+        if merged.etag.utf8.elementsEqual(etag.utf8) {
             merged.fileProviderContentVersion = fileProviderContentVersion
+        }
+        if ocId == metadata.ocId {
+            if !deleted, uploaded, status == Status.uploadError.rawValue {
+                merged.status = status
+                merged.sessionError = sessionError
+            }
+            if let needsRefresh = uploadRecovery?.conflictNeedsRefresh {
+                merged.session = needsRefresh ? UploadRecovery.conflict(needsRefresh: false).makeSessionIdentifier() : session
+            }
         }
 
         return merged

@@ -497,7 +497,7 @@ bool ProcessDirectoryJob::handleExcluded(const QString &path, const Entries &ent
             item->_errorString = tr("The filename cannot be encoded on your file system.");
             break;
         case CSYNC_FILE_EXCLUDE_SERVER_BLACKLISTED:
-            const auto errorString = tr("The filename is blacklisted on the server.");
+            const auto errorString = tr("The filename is not allowed on the server.");
             QString reasonString;
             if (hasForbiddenFilename) {
                 reasonString = tr("Reason: the entire filename is forbidden.");
@@ -539,6 +539,10 @@ bool ProcessDirectoryJob::handleExcluded(const QString &path, const Entries &ent
 bool ProcessDirectoryJob::canRemoveCaseClashConflictedCopy(const QString &path, const std::map<QString, Entries> &allEntries)
 {
     const auto conflictRecord = _discoveryData->_statedb->caseConflictRecordByPath(path.toUtf8());
+    if (!conflictRecord.isValid() || conflictRecord.initialBasePath.isEmpty()) {
+        return false;
+    }
+
     const auto originalBaseFileName = QFileInfo(QString(_discoveryData->_localDir + "/" + conflictRecord.initialBasePath)).fileName();
 
     if (allEntries.find(originalBaseFileName) == allEntries.end()) {
@@ -1162,9 +1166,10 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(const SyncFileItemPtr &it
             postProcessRename(path);
             done = true;
         } else {
-            // we need to make a request to the server to know that the original file is deleted on the server
+            // A renamed ancestor makes the old URL return 404 even when the file still exists below it.
+            const auto serverOriginalPath = _discoveryData->adjustRenamedPath(originalPath, SyncFileItem::Down);
             _pendingAsyncJobs++;
-            const auto job = new RequestEtagJob(_discoveryData->_account, _discoveryData->_remoteFolder + originalPath, this);
+            const auto job = new RequestEtagJob(_discoveryData->_account, _discoveryData->_remoteFolder + serverOriginalPath, this);
             connect(job, &RequestEtagJob::finishedWithResult, this, [=, this](const HttpResult<QByteArray> &etag) mutable {
                 _pendingAsyncJobs--;
                 QTimer::singleShot(0, _discoveryData, &DiscoveryPhase::scheduleMoreJobs);
@@ -2170,8 +2175,8 @@ void ProcessDirectoryJob::processBlacklisted(const PathTuple &path, const OCC::L
     } else {
         item->_instruction = CSYNC_INSTRUCTION_IGNORE;
         item->_status = SyncFileItem::FileIgnored;
-        item->_errorString = tr("Ignored because of the \"choose what to sync\" blacklist");
-        qCInfo(lcDisco) << "Ignored because of the \"choose what to sync\" blacklist" << item->_file << "direction" << item->_direction;
+        item->_errorString = tr("Ignored because it is excluded in \"Choose what to sync\"");
+        qCInfo(lcDisco) << "Ignored because it is excluded in \"Choose what to sync\"" << item->_file << "direction" << item->_direction;
         _childIgnored = true;
     }
 

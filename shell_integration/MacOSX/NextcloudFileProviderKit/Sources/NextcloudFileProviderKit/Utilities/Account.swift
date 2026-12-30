@@ -23,7 +23,7 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
     public let username: String
     public let id: String
     public let password: String
-    public let ncKitAccount: String
+    public private(set) var ncKitAccount: String
     public let serverUrl: String
     public let davFilesUrl: String
     public let trashUrl: String
@@ -50,6 +50,15 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
 
         let sanitisedUrl = (URL(string: serverUrl)?.safeFilenameFromURLString() ?? "unknown")
         fileName = sanitise(string: id) + "_" + sanitisedUrl
+    }
+
+    /// Returns a copy with the key used to look up the domain's database records and NextcloudKit session.
+    /// New domains use their domain identifier. Older domains keep the original login and server URL
+    /// as their key so signing in with an alias still finds pending uploads.
+    func preservingAccountKey(from config: FileProviderDomainDefaults) -> Account {
+        var account = self
+        account.ncKitAccount = config.accountKey(for: self) ?? ncKitAccount
+        return account
     }
 
     /// Returns a remote path relative to this account's DAV files root.
@@ -90,6 +99,21 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         }
 
         return roots.lazy.flatMap { davResponseForms(of: $0) }.first(where: matches)
+    }
+
+    /// Match a parsed DAV path against the configured request URL while checking the row's provenance.
+    func matchesDAVResponsePath(_ responsePath: String, to requestPath: String, sourceMetadata: any ItemMetadata) -> Bool {
+        davResponseForms(of: requestPath, sourceMetadata: sourceMetadata).contains { $0.utf8.elementsEqual(responsePath.utf8) }
+    }
+
+    /// Only accept normalized paths from the account that owns the request.
+    func davResponseForms(of requestPath: String, sourceMetadata: any ItemMetadata) -> [String] {
+        guard sourceMetadata.account.utf8.elementsEqual(ncKitAccount.utf8),
+              sourceMetadata.urlBase.utf8.elementsEqual(serverUrl.utf8),
+              sourceMetadata.userId.utf8.elementsEqual(id.utf8),
+              ownsDAVReadURL(requestPath)
+        else { return [] }
+        return davResponseForms(of: requestPath)
     }
 
     /// Returns ``davResponseForms(of:below:)`` for a URL below this account's server URL.

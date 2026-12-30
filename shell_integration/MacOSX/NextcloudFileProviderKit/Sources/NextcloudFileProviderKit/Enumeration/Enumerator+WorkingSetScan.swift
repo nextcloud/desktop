@@ -50,7 +50,10 @@ extension Enumerator {
                 logger.debug("Working-set change buffer not primed for anchor \(anchorKey); deriving changes.", [.account: account])
 
                 let serverChanges = await scanMaterialisedItemsForRemoteChanges()
-                dbManager.workingSetResumeRequest.record(serverChanges.stoppedAtDeadline)
+                let resumes = dbManager.workingSetResumeRequest.record(serverChanges.asksForNextPass, limit: scanLimits.resumeLimit)
+                if serverChanges.asksForNextPass, !resumes {
+                    logger.info("The pass stopped at its listing budget with work left, but as many passes in a row as allowed asked for the next one; the rest waits for the next signal.", [.name: "\(scanLimits.resumeLimit)"])
+                }
                 let localChanges = dbManager.pendingWorkingSetChanges(since: date)
                 // A tombstone which a pass that stopped early could not revive is not a deletion.
                 let unrevived = dbManager.workingSetScanProgress.unrevived
@@ -71,8 +74,12 @@ extension Enumerator {
                 // to house a child before it processes the parent rename, briefly leaving both the old
                 // and new folder names on disk.
                 // Paths of equal length are ordered by path, so the order does not depend on which scan read finished first.
-                let sortedUpdated = changes.createdAndUpdated
-                    .sorted { ($0.remotePath().count, $0.remotePath()) < ($1.remotePath().count, $1.remotePath()) }
+                let sortedUpdated = orderUpdatesAfterMoves(
+                    changes.createdAndUpdated.sorted {
+                        ($0.remotePath().count, $0.remotePath()) < ($1.remotePath().count, $1.remotePath())
+                    },
+                    after: serverChanges.predecessors
+                )
 
                 let finalAnchor = hadFailure ? anchor : currentAnchor
                 let stored = changeBuffer.prime(
@@ -117,7 +124,8 @@ extension Enumerator {
     /// whose remote state (etag and permissions) differs from the state at which the scan last
     /// reconciled them, and which hold a materialized item. Unchanged subtrees cost nothing; an idle
     /// domain costs one request. Files are never read on their own, their parent's listing carries
-    /// their state.
+    /// their state. A pending upload makes the scan list its ancestors even when their remote state
+    /// matches the previous pass, so a complete listing can reconcile the upload.
     ///
     /// The reconciled state is remembered per directory in `scannedRemoteState`, as the parent's
     /// listing reports it (the server rewrites a mount point's permissions there), and only for
@@ -134,8 +142,8 @@ extension Enumerator {
     /// system issues no folder enumeration while a change enumeration is outstanding, so a long pass
     /// freezes Finder. The chain of first descents down from the root is still taken, so each
     /// pass completes one chain and the set of unreconciled directories shrinks. The
-    /// unfinished chains are not recorded, so the next pass, asked for once this one's batches are
-    /// acknowledged, resumes there. Such a pass cannot tell a deletion from a move into a part it did
+    /// unfinished chains are not recorded, so the next pass, which this one asks for while work
+    /// is left, resumes there. Such a pass cannot tell a deletion from a move into a part it did
     /// not reach, so it revives the tombstones it wrote and forgets the directories which wrote them,
     /// and a later pass decides. It reports deleted an item whose row was a tombstone before the
     /// listing, because its deletion was concluded earlier, and an item missing since a pass before
@@ -151,13 +159,20 @@ extension Enumerator {
     /// `syncTime`.
     ///
     /// - Returns: The discovered creations and updates (combined into `updated`), the items that
-    ///   were marked deleted, whether the materialised items could not be read from the store at all,
-    ///   how many directories could not be listed and are left for the next pass, the states of the
-    ///   directories the pass reconciled, and the directories whose states are to be forgotten.
+    ///   were marked deleted, whether any required database rows could not be read, how many
+    ///   directories could not be listed, whether the pass asks for the next one, and which
+    ///   directory states to record or forget. For each item ID, `predecessors` lists the item IDs
+    ///   to report first so File Provider sees the move or conflict-copy rename that frees the destination.
     ///
     func scanMaterialisedItemsForRemoteChanges() async -> (
-        updated: [SendableItemMetadata], deleted: [SendableItemMetadata], storeUnreadable: Bool, failedListingCount: Int, stoppedAtDeadline: Bool,
-        reconciled: [String: String], forgotten: Set<String>
+        updated: [SendableItemMetadata],
+        deleted: [SendableItemMetadata],
+        storeUnreadable: Bool,
+        failedListingCount: Int,
+        asksForNextPass: Bool,
+        reconciled: [String: String],
+        forgotten: Set<String>,
+        predecessors: [String: Set<String>]
     ) {
         logger.debug("Checking materialised items for changes on the server...")
 
@@ -166,20 +181,23 @@ extension Enumerator {
         }
 
         // Trashing moves `serverUrl` to the trashbin, so a trashed row does not count.
-        guard let somethingIsMaterialised = dbManager.hasMaterialisedItem(of: account) else {
-            return (updated: [], deleted: [], storeUnreadable: true, failedListingCount: 0, stoppedAtDeadline: false, reconciled: [:], forgotten: [])
+        guard let somethingIsMaterialised = dbManager.hasMaterialisedItem(of: account),
+              let pendingUploads = dbManager.workingSetPendingUploads()
+        else {
+            return ([], [], true, 0, false, [:], [], [:])
         }
 
-        guard somethingIsMaterialised else {
+        guard somethingIsMaterialised || !pendingUploads.isEmpty else {
             logger.info("Nothing is materialised, so there is nothing to check on the server.")
-            return (updated: [], deleted: [], storeUnreadable: false, failedListingCount: 0, stoppedAtDeadline: false, reconciled: [:], forgotten: [])
+            return ([], [], false, 0, false, [:], [], [:])
         }
 
         var state = WorkingSetScanState(
             scannedRemoteStates: dbManager.scannedRemoteStates() ?? [:],
             deadline: ContinuousClock.now + scanLimits.listingBudget
         )
-        (state.pass, state.coveredBefore, state.deletionCandidates, state.unrevivedCandidates) = dbManager.workingSetScanProgress.begin()
+        (state.pass, state.coveredBefore, state.listedStatesBefore, state.deletionCandidates, state.unrevivedCandidates) = dbManager.workingSetScanProgress.begin()
+        state.pendingUploads = pendingUploads
 
         let rootMetadata = dbManager.itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)
         let readLimiter = ScanReadLimiter(limit: scanLimits.concurrentListings)
@@ -196,6 +214,7 @@ extension Enumerator {
 
         var deletionCandidates: [String: Int] = [:]
         var unrevived = state.unrevivedCandidates
+        var asksForNextPass = false
 
         if state.stoppedAtDeadline {
             // A tombstone missing since before the pass since which the whole tree is covered is decided: had it moved, a listing since would have returned it.
@@ -203,18 +222,20 @@ extension Enumerator {
             let settledOcIds = Set(state.missing.map(\.ocId).filter { (state.deletionCandidates[$0] ?? state.pass) < treeCoveredSince })
             let decidedOcIds = state.alreadyDeletedOcIds.union(settledOcIds)
             let undecided = state.missing.filter { !decidedOcIds.contains($0.ocId) }
-            // A tombstone whose name a live item with another identifier took is not revived, as two items would share one path. It is reported deleted, and its row stays as a candidate's, so a later pass which finds it moved keeps its local state. A directory the listing parked to give its name to another is looked up by that name.
+
+            // Report the original item as deleted when another ID occupies its path.
+            // For a parked folder, check the name it had before parking.
             let replacedOcIds = Set(undecided.filter { missing in
                 !state.survivingOcIds.contains(missing.ocId)
                     && dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileNameBeforeParking, otherThan: missing.ocId) == true
             }.map(\.ocId))
 
             if !undecided.isEmpty {
-                logger.info("Reviving the tombstones of a pass which stopped early; a later pass decides what was deleted.", [.name: "\(undecided.count - replacedOcIds.count)"])
-                let revivableOcIds = Set(undecided.map(\.ocId)).subtracting(replacedOcIds)
-                if dbManager.reviveTombstones(ocIds: Array(revivableOcIds)) {
-                    unrevived.subtract(revivableOcIds)
-                } else {
+                // If the replacement also disappears, both rows can be marked deleted at the same path.
+                // Excluding `unrevived` restores only the replacement and keeps the original marked deleted.
+                let revivableOcIds = Set(undecided.map(\.ocId)).subtracting(replacedOcIds).subtracting(unrevived)
+                logger.info("Restoring items missing from an incomplete scan.", [.name: "\(revivableOcIds.count)"])
+                if !dbManager.reviveTombstones(ocIds: Array(revivableOcIds)) {
                     unrevived.formUnion(revivableOcIds)
                 }
                 unrevived.formUnion(replacedOcIds)
@@ -229,11 +250,24 @@ extension Enumerator {
                 deletionCandidates[missing.ocId] = state.deletionCandidates[missing.ocId] ?? state.pass
             }
             unrevived.formIntersection(deletionCandidates.keys)
+            // Some directories are listed on every pass, as on an external storage, so a pass can stop early with nothing left for the next. It asks for one while the tree is not covered, or a candidate waits for a later pass to decide it: its row is live or its tombstone stands. Any other candidate was settled elsewhere, as when its folder was deleted; an unreadable store counts as waiting.
+            if treeCoveredSince == 0 {
+                asksForNextPass = true
+            } else if !deletionCandidates.isEmpty {
+                let candidateRows = dbManager.itemMetadatas(ocIds: Array(deletionCandidates.keys))
+                asksForNextPass = deletionCandidates.keys.contains { ocId in
+                    unrevived.contains(ocId) || (candidateRows.map { $0[ocId]?.deleted == false } ?? true)
+                }
+            }
+        } else if state.failedCount > 0 {
+            // A candidate may have moved into the part a failed listing left out, so the pass keeps the record for a pass which decides, without the candidates it met alive.
+            deletionCandidates = state.deletionCandidates.filter { !state.survivingOcIds.contains($0.key) }
+            unrevived.formIntersection(deletionCandidates.keys)
         }
 
         var deletions = expandMissingDirectories(state: &state)
         dbManager.workingSetScanProgress.end(
-            coverage: state.coverage, deletionCandidates: deletionCandidates, unrevived: unrevived, stoppedEarly: state.stoppedAtDeadline
+            coverage: state.coverage, listedStates: state.listedStates, deletionCandidates: deletionCandidates, unrevived: unrevived, keepsRecord: state.stoppedAtDeadline || state.failedCount > 0
         )
 
         // Deduplicate the discovered new/updated metadata by ocId, preserving order; the root row is the system's, not ours to report.
@@ -276,8 +310,14 @@ extension Enumerator {
         )
 
         return (
-            updated: discoveredUpdates, deleted: deletions, storeUnreadable: storeUnreadable, failedListingCount: state.failedCount,
-            stoppedAtDeadline: state.stoppedAtDeadline, reconciled: state.reconciled, forgotten: state.forgotten
+            updated: discoveredUpdates,
+            deleted: deletions,
+            storeUnreadable: storeUnreadable,
+            failedListingCount: state.failedCount,
+            asksForNextPass: asksForNextPass,
+            reconciled: state.reconciled,
+            forgotten: state.forgotten,
+            predecessors: state.predecessors
         )
     }
 
@@ -334,7 +374,7 @@ extension Enumerator {
         guard !spent else {
             logger.debug("Not starting another listing in this pass; the listing budget is spent.", [.url: remotePath])
             state.stoppedAtDeadline = true
-            state.coverage[ocId] = state.coveredBefore[ocId] ?? 0
+            state.keepEarlierCoverage(of: ocId, remoteStateAsListed: remoteStateAsListed)
             return false
         }
 
@@ -344,24 +384,43 @@ extension Enumerator {
         let isRoot = ocId == NSFileProviderItemIdentifier.rootContainer.rawValue
 
         // Another directory can take the path between the parent's listing and this one; its listing says nothing about this directory.
-        let readResult = await Enumerator.readServerUrl(
-            remotePath,
-            account: account,
-            sourceMetadata: metadata,
-            remoteInterface: remoteInterface,
-            dbManager: dbManager,
-            expectedDirectoryOcId: isRoot ? nil : ocId,
-            depth: .targetAndDirectChildren,
-            recordVisit: false,
-            storedParentChecks: 1,
-            log: logger.log
-        )
+        func readListing() async -> RemoteReadResult {
+            await Self.readServerUrl(
+                remotePath,
+                account: account,
+                sourceMetadata: metadata,
+                remoteInterface: remoteInterface,
+                dbManager: dbManager,
+                expectedDirectoryOcId: isRoot ? nil : ocId,
+                depth: .targetAndDirectChildren,
+                recordVisit: false,
+                storedParentChecks: 1,
+                log: logger.log
+            )
+        }
+
+        var readResult = await readListing()
         await readLimiter.release()
+        let firstReadWasStale = readResult.error == .staleRemoteRead
+        if firstReadWasStale, !Task.isCancelled {
+            // A sibling may have tombstoned a moved file since this listing started.
+            // A fresh snapshot can revive that identity before the pass reports a deletion.
+            if ContinuousClock.now < state.deadline {
+                await readLimiter.acquire()
+                if !Task.isCancelled, ContinuousClock.now < state.deadline {
+                    readResult = await readListing()
+                }
+                await readLimiter.release()
+            }
+            if readResult.error == .staleRemoteRead, ContinuousClock.now >= state.deadline {
+                state.stoppedAtDeadline = true
+            }
+        }
 
         if readResult.error?.errorCode == 404, !isRoot {
             // The parent listed the directory in this pass, so the answer is not taken for a deletion: the next pass lists the parent again, which settles whether the directory is gone.
             logger.debug("Directory listed by its parent is not found; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
             return false
         }
 
@@ -374,12 +433,13 @@ extension Enumerator {
                 [.error: readError, .url: remotePath]
             )
             state.failedCount += 1
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
             return false
         }
 
         state.coverage[ocId] = state.pass
         let changes = readResult.changes ?? ChangeSet()
+        state.predecessors.merge(changes.pendingMovePredecessors) { $0.union($1) }
         state.createdAndUpdated.append(contentsOf: changes.created + changes.updated)
         state.missing.append(contentsOf: changes.deleted)
         // A tombstone which a pass that stopped early could not revive is that pass's, not a deletion concluded earlier.
@@ -397,7 +457,7 @@ extension Enumerator {
         else {
             logger.error("Directory listing did not return the directory; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
             state.failedCount += 1
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
             return false
         }
 
@@ -406,9 +466,9 @@ extension Enumerator {
         // among them: the listing did not look below the directory.
         state.survivingOcIds.formUnion(listedRows.map(\.ocId))
 
-        var subtreeReconciled = !changes.hasDeferredRemoteChanges
+        var subtreeReconciled = !firstReadWasStale && !changes.hasDeferredRemoteChanges
         if !subtreeReconciled {
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
         }
 
         var toDescend: [SendableItemMetadata] = []
@@ -428,12 +488,13 @@ extension Enumerator {
                 continue
             }
 
-            // A failed read descends: better one listing too many than a subtree never checked.
+            // A pending edit can need a complete listing of its parent even if Finder last saw a paged result.
+            let holdsPendingUpload = state.pendingUploads.contains { $0.isDescendant(of: childPath) }
             let decision = ScanDescentDecision(
                 child: child,
-                holdsMaterialisedItem: dbManager.hasMaterialisedItem(below: childPath) ?? true,
+                holdsMaterialisedItem: holdsPendingUpload || (dbManager.hasMaterialisedItem(below: childPath) ?? true),
                 holdsExternalStorage: dbManager.hasExternalStorage(below: childPath) ?? true,
-                reconciledState: state.scannedRemoteStates[child.ocId]
+                reconciledState: holdsPendingUpload ? nil : state.scannedRemoteStates[child.ocId]
             )
 
             switch decision {
@@ -450,7 +511,11 @@ extension Enumerator {
 
         if !toDescend.isEmpty {
             let descents = await descend(
-                into: toDescend, below: ocId, ancestorOcIds: ancestorOcIds, continuingChain: startsChainBelowParent, readLimiter: readLimiter,
+                into: toDescend,
+                below: ocId,
+                ancestorOcIds: ancestorOcIds,
+                continuingChain: startsChainBelowParent,
+                readLimiter: readLimiter,
                 state: &state
             )
             subtreeReconciled = subtreeReconciled && descents
@@ -458,6 +523,7 @@ extension Enumerator {
 
         // A descended child not covered in this pass leaves its parent covered no more recently than that child.
         state.coverage[ocId] = toDescend.reduce(state.pass) { min($0, state.coverage[$1.ocId] ?? 0) }
+        state.listedStates[ocId] = remoteStateAsListed
 
         if subtreeReconciled, let remoteStateAsListed {
             state.reconciled[ocId] = remoteStateAsListed
@@ -559,6 +625,13 @@ extension Enumerator {
             // The listing concluded about the path it read. A row which moved away from that path
             // since, or which the user has started uploading to, is not what the listing concluded about.
             let current = dbManager.itemMetadata(ocId: missing.ocId)
+            if missing.directory, state.pendingUploads.contains(where: { $0.isDescendant(of: missing.remotePath()) }) {
+                // Leave the directory available to the pending edit until its source is reconciled.
+                if let current, !current.isAtHoldingPath {
+                    revive(current)
+                }
+                continue
+            }
 
             // A listing's conclusion is about the children the server returned, which an ancestor
             // renamed meanwhile does not put in doubt; a rename of the row itself does, because the
@@ -637,5 +710,50 @@ extension Enumerator {
         alive.deleted = false
         alive.syncTime = Date()
         dbManager.addItemMetadata(alive)
+    }
+
+    /// Order updates so a rename frees its name before File Provider receives the replacement.
+    ///
+    /// A batch can include conflict copies saved by an earlier listing. Ordinary updates wait for
+    /// pending conflict copies in the same directory that have no prerequisites of their own.
+    ///
+    /// - Parameters:
+    ///   - updates: Metadata in the preferred delivery order before applying dependencies.
+    ///   - predecessors: Item IDs that must be delivered before each dependent item ID.
+    /// - Returns: Updates in delivery order. If dependencies form a cycle, the remaining updates keep their input order.
+    func orderUpdatesAfterMoves(
+        _ updates: [SendableItemMetadata],
+        after predecessors: [String: Set<String>]
+    ) -> [SendableItemMetadata] {
+        // A complete read may have stored a conflict copy before the working set reports it.
+        // On replay there is no move plan, but the unreported copy still has to vacate its old name.
+        let pendingCopies = updates.filter { $0.isPendingConflictCopy && predecessors[$0.ocId] == nil }
+        guard !predecessors.isEmpty || !pendingCopies.isEmpty else { return updates }
+        let copiesByFolder = Dictionary(grouping: pendingCopies, by: \.serverUrl)
+        let directoryIds = Dictionary(
+            updates.filter(\.directory).map { ($0.remotePath(), $0.ocId) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var remainingIds = Set(updates.map(\.ocId))
+        var remaining = updates
+        var ordered = [SendableItemMetadata]()
+
+        while !remaining.isEmpty {
+            let deferred = remaining.filter { item in
+                let waitsForMove = predecessors[item.ocId]?.isDisjoint(with: remainingIds) == false
+                let waitsForParent = directoryIds[item.serverUrl].map {
+                    $0 != item.ocId && remainingIds.contains($0)
+                } ?? false
+                let waitsForCopy = !item.isPendingConflictCopy
+                    && copiesByFolder[item.serverUrl]?.contains { remainingIds.contains($0.ocId) } == true
+                guard !waitsForMove, !waitsForParent, !waitsForCopy else { return true }
+                ordered.append(item)
+                remainingIds.remove(item.ocId)
+                return false
+            }
+            guard deferred.count < remaining.count else { return ordered + deferred }
+            remaining = deferred
+        }
+        return ordered
     }
 }

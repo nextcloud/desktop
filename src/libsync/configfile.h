@@ -107,13 +107,10 @@ public:
     void setPromptDeleteFiles(bool promptDeleteFiles);
 
     [[nodiscard]] int deleteFilesThreshold() const;
-    void setDeleteFilesThreshold(int thresholdValue);
-
-    [[nodiscard]] bool automaticLogDir() const;
-    void setAutomaticLogDir(bool enabled);
+    void setDeleteFilesThreshold(int thresholdValue) const;
 
     [[nodiscard]] QString logDir() const;
-    void setLogDir(const QString &dir);
+    void setLogDir(const QString &dir) const;
 
     [[nodiscard]] bool logDebug() const;
     void setLogDebug(bool enabled);

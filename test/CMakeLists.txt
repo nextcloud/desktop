@@ -108,8 +108,12 @@ nextcloud_add_test(RecipientModel)
 target_link_libraries(RecipientModelTest PRIVATE nextcloudGuiSharing)
 nextcloud_add_test(SharingDialog)
 target_link_libraries(SharingDialogTest PRIVATE nextcloudGuiSharing nextcloudGuiSharingplugin)
-nextcloud_add_test(SystrayFileDetails)
+nextcloud_build_test(SystrayFileDetails)
 target_link_libraries(SystrayFileDetailsTest PRIVATE nextcloudGuiSharing nextcloudGuiSharingplugin)
+# The second run must be able to recreate the tray and its QML engine in the same process.
+add_test(NAME SystrayFileDetailsTest
+    COMMAND SystrayFileDetailsTest -repeat 2
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set_tests_properties(SystrayFileDetailsTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 nextcloud_add_test(PushNotifications)
 nextcloud_add_test(Theme)
@@ -142,8 +146,8 @@ if(NOT APPLE)
     set_tests_properties(TrayAccountMenuQtTest PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen:configfile=trayaccountmenuqt-offscreen.json;QT_SCALE_FACTOR=1;QT_SCREEN_SCALE_FACTORS=1;QT_FONT_DPI=96;QT_FORCE_STDERR_LOGGING=1")
     if(WIN32)
-        file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" tray_menu_font_dir)
-        set_property(TEST TrayAccountMenuQtTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${tray_menu_font_dir}")
+        file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" windows_test_font_dir)
+        set_property(TEST TrayAccountMenuQtTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${windows_test_font_dir}")
     endif()
 endif()
 nextcloud_add_test(TrayActivationPolicy)
@@ -157,16 +161,18 @@ nextcloud_add_test(UserModel)
 if(NOT APPLE)
     nextcloud_add_test(SystraySyncControlQt)
 endif()
+nextcloud_add_test(SystrayActivitiesWindow)
+set_tests_properties(SystrayActivitiesWindowTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 nextcloud_add_test(UnifiedSearchListmodel)
 nextcloud_add_test(AssistantController)
 target_sources(AssistantControllerTest PRIVATE assistant/fakeassistantclient.cpp)
 nextcloud_add_test(AssistantModels)
+nextcloud_add_test(AssistantAttachments)
 add_executable(AssistantQmlTest
     qml/assistant/assistantqmltestrunner.cpp
     assistant/fakeassistantclient.cpp
-    testhelper.h
 )
-target_link_libraries(AssistantQmlTest PRIVATE nextcloudCore Qt::QuickTest)
+target_link_libraries(AssistantQmlTest PRIVATE nextcloudCore testutils cmdCore Qt::QuickTest)
 target_include_directories(AssistantQmlTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 set_target_properties(AssistantQmlTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${BIN_OUTPUT_DIRECTORY}
@@ -177,6 +183,10 @@ add_test(NAME AssistantQmlTest
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 set_tests_properties(AssistantQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    set_property(TEST AssistantQmlTest APPEND PROPERTY ENVIRONMENT
+        "QT_QPA_FONTDIR=${windows_test_font_dir}" "QT_FORCE_STDERR_LOGGING=1" "QT_QUICK_BACKEND=software")
+endif()
 add_executable(WindowCloseQmlTest
     qml/windowclose/windowcloseqmltestrunner.cpp
 )
@@ -195,6 +205,8 @@ target_link_libraries(UnifiedSearchListmodelTest PRIVATE nextcloudGuiSearch)
 target_link_libraries(UnifiedSearchPeopleModelTest PRIVATE nextcloudGuiSearch)
 set_tests_properties(UnifiedSearchPeopleModelTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 nextcloud_add_test(ActivityListModel)
+# Keep the wall-clock benchmarks from competing with other CTest processes.
+set_tests_properties(ActivityListModelTest PROPERTIES RUN_SERIAL TRUE)
 nextcloud_add_test(SortedActivityListModel)
 nextcloud_add_test(ActivityData)
 add_executable(ActivitiesWindowQmlTest
@@ -262,7 +274,9 @@ nextcloud_add_test(FileTagModel)
 nextcloud_add_test(SyncConflictsModel)
 set_tests_properties(SyncConflictsModelTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 nextcloud_add_test(DateFieldBackend)
+nextcloud_add_test(ClientStatusReport)
 nextcloud_add_test(ClientStatusReporting)
+nextcloud_add_test(SyncConflictInventory)
 
 nextcloud_add_test(FileSystem)
 
@@ -319,6 +333,22 @@ nextcloud_add_test(BrowserReAuthController)
 nextcloud_add_test(ConnectionValidator)
 nextcloud_add_test(Folder)
 nextcloud_add_test(FolderMan)
+nextcloud_add_test(LeaveShare)
+set_tests_properties(LeaveShareTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    nextcloud_add_test(SocketApi)
+endif()
+
+if(MSVC AND BUILD_SHELL_INTEGRATION)
+    foreach(shell_extension NCContextMenu NCOverlays)
+        add_test(NAME ${shell_extension}StaticRuntimeTest
+            COMMAND ${CMAKE_COMMAND}
+                "-DBINARY=$<TARGET_FILE:${shell_extension}>"
+                -P "${CMAKE_SOURCE_DIR}/cmake/modules/CheckStaticMsvcRuntime.cmake"
+        )
+    endforeach()
+endif()
+
 nextcloud_add_test(FolderWizard)
 # folderwizard.h includes the ui_*.h headers generated for nextcloudCore.
 target_include_directories(FolderWizardTest PRIVATE "$<TARGET_PROPERTY:nextcloudCore,BINARY_DIR>/nextcloudCore_autogen/include")

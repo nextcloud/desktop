@@ -14,10 +14,37 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QMetaMethod>
+#include <QPointer>
+#include <QScopedValueRollback>
 #include <QSignalSpy>
 #include <QTest>
 
 namespace {
+class HeldSearchReply : public FakeJsonReply
+{
+public:
+    using FakeJsonReply::FakeJsonReply;
+
+    // FakeJsonReply queues respond() in its constructor. Let the test deliver it instead.
+    void respond() override
+    {
+    }
+
+    void abort() override
+    {
+        wasAborted = true;
+    }
+
+    void deliver()
+    {
+        Q_EMIT metaDataChanged();
+        Q_EMIT readyRead();
+        slotSetFinished();
+    }
+
+    bool wasAborted = false;
+};
+
 /**
  * @brief The FakeDesktopServicesUrlHandler
  * overrides QDesktopServices::openUrl
@@ -364,6 +391,7 @@ public:
     QScopedPointer<OCC::UnifiedSearchResultsListModel> model;
     QScopedPointer<QAbstractItemModelTester> modelTester;
     QList<QUrl> requestedUrls;
+    QList<QPointer<HeldSearchReply>> *heldSearchReplies = nullptr;
 
     QScopedPointer<FakeDesktopServicesUrlHandler> fakeDesktopServicesUrlHandler;
 
@@ -412,9 +440,14 @@ private Q_SLOTS:
                                            .split(QLatin1Char('/'), Qt::SkipEmptyParts);
 
                 if (!pathSplit.isEmpty() && path.contains(pathSplit.first())) {
-                    reply = new FakePayloadReply(op, req,
-                        FakeSearchResultsStorage::instance()->queryProvider(pathSplit.first(), searchTerm, cursor),
-                        searchResultsReplyDelay, fakeQnam.data());
+                    const auto payload = FakeSearchResultsStorage::instance()->queryProvider(pathSplit.first(), searchTerm, cursor);
+                    if (heldSearchReplies) {
+                        auto *const heldReply = new HeldSearchReply(op, req, fakeQnam.data(), 200, QJsonDocument::fromJson(payload));
+                        heldSearchReplies->append(heldReply);
+                        reply = heldReply;
+                    } else {
+                        reply = new FakePayloadReply(op, req, payload, searchResultsReplyDelay, fakeQnam.data());
+                    }
                 }
             }
 
@@ -475,6 +508,11 @@ private Q_SLOTS:
         model->setSearchTerm(QStringLiteral(""));
         QVERIFY(model->rowCount() == 0);
 
+        // Finish provider discovery before looking for progress from the search itself.
+        QTRY_VERIFY(model->providersReady());
+        QList<QPointer<HeldSearchReply>> replies;
+        const QScopedValueRollback holdReplies(heldSearchReplies, &replies);
+
         // #1 test setSearchTerm actually sets the search term and the signal is emitted
         QSignalSpy searhTermChanged(model.data(), &OCC::UnifiedSearchResultsListModel::searchTermChanged);
         model->setSearchTerm(QStringLiteral("dis"));
@@ -490,12 +528,26 @@ private Q_SLOTS:
         QVERIFY(!model->isSearchInProgress());
 
         QSignalSpy searchInProgressChanged(model.data(), &OCC::UnifiedSearchResultsListModel::isSearchInProgressChanged);
-        QVERIFY(searchInProgressChanged.wait());
+        QTRY_VERIFY(!replies.isEmpty());
         QVERIFY(model->isSearchInProgress());
+        QVERIFY(!searchInProgressChanged.isEmpty());
 
-        // #5 test that model has stopped the search after setting empty search term
-        model->setSearchTerm(QStringLiteral(""));
+        searchInProgressChanged.clear();
+        model->setSearchTerm(QString());
         QVERIFY(!model->isSearchInProgress());
+        QVERIFY(!searchInProgressChanged.isEmpty());
+
+        // An already-dispatched reply can arrive after cancellation. It must not repopulate the model.
+        QSignalSpy rowsInserted(model.data(), &QAbstractItemModel::rowsInserted);
+        for (const auto &reply : std::as_const(replies)) {
+            QVERIFY(reply);
+            QCOMPARE(QUrlQuery(reply->request().url()).queryItemValue(QStringLiteral("term")), QStringLiteral("discuss"));
+            QVERIFY(reply->wasAborted);
+            reply->deliver();
+        }
+        QVERIFY(rowsInserted.isEmpty());
+        QVERIFY(!model->isSearchInProgress());
+        QCOMPARE(model->rowCount(), 0);
     }
 
     void testSearchTermNotifiesProgressDuringProviderDiscovery()

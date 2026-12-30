@@ -297,6 +297,8 @@ void SelectiveSyncWidget::slotUpdateRootFolderFilesSize(const QStringList &subfo
             _rootFilesSize += it.value().size;
         }
     }
+    // A successful empty listing is ready too, even though there is no tree root.
+    Q_EMIT initialListingLoaded();
 }
 
 void SelectiveSyncWidget::slotLscolFinishedWithError(QNetworkReply *r)
@@ -507,6 +509,10 @@ void SelectiveSyncDialog::init(const AccountPtr &account)
     layout->addWidget(_selectiveSync);
     auto *buttonBox = new QDialogButtonBox(Qt::Horizontal);
     _okButton = buttonBox->addButton(QDialogButtonBox::Ok);
+    _okButton->setEnabled(false);
+    connect(_selectiveSync, &SelectiveSyncWidget::initialListingLoaded, _okButton, [button = _okButton] {
+        button->setEnabled(true);
+    });
     connect(_okButton, &QPushButton::clicked, this, &SelectiveSyncDialog::accept);
     QPushButton *button = nullptr;
     button = buttonBox->addButton(QDialogButtonBox::Cancel);
@@ -516,6 +522,10 @@ void SelectiveSyncDialog::init(const AccountPtr &account)
 
 void SelectiveSyncDialog::accept()
 {
+    if (!_okButton->isEnabled()) {
+        return;
+    }
+
     if (_folder) {
         bool ok = false;
         auto oldBlackList = _folder->journalDb()->getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok);

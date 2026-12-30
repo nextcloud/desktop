@@ -113,12 +113,17 @@ final class LockTokenInvalidationTests: NextcloudFileProviderKitTestCase {
         renamed.fileNameView = "new-name.txt"
         renamed.etag = "etag-2"
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl + "/parentDir",
             updatedMetadatas: [updatedParent, renamed],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         let renamedResult = result?.updated.first(where: { $0.ocId == "lock-update" })
         XCTAssertNotNil(renamedResult, "Renamed item should appear in updated metadatas")
@@ -158,12 +163,17 @@ final class LockTokenInvalidationTests: NextcloudFileProviderKitTestCase {
         var updated = original
         updated.etag = "etag-2"
 
-        let result = Self.dbManager.depth1ReadUpdateItemMetadatas(
+        let result = try? Self.dbManager.reconcileDepth1Read(
             account: account.ncKitAccount,
             serverUrl: account.davFilesUrl + "/parentDir",
             updatedMetadatas: [updatedParent, updated],
-            keepExistingDownloadState: true
-        )
+            keepExistingDownloadState: true,
+            preserveDeletedTarget: false,
+            recordVisit: true,
+            listedWithoutStoredRow: [],
+            storedAtListingStart: nil,
+            readStartedAt: Date()
+        ).changes
 
         let preservedResult = result?.updated.first(where: { $0.ocId == "lock-preserve" })
         XCTAssertNotNil(preservedResult, "Unchanged-path item should appear in updated metadatas")

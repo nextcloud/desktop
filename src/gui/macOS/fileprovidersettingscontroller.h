@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QString>
 
 class QAbstractListModel;
@@ -68,17 +69,19 @@ public Q_SLOTS:
     void setFileProviderModeEnabled(const bool enabled);
 
     /**
-     * @brief Removes this account's File Provider domain (preserving unsynchronized
-     * local data, exactly like the disable path) and immediately re-creates a fresh
-     * domain with a clean state. Meant as a recovery action for a corrupted local
-     * state. No-op when the app-level File Provider mode is off.
+     * Recreate the specified domain after a confirmed DAV change or a manual reset.
+     * macOS preserves unsynced files. The replacement is registered only if the
+     * account still uses the same server URL and DAV user after removal.
+     * A failed reset after a DAV change is retried a limited number of times.
      */
-    void resetVfsForAccount(const QString &userIdAtHost);
+    void resetVfsForAccount(QString domainIdentifier);
 
 private:
     explicit FileProviderSettingsController(QObject *parent = nullptr);
 
     void setVfsEnabledForAccount(const QString &userIdAtHost, const bool setEnabled);
+    /// Runs resetVfsForAccount(QString) after `retry` automatic retries of the same reset.
+    void attemptResetVfsForAccount(QString domainIdentifier, int retry);
     void applyFileProviderModeToAllAccounts(const bool enabled);
     void removeAllClassicSyncFolders();
     void showReconciliationDialog();
@@ -91,6 +94,8 @@ private:
     MacImplementation *d;
 
     QHash<QString, UserInfo*> _userInfos;
+    /// Domain identifiers with a scheduled reset retry.
+    QSet<QString> _pendingResetRetries;
     bool _isOperationInProgress = false;
     bool _reconciliationDialogShowing = false;
     QString _operationMessage;

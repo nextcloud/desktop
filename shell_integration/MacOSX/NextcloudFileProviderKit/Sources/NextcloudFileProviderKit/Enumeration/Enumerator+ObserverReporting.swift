@@ -25,14 +25,22 @@ extension Enumerator {
     /// delivers in their stored state, also when the invalidation lands while the marks are written. Rows it
     /// delivers in another state are still repaired, as the system may take the page all the same.
     ///
+    /// - Parameter expectedParentIdentifier: The parent every reported item must have. A missing or different parent expires the page.
+    /// - Parameter isCancelled: Returns `true` when a cancelled or superseded request should finish with `.pageExpired`.
     func completeEnumerationObserver(
         _ observer: NSFileProviderEnumerationObserver,
         nextPage: NSFileProviderPage?,
         itemMetadatas: [SendableItemMetadata],
         handleInvalidParent: Bool = true,
-        recoveredParentOcId: String? = nil
+        recoveredParentOcId: String? = nil,
+        expectedParentIdentifier: NSFileProviderItemIdentifier? = nil,
+        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled }
     ) {
         Task {
+            guard !isCancelled() else {
+                observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+                return
+            }
             let signposter = EnumerationSignposter.signposter
             let toItemsState = signposter.beginInterval(
                 "ToFileProviderItems",
@@ -46,6 +54,13 @@ extension Enumerator {
                 signposter.endInterval("ToFileProviderItems", toItemsState)
 
                 await MainActor.run {
+                    let hasDifferentParent = expectedParentIdentifier.map { parent in
+                        items.contains { $0.parentItemIdentifier != parent }
+                    } ?? false
+                    guard !isCancelled(), !hasDifferentParent else {
+                        observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+                        return
+                    }
                     // Marked on the main actor together with the hand-over, so the marks follow the order in which pages and replies reach the system.
                     if !dbManager.markReported(itemMetadatas.filter { $0.ocId != recoveredParentOcId }, unless: { invalidation.isSet }) {
                         logger.error("Not handing over the page because its reported state could not be recorded.", [.item: enumeratedItemIdentifier])
@@ -62,8 +77,15 @@ extension Enumerator {
                     observer.finishEnumerating(upTo: nextPage)
                     signposter.endInterval("ObserverReport", reportState)
                 }
-            } catch let error as NSError { // This error can only mean a missing parent item identifier
+            } catch let error as NSError {
                 signposter.endInterval("ToFileProviderItems", toItemsState)
+                let missingExpectedParent = expectedParentIdentifier != nil
+                    && error.domain == FilesDatabaseManager.errorDomain
+                    && error.code == FilesDatabaseManager.ErrorCode.parentMetadataNotFound.rawValue
+                guard !isCancelled(), !missingExpectedParent else {
+                    observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+                    return
+                }
                 guard handleInvalidParent else {
                     logger.info("Not handling invalid parent in enumeration.")
                     observer.finishEnumeratingWithError(error)
@@ -76,7 +98,8 @@ extension Enumerator {
                         itemMetadatas: itemMetadatas,
                         account: account,
                         remoteInterface: remoteInterface,
-                        dbManager: dbManager
+                        dbManager: dbManager,
+                        isCancelled: isCancelled
                     )
 
                     completeEnumerationObserver(
@@ -84,10 +107,12 @@ extension Enumerator {
                         nextPage: nextPage,
                         itemMetadatas: [metadata] + itemMetadatas,
                         handleInvalidParent: false,
-                        recoveredParentOcId: metadata.ocId
+                        recoveredParentOcId: metadata.ocId,
+                        expectedParentIdentifier: expectedParentIdentifier,
+                        isCancelled: isCancelled
                     )
                 } catch {
-                    observer.finishEnumeratingWithError(error)
+                    observer.finishEnumeratingWithError(isCancelled() ? NSFileProviderError(.pageExpired) : error)
                 }
             }
         }
@@ -166,6 +191,8 @@ extension Enumerator {
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager
     ) {
+        let updated = dbManager.atStoredLocations(updated)
+
         // Per-item trace so a debug archive can reconstruct exactly which items each batch carried.
         for metadata in updated {
             logger.debug("Reporting updated item in change batch.", [.item: metadata.ocId, .name: metadata.fileName])
@@ -289,12 +316,16 @@ extension Enumerator {
         }
     }
 
+    /// Read the missing parent of the child named in the database error.
+    ///
+    /// - Parameter isCancelled: Returns `true` when the parent read should stop without updating the database.
     func attemptInvalidParentRecovery(
         error: NSError,
         itemMetadatas: [SendableItemMetadata],
         account: Account,
         remoteInterface: RemoteInterface,
-        dbManager: FilesDatabaseManager
+        dbManager: FilesDatabaseManager,
+        isCancelled: @Sendable @escaping () -> Bool = { Task.isCancelled }
     ) async throws -> SendableItemMetadata {
         logger.info("Attempting recovery from invalid parent identifier.")
         let parentURLKey = FilesDatabaseManager.ErrorUserInfoKey.missingParentServerUrlAndFileName.rawValue
@@ -317,6 +348,7 @@ extension Enumerator {
             remoteInterface: remoteInterface,
             dbManager: dbManager,
             depth: .target,
+            isCancelled: isCancelled,
             log: logger.log
         )
         guard readResult.error == nil || readResult.error == .success,

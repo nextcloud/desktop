@@ -747,6 +747,8 @@ Item {
         when: windowShown
 
         function init() {
+            // Clear hover before the delegate changes which row accepts it.
+            mouseMove(input)
             resultDelegate.resultType = UnifiedSearchResultsListModel.ProviderHeader
             resultDelegate.hasOverflow = true
             resultDelegate.isSelected = false
@@ -769,12 +771,7 @@ Item {
             compare(resultDelegate.loadedItem.hoverEnabled, true)
             compare(findChild(resultDelegate.loadedItem, "providerHeaderIconTint"), null)
 
-            mouseMove(input, 1, 1)
-            mouseMove(input, 2, 2)
-            tryCompare(resultDelegate.loadedItem, "hovered", false)
-            compare(resultDelegate.loadedItem.background.color.toString(), "#00000000")
-            mouseMove(resultDelegate.loadedItem, 1, 1)
-            mouseMove(resultDelegate.loadedItem, 2, 2)
+            mouseMove(resultDelegate.loadedItem)
             tryCompare(resultDelegate.loadedItem, "hovered", true)
             compare(resultDelegate.loadedItem.background.color.toString(), Style.listItemHoverBackground.toString())
 
@@ -782,6 +779,10 @@ Item {
             compare(fakeSearchModel.openedProviderDetails, 0)
             mouseRelease(resultDelegate.loadedItem)
             compare(fakeSearchModel.openedProviderDetails, 1)
+
+            mouseMove(input)
+            tryCompare(resultDelegate.loadedItem, "hovered", false)
+            compare(resultDelegate.loadedItem.background.color.toString(), "#00000000")
         }
 
         function test_plainProviderHeaderStaysRegularAndNonInteractive() {

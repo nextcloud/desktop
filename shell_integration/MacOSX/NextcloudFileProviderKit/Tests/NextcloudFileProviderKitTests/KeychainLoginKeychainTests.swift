@@ -5,6 +5,7 @@ import FileProvider
 import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
+@testable import NextcloudKit
 import Testing
 
 ///
@@ -153,14 +154,91 @@ final class KeychainLoginKeychainTests: Sendable {
         }
 
         // A setup queued or authenticating before the removal neither stores nor publishes its account.
-        #expect(ext.storeAccount(setupAccount, generation: staleGeneration) == false)
-        #expect(ext.publishAccount(setupAccount, generation: staleGeneration) == false)
+        let staleError = ext.publishAccount(setupAccount, generation: staleGeneration, userAgent: "FileProvider-test")
+        #expect(staleError == .missingAccountInformation)
         #expect(LoginKeychainFixture.count(service: service) == 0)
         #expect(ext.ncAccount == nil)
 
         // A setup started afterwards works as usual.
-        #expect(ext.storeAccount(setupAccount, generation: ext.setupGeneration))
+        #expect(ext.publishAccount(setupAccount, generation: ext.setupGeneration, userAgent: "FileProvider-test") == nil)
         #expect(LoginKeychainFixture.password(service: service, account: account) == "x")
+        #expect(ext.ncAccount == setupAccount)
+    }
+
+    @Test(arguments: [false, true])
+    func reassigningALoginKeepsTheOriginalSession(legacyCollision: Bool) throws {
+        let kit = NextcloudKit()
+        let firstDomain = NSFileProviderDomain(identifier: .init(service), displayName: LoginKeychainFixture.label)
+        let secondDomain = NSFileProviderDomain(identifier: .init(otherService), displayName: LoginKeychainFixture.label)
+        let first = FileProviderExtension(domain: firstDomain, ncKit: kit)
+        let second = FileProviderExtension(domain: secondDomain, ncKit: kit)
+        defer {
+            first.invalidate()
+            second.invalidate()
+            UserDefaults.standard.removeObject(forKey: service)
+            UserDefaults.standard.removeObject(forKey: otherService)
+        }
+        let original = Account(user: account, id: "one", serverUrl: "https://example.invalid", password: "old")
+        first.config.saveAccount(original)
+        let alias = Account(user: renamedAccount, id: original.id, serverUrl: original.serverUrl, password: "one")
+        let restored = alias.preservingAccountKey(from: first.config)
+        try #require(first.publishAccount(restored, generation: first.setupGeneration, userAgent: "FileProvider-test") == nil)
+        let other = Account(user: account, id: "two", serverUrl: original.serverUrl, password: "two")
+        if legacyCollision {
+            second.config.saveAccount(other)
+        }
+
+        let bound = other.preservingAccountKey(from: second.config)
+        let error = second.publishAccount(bound, generation: second.setupGeneration, userAgent: "FileProvider-test")
+        let sessions = kit.nkCommonInstance.nksessions
+        let session = try #require(sessions.session(forAccount: original.ncKitAccount))
+        #expect(session.user == alias.username)
+        #expect(session.userId == alias.id)
+        #expect(session.password == alias.password)
+        if legacyCollision {
+            #expect(error != nil)
+            #expect(second.ncAccount == nil)
+            #expect(LoginKeychainFixture.count(service: otherService) == 0)
+        } else {
+            #expect(error == nil)
+            let reopened = other.preservingAccountKey(from: second.config)
+            #expect(sessions.session(forAccount: reopened.ncKitAccount)?.userId == other.id)
+            #expect(second.ncAccount == reopened)
+        }
+    }
+
+    @Test func failedKeychainWritePreservesThePublishedAccount() throws {
+        let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(service), displayName: LoginKeychainFixture.label)
+        let ext = FileProviderExtension(domain: domain)
+        defer { UserDefaults.standard.removeObject(forKey: service) }
+        let original = Account(user: account, id: account, serverUrl: "https://mock.nc.com", password: "x")
+        try #require(ext.publishAccount(original, generation: ext.setupGeneration, userAgent: "FileProvider-test") == nil)
+
+        let replacement = Account(user: renamedAccount, id: renamedAccount, serverUrl: "https://new.mock.nc.com", password: "")
+        let error = ext.publishAccount(replacement, generation: ext.setupGeneration, userAgent: "FileProvider-test")
+
+        #expect(error == .credentialStorageUnavailable)
+        #expect(ext.ncAccount == original)
+        #expect(ext.config.serverUrl == original.serverUrl)
+        #expect(ext.config.user == original.username)
+        #expect(ext.config.userId == original.id)
+        #expect(ext.keychain.getPassword(for: account) == original.password)
+    }
+
+    @Test func failedKeychainWritePublishesTheFirstAccount() {
+        let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(service), displayName: LoginKeychainFixture.label)
+        let ext = FileProviderExtension(domain: domain)
+        defer { UserDefaults.standard.removeObject(forKey: service) }
+        let first = Account(user: account, id: account, serverUrl: "https://mock.nc.com", password: "")
+
+        let error = ext.publishAccount(first, generation: ext.setupGeneration, userAgent: "FileProvider-test")
+
+        #expect(error == nil)
+        #expect(ext.ncAccount == first)
+        #expect(ext.config.serverUrl == first.serverUrl)
+        #expect(ext.config.user == first.username)
+        #expect(ext.config.userId == first.id)
+        #expect(LoginKeychainFixture.count(service: service) == 0)
     }
 
     @Test func deletePasswordRequestRepliesAfterDeletion() throws {

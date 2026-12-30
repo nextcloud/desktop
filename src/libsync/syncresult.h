@@ -79,6 +79,8 @@ public:
 
     void processCompletedItem(const SyncFileItemPtr &item);
 
+    static OCC::SyncResult::Status determineSyncStatus(const OCC::SyncResult &syncResult);
+
 private:
     Status _status = Undefined;
     SyncFileItemVector _syncItems;

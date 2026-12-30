@@ -9,6 +9,7 @@
 #include "configfile.h"
 #include "folder.h"
 #include "gui/localnetworkpermission.h"
+#include "gui/selectivesyncdialog.h"
 #include "gui/wizard/accountwizardcontroller.h"
 #include "managedsettingstestutils.h"
 #include "syncenginetestutils.h"
@@ -18,19 +19,29 @@
 #include "gui/macOS/fileprovider.h"
 #endif
 
+#include <QApplication>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QNetworkReply>
+#include <QPointer>
+#include <QPushButton>
 #include <QScopeGuard>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTreeWidget>
 
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
 
 #include <memory>
+#include <utility>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -61,6 +72,14 @@ public:
     static void chooseSyncModeAfterCapabilities(AccountWizardController &controller)
     {
         controller.chooseSyncModeAfterCapabilities();
+    }
+
+    static void startAuthenticatedSetup(AccountWizardController &controller, FakeQNAM *network)
+    {
+        setAccountUrl(controller, QUrl(u"https://cloud.example/owncloud"_s));
+        controller._account->setCredentials(new FakeCredentials(network));
+        controller.setCurrentStep(AccountWizardController::BasicAuthStep);
+        controller.completeAuthentication();
     }
 
     static void setLocalSyncFolderPicker(AccountWizardController &controller, AccountWizardController::LocalSyncFolderPicker picker)
@@ -169,6 +188,87 @@ private:
         });
     }
 
+    enum class SetupPolicy {
+        VirtualFiles,
+        LockedFolder,
+        LockedFolderWithVirtualFiles,
+    };
+
+    QTemporaryDir _setupConfig;
+    QPointer<FakeJsonReply> _capabilitiesReply;
+    QStringList _folderChecks;
+
+    [[nodiscard]] auto configureSetup(const QString &folder, SetupPolicy policy)
+    {
+        const auto previousConfigPath = ConfigFile().configPath();
+        const auto previousVfsEnabled = Theme::instance()->isVfsEnabled();
+        const auto previousHome = qgetenv("HOME");
+        const auto previousWorkingDirectory = QDir::currentPath();
+        auto restoreEnvironment = qScopeGuard([previousConfigPath, previousVfsEnabled, previousHome, previousWorkingDirectory] {
+            Theme::instance()->setVfsEnabled(previousVfsEnabled);
+            ConfigFile::setConfDir(previousConfigPath);
+            QDir::setCurrent(previousWorkingDirectory);
+            if (previousHome.isNull()) {
+                qunsetenv("HOME");
+            } else {
+                qputenv("HOME", previousHome);
+            }
+        });
+        // The wizard creates desktop shortcuts in the working directory on Windows and GTK bookmarks under HOME on Linux.
+        QDir::setCurrent(_setupConfig.path());
+        qputenv("HOME", _setupConfig.path().toLocal8Bit());
+        ConfigFile::setConfDir(_setupConfig.path());
+        QSettings(ConfigFile().configFile(), QSettings::IniFormat).setValue(u"showExperimentalOptions"_s, true);
+        auto restoreConfiguration = restoreOverrideState();
+        const auto locked = policy != SetupPolicy::VirtualFiles;
+        Theme::instance()->setForceOverrideServerUrl(locked);
+        ConfigFile::setDeviceSourcesFactory([folder, policy, locked] {
+            auto values = QVariantMap{{u"virtualFilesMode"_s, Vfs::modeToString(policy == SetupPolicy::LockedFolder ? Vfs::Off : bestAvailableVfsMode())}};
+            std::vector<std::unique_ptr<SettingSource>> sources;
+            if (locked) {
+                values.insert(u"overrideServerUrl"_s, u"https://cloud.example/owncloud"_s);
+                values.insert(u"overrideLocalDir"_s, folder);
+            } else {
+                sources.push_back(std::make_unique<MapSource>(SettingSourceType::PlatformDefault,
+                                                              EnforcementState::NotEnforced,
+                                                              20,
+                                                              QVariantMap{{u"overrideLocalDir"_s, folder}}));
+            }
+            sources.push_back(std::make_unique<MapSource>(SettingSourceType::PlatformPolicy, EnforcementState::Enforced, 200, values));
+            return sources;
+        });
+        return std::pair{std::move(restoreEnvironment), std::move(restoreConfiguration)};
+    }
+
+    FakeQNAM *startSetup(AccountWizardController &controller, bool failFolderCheck)
+    {
+        _capabilitiesReply.clear();
+        _folderChecks.clear();
+        auto *network = new FakeQNAM({});
+        network->setOverride([this, network, failFolderCheck](auto operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (operation == QNetworkAccessManager::GetOperation && request.url().path() == u"/owncloud/ocs/v1.php/cloud/capabilities"_s) {
+                const auto json = QJsonDocument::fromJson(R"({"ocs":{"meta":{"statuscode":100},"data":{"capabilities":{}}}})"_ba);
+                _capabilitiesReply = new FakeJsonReply(operation, request, network, 200, json);
+                return _capabilitiesReply;
+            }
+            if (operation == QNetworkAccessManager::HeadOperation) {
+                _folderChecks.append(request.url().path());
+                if (failFolderCheck) {
+                    auto *reply = new FakeErrorReply(operation, request, network, 500);
+                    reply->setRawHeader("OC-ErrorString"_ba, "Folder check failed"_ba);
+                    return reply;
+                }
+                // FakeHangingReply simulates an immediate timeout when a transfer timeout is set.
+                auto pendingRequest = request;
+                pendingRequest.setTransferTimeout(0);
+                return new FakeHangingReply(operation, pendingRequest, network);
+            }
+            return nullptr;
+        });
+        AccountWizardControllerTestAccess::startAuthenticatedSetup(controller, network);
+        return network;
+    }
+
     static void setManagedOverrideServerUrl(SettingSourceType type, EnforcementState enforcement, int priority)
     {
         ConfigFile::setDeviceSourcesFactory([type, enforcement, priority] {
@@ -178,10 +278,61 @@ private:
         });
     }
 
+    static void setSelectiveSyncPolicy(bool defaultNothing)
+    {
+        ConfigFile::setDeviceSourcesFactory([defaultNothing] {
+            std::vector<std::unique_ptr<SettingSource>> sources;
+            sources.push_back(
+                std::make_unique<MapSource>(SettingSourceType::PlatformPolicy,
+                                            EnforcementState::Enforced,
+                                            200,
+                                            QVariantMap{{u"wizardSelectiveSyncDefaultNothing"_s, defaultNothing}, {u"virtualFilesMode"_s, u"off"_s}}));
+            return sources;
+        });
+    }
+
+    // Logs in to a server with the folders A, B, C and S, and cancels the native folder panel.
+    FakeQNAM *startSelectiveSyncSetup(AccountWizardController &controller)
+    {
+        AccountWizardControllerTestAccess::setLocalSyncFolderPicker(controller, [](const QString &, const QString &, const auto &completion) {
+            completion({}, {});
+        });
+        auto *network = startSetup(controller, false);
+        network->currentRemoteState() = FileInfo::A12_B12_C12_S12();
+        return network;
+    }
+
+    [[nodiscard]] static SelectiveSyncDialog *selectiveSyncDialog()
+    {
+        return qobject_cast<SelectiveSyncDialog *>(QApplication::activeModalWidget());
+    }
+
+    // The server root in "Choose what to sync" once the folders A, B, C and S are listed below it.
+    [[nodiscard]] static QTreeWidgetItem *listedServerRoot(const SelectiveSyncDialog *dialog)
+    {
+        const auto tree = dialog->findChild<QTreeWidget *>();
+        const auto isListed = [tree] {
+            return tree && tree->topLevelItemCount() == 1 && tree->topLevelItem(0)->childCount() == 4;
+        };
+        return QTest::qWaitFor(isListed) ? tree->topLevelItem(0) : nullptr;
+    }
+
+    // "Choose what to sync" starts from the exclusions that the wizard writes to the new sync folder.
+    static void verifyExclusions(AccountWizardController &controller, const QStringList &exclusions)
+    {
+        controller.openSelectiveSync();
+        const QPointer<SelectiveSyncDialog> dialog = selectiveSyncDialog();
+        QVERIFY(dialog);
+        QCOMPARE(dialog->oldBlackList(), exclusions);
+        dialog->reject();
+        QTRY_VERIFY(!dialog);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
+        QVERIFY(_setupConfig.isValid());
     }
 
     // Keeps tests off the device policy of the machine running them.
@@ -195,6 +346,65 @@ private Q_SLOTS:
     void cleanup()
     {
         ConfigFile::setDeviceSourcesFactory({});
+        // Closes a dialog that a failed check left open.
+        delete selectiveSyncDialog();
+    }
+
+    void selectiveSyncConfirmationWaitsForFolderListing_data()
+    {
+        QTest::addColumn<bool>("hasFolders");
+        QTest::addColumn<bool>("listingFails");
+
+        QTest::newRow("populated") << true << false;
+        QTest::newRow("empty") << false << false;
+        QTest::newRow("failed") << true << true;
+    }
+
+    void selectiveSyncConfirmationWaitsForFolderListing()
+    {
+        QFETCH(bool, hasFolders);
+        QFETCH(bool, listingFails);
+
+        FileInfo root;
+        if (hasFolders) {
+            root.createDir(u"Excluded"_s);
+            root.createDir(u"Included"_s);
+        }
+        int responseStatus = 0;
+        auto *qnam = new FakeQNAM(root);
+        if (listingFails) {
+            qnam->errorPaths().insert(QString(), 500);
+        }
+        auto account = Account::create();
+        account->setUrl(QUrl(u"http://admin:admin@localhost/owncloud"_s));
+        account->setCredentials(new FakeCredentials{qnam});
+
+        const auto oldBlacklist = hasFolders ? QStringList{u"Excluded/"_s} : QStringList{};
+        SelectiveSyncDialog dialog(account, QString(), oldBlacklist);
+        connect(qnam, &QNetworkAccessManager::finished, &dialog, [&responseStatus](QNetworkReply *reply) {
+            responseStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        });
+        auto *buttonBox = dialog.findChild<QDialogButtonBox *>();
+        QVERIFY(buttonBox);
+        auto *okButton = buttonBox->button(QDialogButtonBox::Ok);
+        QVERIFY(okButton);
+        QVERIFY(!okButton->isEnabled());
+        QSignalSpy accepted(&dialog, &QDialog::accepted);
+        dialog.accept();
+        QCOMPARE(accepted.size(), 0);
+
+        QTRY_COMPARE(responseStatus, listingFails ? 500 : 207);
+        if (listingFails) {
+            QVERIFY(!okButton->isEnabled());
+            dialog.accept();
+            QCOMPARE(accepted.size(), 0);
+            return;
+        }
+
+        QTRY_VERIFY(okButton->isEnabled());
+        QCOMPARE(dialog.createBlackList(), oldBlacklist);
+        okButton->click();
+        QCOMPARE(accepted.size(), 1);
     }
 
     void choosingLocalSyncFolderKeepsItsBookmarkForTheSyncFolder()
@@ -343,6 +553,280 @@ private Q_SLOTS:
         QVERIFY(controller.syncMode() != AccountWizardController::VirtualFiles);
         QVERIFY(controller.needsSyncOptions());
         QVERIFY(controller.localSyncFolderRequired());
+    }
+
+    void skipsSyncOptionsWhenVirtualFilesAreEnforced()
+    {
+#ifdef Q_OS_MACOS
+        QSKIP("Finishing a local sync folder would add it to the real Finder sidebar.");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto restoreConfiguration = configureSetup(dir.path(), SetupPolicy::VirtualFiles);
+        AccountWizardController controller;
+        if (!controller.canUseVirtualFiles() || !controller.localSyncFolderRequired()) {
+            QSKIP("This build cannot use virtual files in a local sync folder.");
+        }
+        QVERIFY(!controller.canUseClassicSync());
+        QVERIFY(controller.serverUrlEditable());
+        QSignalSpy added(AccountManager::instance(), &AccountManager::accountAdded);
+        QSignalSpy finished(&controller, &AccountWizardController::finished);
+        auto steps = QList<AccountWizardController::Step>{};
+        connect(&controller, &AccountWizardController::currentStepChanged, &controller, [&] {
+            steps.append(controller.currentStep());
+        });
+
+        startSetup(controller, false);
+        QTRY_COMPARE(_folderChecks, QStringList{sRootUrl2.path()});
+        QCOMPARE(controller.syncMode(), AccountWizardController::VirtualFiles);
+        QVERIFY(!steps.contains(AccountWizardController::SyncOptionsStep));
+        QVERIFY(controller.busy());
+        QVERIFY(finished.isEmpty());
+        QVERIFY(added.isEmpty());
+    }
+
+    void defaultFolderBecomesInvalid_data()
+    {
+        QTest::addColumn<bool>("enforceVirtualFiles");
+        QTest::newRow("invalid before virtual files selection") << true;
+        QTest::newRow("locked folder invalid before queued finish") << false;
+    }
+
+    void defaultFolderBecomesInvalid()
+    {
+        QFETCH(bool, enforceVirtualFiles);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(u"sync"_s);
+        QVERIFY(QDir().mkdir(path));
+        const auto restoreConfiguration = configureSetup(path, enforceVirtualFiles ? SetupPolicy::LockedFolderWithVirtualFiles : SetupPolicy::LockedFolder);
+        AccountWizardController controller;
+        if (enforceVirtualFiles && (!controller.canUseVirtualFiles() || !controller.localSyncFolderRequired())) {
+            QSKIP("This build cannot use virtual files in a local sync folder.");
+        }
+        startSetup(controller, false);
+        QCOMPARE(controller.localSyncFolder(), path);
+        QVERIFY(controller.canFinish());
+        QVERIFY(_capabilitiesReply);
+        if (!enforceVirtualFiles) {
+            _capabilitiesReply->slotSetFinished();
+        }
+        QVERIFY(QDir().rmdir(path));
+        auto file = QFile(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+
+        if (enforceVirtualFiles) {
+            _capabilitiesReply->slotSetFinished();
+        }
+        QCoreApplication::sendPostedEvents(&controller, QEvent::MetaCall);
+        QCOMPARE(controller.currentStep(), enforceVirtualFiles ? AccountWizardController::SyncOptionsStep : AccountWizardController::BasicAuthStep);
+        QVERIFY(!controller.localSyncFolderError().isEmpty());
+        QVERIFY(!controller.canFinish());
+        QVERIFY(!controller.busy());
+        QVERIFY(_folderChecks.isEmpty());
+    }
+
+    void remoteFolderCheckFails_data()
+    {
+        QTest::addColumn<bool>("enforceVirtualFiles");
+        QTest::newRow("locked folder") << false;
+        QTest::newRow("virtual files only") << true;
+    }
+
+    void remoteFolderCheckFails()
+    {
+#ifdef Q_OS_MACOS
+        QSKIP("Finishing a local sync folder would add it to the real Finder sidebar.");
+#endif
+        QFETCH(bool, enforceVirtualFiles);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto restoreConfiguration = configureSetup(dir.path(), enforceVirtualFiles ? SetupPolicy::VirtualFiles : SetupPolicy::LockedFolder);
+        AccountWizardController controller;
+        if (enforceVirtualFiles && (!controller.canUseVirtualFiles() || !controller.localSyncFolderRequired())) {
+            QSKIP("This build cannot use virtual files in a local sync folder.");
+        }
+        QSignalSpy finished(&controller, &AccountWizardController::finished);
+        startSetup(controller, true);
+
+        QTRY_VERIFY(controller.errorText().contains(u"Folder check failed"_s));
+        QCOMPARE(_folderChecks, QStringList{sRootUrl2.path()});
+        QCOMPARE(controller.currentStep(), enforceVirtualFiles ? AccountWizardController::SyncOptionsStep : AccountWizardController::BasicAuthStep);
+        QCOMPARE(controller.localSyncFolder(), dir.path());
+        QVERIFY(!controller.busy());
+        QVERIFY(finished.isEmpty());
+    }
+
+    void interruptsAutomaticSetup_data()
+    {
+        QTest::addColumn<bool>("cancel");
+        QTest::addColumn<bool>("finishQueued");
+        QTest::addColumn<bool>("enforceVirtualFiles");
+        QTest::newRow("back before capabilities") << false << false << false;
+        QTest::newRow("back after capabilities") << false << true << false;
+        QTest::newRow("cancel before capabilities") << true << false << false;
+        QTest::newRow("cancel after capabilities") << true << true << false;
+        QTest::newRow("back before virtual files finish") << false << true << true;
+        QTest::newRow("cancel before virtual files finish") << true << true << true;
+    }
+
+    void interruptsAutomaticSetup()
+    {
+        QFETCH(bool, cancel);
+        QFETCH(bool, finishQueued);
+        QFETCH(bool, enforceVirtualFiles);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto restoreConfiguration = configureSetup(dir.path(), enforceVirtualFiles ? SetupPolicy::VirtualFiles : SetupPolicy::LockedFolder);
+        AccountWizardController controller;
+        if (enforceVirtualFiles && (!controller.canUseVirtualFiles() || !controller.localSyncFolderRequired())) {
+            QSKIP("This build cannot use virtual files in a local sync folder.");
+        }
+        QSignalSpy finished(&controller, &AccountWizardController::finished);
+        QSignalSpy added(AccountManager::instance(), &AccountManager::accountAdded);
+        startSetup(controller, true);
+        QVERIFY(_capabilitiesReply);
+        QVERIFY(controller.canFinish());
+        if (finishQueued) {
+            _capabilitiesReply->slotSetFinished();
+            QVERIFY(controller.needsSyncOptions());
+            QCOMPARE(controller.currentStep(), AccountWizardController::BasicAuthStep);
+        }
+
+        if (cancel) {
+            controller.cancel();
+        } else {
+            controller.goBack();
+        }
+        if (!finishQueued) {
+            if (_capabilitiesReply) {
+                _capabilitiesReply->slotSetFinished();
+            }
+            QVERIFY(!controller.needsSyncOptions());
+        }
+        QCoreApplication::sendPostedEvents(&controller, QEvent::MetaCall);
+
+        QVERIFY(_folderChecks.isEmpty());
+        QVERIFY(!controller.busy());
+        QVERIFY(added.isEmpty());
+        if (cancel) {
+            QCOMPARE(finished.size(), 1);
+            QCOMPARE(finished.first().first().toInt(), QDialog::Rejected);
+        } else {
+            QCOMPARE(controller.currentStep(), AccountWizardController::ServerStep);
+            QVERIFY(finished.isEmpty());
+        }
+    }
+
+    void defaultSelectiveSyncSelection_data()
+    {
+        QTest::addColumn<bool>("defaultNothing");
+        QTest::addColumn<bool>("acceptSelection");
+        QTest::addColumn<bool>("selectEverything");
+        QTest::addColumn<bool>("listingFails");
+
+        QTest::newRow("cancel-default-nothing") << true << false << false << false;
+        QTest::newRow("accept-default-nothing") << true << true << false << false;
+        QTest::newRow("select-everything") << true << true << true << false;
+        QTest::newRow("default-everything") << false << true << false << false;
+        QTest::newRow("cancel-after-listing-error") << true << false << false << true;
+    }
+
+    void defaultSelectiveSyncSelection()
+    {
+        QFETCH(bool, defaultNothing);
+        QFETCH(bool, acceptSelection);
+        QFETCH(bool, selectEverything);
+        QFETCH(bool, listingFails);
+        const auto restoreConfiguration = restoreOverrideState();
+        setSelectiveSyncPolicy(defaultNothing);
+        auto listingFailed = false;
+        AccountWizardController controller;
+        auto *network = startSelectiveSyncSetup(controller);
+        if (listingFails) {
+            network->errorPaths().insert({}, 503);
+            connect(network, &QNetworkAccessManager::finished, &controller, [&listingFailed](QNetworkReply *reply) {
+                listingFailed = listingFailed || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 503;
+            });
+        }
+        QTRY_COMPARE(controller.currentStep(), AccountWizardController::SyncOptionsStep);
+        if (!defaultNothing) {
+            QVERIFY(!selectiveSyncDialog());
+            controller.openSelectiveSync();
+        }
+        QTRY_VERIFY(selectiveSyncDialog());
+        const QPointer<SelectiveSyncDialog> dialog = selectiveSyncDialog();
+        QCOMPARE(controller.syncMode(), AccountWizardController::SelectiveSync);
+
+        const auto excludedFolders = QStringList{u"A/"_s, u"B/"_s, u"C/"_s, u"S/"_s};
+        if (listingFails) {
+            QTRY_VERIFY(listingFailed);
+        } else {
+            const auto serverRoot = listedServerRoot(dialog);
+            QVERIFY(serverRoot);
+            QCOMPARE(dialog->createBlackList(), defaultNothing ? excludedFolders : QStringList{});
+            if (selectEverything) {
+                serverRoot->setCheckState(0, Qt::Checked);
+            }
+        }
+        if (acceptSelection) {
+            dialog->accept();
+        } else {
+            dialog->reject();
+        }
+        QTRY_VERIFY(!dialog);
+
+        const auto keepsExclusions = defaultNothing && acceptSelection && !selectEverything;
+        QCOMPARE(controller.syncMode(), keepsExclusions ? AccountWizardController::SelectiveSync : AccountWizardController::SyncEverything);
+        verifyExclusions(controller, keepsExclusions ? excludedFolders : QStringList{});
+    }
+
+    void switchingToSyncEverythingDropsExclusions()
+    {
+        const auto restoreConfiguration = restoreOverrideState();
+        setSelectiveSyncPolicy(false);
+        AccountWizardController controller;
+        startSelectiveSyncSetup(controller);
+        QTRY_COMPARE(controller.currentStep(), AccountWizardController::SyncOptionsStep);
+        controller.openSelectiveSync();
+        const QPointer<SelectiveSyncDialog> dialog = selectiveSyncDialog();
+        QVERIFY(dialog);
+        const auto serverRoot = listedServerRoot(dialog);
+        QVERIFY(serverRoot);
+        serverRoot->child(0)->setCheckState(0, Qt::Unchecked);
+        dialog->accept();
+        QTRY_VERIFY(!dialog);
+        QCOMPARE(controller.syncMode(), AccountWizardController::SelectiveSync);
+
+        controller.setSyncMode(AccountWizardController::SyncEverything);
+
+        verifyExclusions(controller, {});
+    }
+
+    void cancellingDefaultSelectionAfterLoggingInAgainKeepsTheSelection()
+    {
+        const auto restoreConfiguration = restoreOverrideState();
+        setSelectiveSyncPolicy(true);
+        AccountWizardController controller;
+        startSelectiveSyncSetup(controller);
+        QTRY_VERIFY(selectiveSyncDialog());
+        const QPointer<SelectiveSyncDialog> dialog = selectiveSyncDialog();
+        const auto serverRoot = listedServerRoot(dialog);
+        QVERIFY(serverRoot);
+        serverRoot->child(0)->setCheckState(0, Qt::Checked);
+        dialog->accept();
+        QTRY_VERIFY(!dialog);
+
+        controller.goBack();
+        startSelectiveSyncSetup(controller);
+        QTRY_VERIFY(selectiveSyncDialog());
+        const QPointer<SelectiveSyncDialog> defaultSelection = selectiveSyncDialog();
+        defaultSelection->reject();
+        QTRY_VERIFY(!defaultSelection);
+
+        QCOMPARE(controller.syncMode(), AccountWizardController::SelectiveSync);
+        verifyExclusions(controller, {u"B/"_s, u"C/"_s, u"S/"_s});
     }
 
     void normalizesCommonServerUrlSuffixes()

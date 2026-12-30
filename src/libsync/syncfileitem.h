@@ -193,6 +193,11 @@ public:
         return _file.isEmpty();
     }
 
+    [[nodiscard]] static bool isConflictStatus(Status status)
+    {
+        return status == Conflict || status == FileNameClash || status == FileNameInvalid || status == FileNameInvalidOnServer;
+    }
+
     [[nodiscard]] bool isDirectory() const
     {
         return _type == ItemTypeDirectory || _type == ItemTypeVirtualDirectory;

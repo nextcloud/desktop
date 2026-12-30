@@ -24,6 +24,8 @@
 
 namespace OCC {
 
+using namespace Qt::StringLiterals;
+
 Q_LOGGING_CATEGORY(lcConnectionValidator, "nextcloud.sync.connectionvalidator", QtInfoMsg)
 
 // Make sure the timeout for this job is less than how often we get called
@@ -207,15 +209,45 @@ void ConnectionValidator::checkAuthentication()
         return;
     }
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    if (_isCheckingServerAndAuth && _accountState->canDiscoverFileProviderDavUser()) {
+        _expectedDavUrl = _account->davUrl();
+        fetchUser();
+        return;
+    }
+#endif
+
+    checkDavRoot();
+}
+
+#ifdef BUILD_FILE_PROVIDER_MODULE
+bool ConnectionValidator::hasValidatedFileProviderBinding() const
+{
+    return !_davUser.isEmpty() && _expectedDavUrl == _account->davUrl() && _accountState->canDiscoverFileProviderDavUser(this);
+}
+#endif
+
+void ConnectionValidator::checkDavRoot()
+{
     // simply GET the webdav root, will fail if credentials are wrong.
     // continue in slotAuthCheck here :-)
     qCDebug(lcConnectionValidator) << "# Check whether authenticated propfind works.";
-    auto *job = new PropfindJob(_account, "/", this);
+    const auto job = new PropfindJob(_account, "/", this);
     job->setTimeout(timeoutToUseMsec);
-    job->setProperties(QList<QByteArray>() << "getlastmodified");
-    connect(job, &PropfindJob::result, this, &ConnectionValidator::slotAuthSuccess);
+    const auto property = u"getlastmodified"_s;
+    job->setProperties({property.toUtf8()});
+    connect(job, &PropfindJob::result, this, [this, job, property] {
+        if (!_davUser.isEmpty() && !job->hasSuccessfulDavProperty(property)) {
+            _davUser.clear();
+        }
+        slotAuthSuccess();
+    });
     connect(job, &PropfindJob::finishedWithError, this, &ConnectionValidator::slotAuthFailed);
-    job->start();
+    if (_davUser.isEmpty()) {
+        job->start();
+    } else {
+        job->startWithUrl(_account->davUrlForUser(_davUser));
+    }
 }
 
 void ConnectionValidator::slotAuthFailed(QNetworkReply *reply)
@@ -339,9 +371,14 @@ void ConnectionValidator::checkServerTermsOfService()
 
 void ConnectionValidator::slotUserFetched(UserInfo *userInfo)
 {
-    if(userInfo) {
+    if (userInfo) {
         userInfo->setActive(false);
         userInfo->deleteLater();
+        if (!_expectedDavUrl.isEmpty()) {
+            _davUser = userInfo->davUser();
+            checkDavRoot();
+            return;
+        }
     }
 
 #ifndef TOKEN_AUTH_ONLY
@@ -359,6 +396,19 @@ void ConnectionValidator::termsOfServiceCheckDone()
         return;
     }
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    if (!_expectedDavUrl.isEmpty()) {
+        // Encryption looks up the user's certificate by DAV ID before reporting Connected.
+        if (hasValidatedFileProviderBinding()) {
+            _expectedDavUrl = _account->davUrlForUser(_davUser);
+            _account->setDavUser(_davUser);
+        } else {
+            _davUser.clear();
+        }
+        slotUserFetched(nullptr);
+        return;
+    }
+#endif
     fetchUser();
 }
 

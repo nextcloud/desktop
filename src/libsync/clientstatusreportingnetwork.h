@@ -8,16 +8,19 @@
 #include <common/result.h>
 #include "clientstatusreportingcommon.h"
 
-#include <QtGlobal>
 #include <QByteArray>
 #include <QObject>
+#include <QPointer>
 #include <QSharedPointer>
 #include <QString>
 #include <QTimer>
+#include <QVector>
+#include <QtGlobal>
 
 namespace OCC {
 
 class Account;
+class JsonApiJob;
 class ClientStatusReportingDatabase;
 struct ClientStatusReportingRecord;
 
@@ -30,9 +33,9 @@ public:
 
 private:
     void init();
+    void discardSupersededEvents();
 
-    [[nodiscard]] QVariantMap prepareReport() const;
-    void reportToServerSentSuccessfully();
+    void reportToServerSentSuccessfully(const QVariantMap &report, const QVector<ClientStatusReportingRecord> &records);
 
 private Q_SLOTS:
     void sendReportToServer();
@@ -40,15 +43,13 @@ private Q_SLOTS:
 public:
     [[nodiscard]] bool isInitialized() const;
 
-    static QByteArray classifyStatus(const ClientStatusReportingStatus status);
-
     static int clientStatusReportingTrySendTimerInterval;
     static quint64 repordSendIntervalMs;
-    // this must be set in unit tests on init
-    static QString dbPathForTesting;
 
 private:
     Account *_account = nullptr;
+    QPointer<JsonApiJob> _reportJob;
+    QVector<ClientStatusReportingRecord> _inFlightRecords;
 
     QSharedPointer<ClientStatusReportingDatabase> _database;
 

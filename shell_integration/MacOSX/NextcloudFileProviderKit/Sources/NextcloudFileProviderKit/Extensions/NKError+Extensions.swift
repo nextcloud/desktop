@@ -32,9 +32,16 @@ extension NKError {
     }
 
     var isCouldntConnectError: Bool {
-        errorCode == -9999 || errorCode == -1001 || errorCode == -1004 || errorCode == -1005
-            || errorCode == -1009 || errorCode == -1012 || errorCode == -1200 || errorCode == -1202
-            || errorCode == 500 || errorCode == 503 || errorCode == 200
+        switch errorCode {
+            case NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorDNSLookupFailed, NSURLErrorNotConnectedToInternet:
+                true
+            case NSURLErrorUserCancelledAuthentication, NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted:
+                true
+            case -9999, 200, 500, 502, 503, 504:
+                true
+            default:
+                false
+        }
     }
 
     var isUnauthenticatedError: Bool {

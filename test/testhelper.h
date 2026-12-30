@@ -36,6 +36,12 @@ public:
         _state = Connected;
     }
 
+    static void attachValidator(OCC::AccountState &state, OCC::ConnectionValidator &validator)
+    {
+        state._connectionValidator = &validator;
+        connect(&validator, &OCC::ConnectionValidator::connectionResult, &state, &OCC::AccountState::slotConnectionValidatorResult);
+    }
+
     static OCC::RemoteWipe *remoteWipe(OCC::AccountState *accountState)
     {
         return accountState->_remoteWipe;

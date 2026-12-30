@@ -236,6 +236,29 @@ struct EnumeratedDirectoryReconciliationTests {
         #expect(second.paths == [""], "The scan reconciled the chain.")
     }
 
+    @Test func aDirectoryWhoseChildrenCannotBeReadIsLeftToTheScan() async throws {
+        let a = makeFolder("a", in: rootItem)
+        let unvisited = makeFolder("u", in: a)
+        let g = makeFile("g", in: unvisited)
+        try await enumerate(rootItem)
+        var downloaded = g.toItemMetadata(account: account)
+        downloaded.downloaded = true
+        manager.addItemMetadata(downloaded)
+        // The listing's other reads leave out a tombstone of a file never uploaded, so only reading a's children fails.
+        var tombstone = DatabaseTestSuites.makeFile(ocId: "tombstone", fileName: "tombstone.txt", serverUrl: a.remotePath, account: account)
+        tombstone.deleted = true
+        manager.addItemMetadata(tombstone)
+        try manager.failItemMetadataReadsForTesting(ocId: tombstone.ocId)
+
+        try await enumerate(a)
+
+        #expect(stamp(a) == nil, "The children which could not be read hold one the scan has to list.")
+        // The failing row would fail the pass's own reads as well.
+        manager.removeItemMetadata(ocId: tombstone.ocId)
+        let next = try await pass()
+        #expect(next.paths == ["", "/a", "/a/u"])
+    }
+
     @Test func aMountPointIsLeftToTheScan() async throws {
         let mount = makeFolder("mount", in: rootItem)
         mount.mountType = "group"
@@ -347,12 +370,14 @@ struct EnumeratedDirectoryReconciliationTests {
             try await enumerate(directory)
         }
         let stored = try #require(manager.itemMetadata(ocId: f.identifier))
-        _ = manager.setStatusForItemMetadata(stored, status: .downloading)
+        let log = FileProviderLogMock()
+        let download = DownloadOperation(ocId: stored.ocId, cancellation: NetworkOperationCancellation(log: log), log: log)
+        _ = manager.beginDownload(download)
 
         // A newer version arrives while the download runs, and the download is then cancelled.
         f.changeVersion(to: "f-v2")
         try await enumerate(a)
-        _ = manager.setStatusForItemMetadata(stored, status: .normal)
+        try manager.finishDownload(download, status: .normal, downloaded: false)
 
         #expect(stamp(a) == "a-v1|RGDNVW", "The listing did not store the newer version.")
         let changed = try await pass()
@@ -435,7 +460,7 @@ struct EnumeratedDirectoryReconciliationTests {
         try await enumerate(folder)
         let previousStamp = try #require(stamp(folder))
         let original = try #require(manager.itemMetadata(ocId: file.identifier))
-        let attempt = try #require(manager.setStatusForItemMetadata(original, status: .uploading))
+        let attempt = try #require(try manager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         file.changeVersion(to: "f-v2")
 
         await usePaginatedServer(paginating)

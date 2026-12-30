@@ -73,7 +73,7 @@ extension DatabaseTestSuites {
             try manager.insertForTesting(row)
             try expectRaised("The cached upsert statement.")
 
-            _ = manager.setStatusForItemMetadata(row, status: .uploading)
+            _ = try manager.beginContentUpload(ocId: row.ocId, destinationURL: row.remotePath(), baseVersion: Data(row.etag.utf8))
             try expectRaised("A status write.")
 
             manager.renameItemMetadata(ocId: "row", newServerUrl: row.serverUrl, newFileName: "renamed.txt")
@@ -266,7 +266,7 @@ extension DatabaseTestSuites {
             let observer = MockEnumerationObserver(enumerator: enumerator)
             try await observer.enumerateItems()
 
-            #expect(observer.items.map(\.itemIdentifier.rawValue).sorted() == [file.identifier, folder.identifier], "The page is still handed over.")
+            #expect(observer.items.map(\.itemIdentifier.rawValue) == [file.identifier], "The child is still handed over.")
             for ocId in [folder.identifier, file.identifier] {
                 #expect(manager.revisionsForTesting(ocId: ocId)?.reported == nil, "\(ocId) must stay pending.")
             }
@@ -493,6 +493,34 @@ extension DatabaseTestSuites {
             #expect(manager.itemMetadata(ocId: "row")?.visitedDirectory == true)
             #expect(manager.isReportedForTesting(ocId: "row"), "The mark follows the rewrite because the system has this remote state.")
             #expect(try #require(manager.pendingWorkingSetChanges(since: anchor)).updated.isEmpty)
+        }
+
+        ///
+        /// Moving a folder in the database, as a rename in Finder and the first step of a move to the trash do, takes every
+        /// row below the folder along. The rows keep their parent and name, so the rows the system received stay reported.
+        /// Pending are the folder itself, a child the system never received, a child changed after the system received it,
+        /// and a locked child, as clearing its lock token changes what the system shows.
+        ///
+        @Test(arguments: [DatabaseTestSuites.account.davFilesUrl, DatabaseTestSuites.account.trashUrl])
+        func aMovedFolderKeepsWhatTheSystemReceivedBelowItReported(destination: String) throws {
+            let folder = makeDirectory(ocId: "dir", fileName: "Dir", syncTime: 1000)
+            var subfolder = makeDirectory(ocId: "sub", fileName: "Sub", syncTime: 1000)
+            subfolder.serverUrl = folder.remotePath()
+            var locked = makeChild(ocId: "locked", of: folder, syncTime: 1000)
+            locked.lockToken = "token"
+            var changed = makeChild(ocId: "changed", of: folder, syncTime: 1000)
+            let received = [folder, subfolder, makeChild(ocId: "file", of: folder, syncTime: 1000), makeChild(ocId: "nested", of: subfolder, syncTime: 1000), locked, changed]
+            for row in received + [makeChild(ocId: "unreceived", of: folder, syncTime: 1000)] {
+                try manager.insertForTesting(row)
+            }
+            manager.markReported(received)
+            changed.etag = "changed"
+            manager.addItemMetadata(changed)
+
+            _ = manager.renameDirectoryAndPropagateToChildren(ocId: "dir", newServerUrl: destination, newFileName: "Moved")
+
+            let pending = try #require(manager.pendingWorkingSetChanges(since: anchor))
+            #expect(pending.updated.map(\.ocId).sorted() == ["changed", "dir", "locked", "unreceived"])
         }
 
         ///

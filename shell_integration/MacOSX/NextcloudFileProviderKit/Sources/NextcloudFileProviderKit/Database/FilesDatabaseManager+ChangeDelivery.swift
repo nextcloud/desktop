@@ -274,10 +274,11 @@ extension FilesDatabaseManager {
     ///
     /// Remove the rows below a deleted directory whose deletion the system accepted, as the system removes the contents of a deleted container itself.
     ///
-    /// The rows the recursive tombstone keeps live are kept: uploads in transit, lock files of local origin and rows at a holding path. Nothing is removed below a parked directory or a location a live directory took since, as what is there belongs to the placement to come or to that directory.
+    /// Uploads in transit and lock files of local origin are kept, as the recursive tombstone keeps them. Rows at a holding path are kept for the placement to come, unless the directory is a parked one, which nothing can place again once its row is gone. Nothing is removed below a location a live directory took since, as what is there belongs to that directory.
     ///
     private func removeRowsBelow(deletedDirectory directory: ItemMetadataRecord, in db: Database) throws {
-        guard !directory.isAtHoldingPath, try !isRecreated(directory, in: db) else {
+        let isParked = directory.fileNameBeforeParking != directory.fileName
+        guard isParked || !directory.isAtHoldingPath, try !isRecreated(directory, in: db) else {
             return
         }
 
@@ -287,7 +288,7 @@ extension FilesDatabaseManager {
             .filter(ItemMetadataRecord.Columns.status < Status.inUpload.rawValue)
             .filter(ItemMetadataRecord.Columns.isLockFileOfLocalOrigin == false)
             .fetchRecords(db, logger: logger)
-            .filter { !$0.isAtHoldingPath }
+            .filter { isParked || !$0.isAtHoldingPath }
             .map(\.ocId)
 
         for chunk in removable.chunked(into: Self.inClauseChunkSize) {

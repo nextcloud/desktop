@@ -62,6 +62,11 @@ public:
     [[nodiscard]] QString e2eMangledName() const { return QString::fromUtf8(_e2eMangledName); }
     [[nodiscard]] bool isE2eEncrypted() const { return _e2eEncryptionStatus != EncryptionStatus::NotEncrypted; }
 
+    [[nodiscard]] bool canLeaveShare() const
+    {
+        return isValid() && !_fileId.isEmpty() && _isShared && !_sharedByMe && !isE2eEncrypted() && _e2eMangledName.isEmpty();
+    }
+
     QByteArray _path;
     quint64 _inode = 0;
     qint64 _modtime = 0;

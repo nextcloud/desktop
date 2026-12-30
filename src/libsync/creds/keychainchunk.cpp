@@ -462,8 +462,7 @@ void DeleteJob::slotDeleteJobDone(QKeychain::Job *incomingJob)
         }
 #endif
     } else {
-        if (deleteJob->error() != QKeychain::EntryNotFound ||
-            ((deleteJob->error() == QKeychain::EntryNotFound) && _chunkCount == 0)) {
+        if (deleteJob->error() != QKeychain::EntryNotFound) {
             _error = deleteJob->error();
             _errorString = deleteJob->errorString();
             qCWarning(lcKeychainChunk) << "Unable to delete" << deleteJob->key() << "chunk" << QString::number(_chunkCount) << deleteJob->errorString();

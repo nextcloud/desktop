@@ -19,6 +19,7 @@ public struct FileProviderDomainDefaults {
         case trashDeletionEnabled
         case user
         case userId
+        case ncKitAccount
         case serverUrl
         case lastSeenExtensionVersion
         case debugLoggingEnabled
@@ -34,14 +35,26 @@ public struct FileProviderDomainDefaults {
     let logger: FileProviderLogger
 
     ///
-    /// The store of the per-domain settings. The process-global settings always live in `UserDefaults.standard`.
+    /// The store of the per-domain settings.
     ///
-    let defaults: UserDefaults
+    let domainDefaults: UserDefaults
+    /// The store of settings shared by all File Provider domains.
+    let globalDefaults: UserDefaults
 
     public init(identifier: NSFileProviderDomainIdentifier, log: any FileProviderLogging, defaults: UserDefaults = .standard) {
+        self.init(identifier: identifier, log: log, domainDefaults: defaults, globalDefaults: .standard)
+    }
+
+    init(
+        identifier: NSFileProviderDomainIdentifier,
+        log: any FileProviderLogging,
+        domainDefaults: UserDefaults = .standard,
+        globalDefaults: UserDefaults
+    ) {
         self.identifier = identifier
         logger = FileProviderLogger(category: "FileProviderDomainDefaults", log: log)
-        self.defaults = defaults
+        self.domainDefaults = domainDefaults
+        self.globalDefaults = globalDefaults
     }
 
     ///
@@ -49,19 +62,50 @@ public struct FileProviderDomainDefaults {
     ///
     private var internalConfig: [String: Any] {
         get {
-            if let settings = defaults.dictionary(forKey: identifier.rawValue) {
+            if let settings = domainDefaults.dictionary(forKey: identifier.rawValue) {
                 return settings
             }
 
             let dictionary: [String: Any] = [:]
-            defaults.setValue(dictionary, forKey: identifier.rawValue)
+            domainDefaults.setValue(dictionary, forKey: identifier.rawValue)
 
             return dictionary
         }
 
         set {
-            defaults.setValue(newValue, forKey: identifier.rawValue)
+            domainDefaults.setValue(newValue, forKey: identifier.rawValue)
         }
+    }
+
+    /// Returns the key for the domain's database records and NextcloudKit session.
+    func accountKey(for account: Account) -> String? {
+        let settings = internalConfig
+
+        // A new domain has no saved login. Using its domain identifier keeps it from
+        // inheriting another user's session if the login is reassigned.
+        guard let user = settings[ConfigKey.user.rawValue] as? String else { return identifier.rawValue }
+
+        // The login can change. Only reuse the key if the saved DAV user ID and server URL
+        // match the incoming account byte for byte.
+        guard let userId = settings[ConfigKey.userId.rawValue] as? String,
+              let serverUrl = settings[ConfigKey.serverUrl.rawValue] as? String,
+              userId.utf8.elementsEqual(account.id.utf8),
+              serverUrl.utf8.elementsEqual(account.serverUrl.utf8)
+        else { return nil }
+
+        // Legacy domains saved the login but no explicit key. Reconstruct their key from
+        // the saved login and server URL so signing in with an alias still finds pending uploads.
+        return settings[ConfigKey.ncKitAccount.rawValue] as? String
+            ?? Account.ncKitAccountString(from: user, serverUrl: serverUrl)
+    }
+
+    mutating func saveAccount(_ account: Account) {
+        var settings = internalConfig
+        settings[ConfigKey.serverUrl.rawValue] = account.serverUrl
+        settings[ConfigKey.user.rawValue] = account.username
+        settings[ConfigKey.userId.rawValue] = account.id
+        settings[ConfigKey.ncKitAccount.rawValue] = account.ncKitAccount
+        internalConfig = settings
     }
 
     ///
@@ -254,7 +298,7 @@ public struct FileProviderDomainDefaults {
         get {
             let key = ConfigKey.blockSync.rawValue
 
-            guard let value = UserDefaults.standard.object(forKey: key) as? Bool else {
+            guard let value = globalDefaults.object(forKey: key) as? Bool else {
                 logger.debug("No existing value for \"blockSync\" (process-global) found.")
                 return nil
             }
@@ -269,12 +313,12 @@ public struct FileProviderDomainDefaults {
 
             guard let newValue else {
                 logger.debug("Removing key \"blockSync\" (process-global) because the new value is nil.")
-                UserDefaults.standard.removeObject(forKey: key)
+                globalDefaults.removeObject(forKey: key)
 
                 return
             }
 
-            UserDefaults.standard.set(newValue, forKey: key)
+            globalDefaults.set(newValue, forKey: key)
         }
     }
 }

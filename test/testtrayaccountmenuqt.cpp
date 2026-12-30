@@ -5,12 +5,15 @@
 
 #include "account.h"
 #include "accountmanager.h"
+#include "activitylistmodeltestutils.h"
 #include "configfile.h"
 #include "foldermantestutils.h"
 #include "syncenginetestutils.h"
 #include "systray.h"
+#include "theme.h"
 #include "tray/usermodel.h"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QFont>
@@ -18,6 +21,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPalette>
 #include <QPointer>
 #include <QProxyStyle>
@@ -27,6 +31,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 
 using namespace OCC;
 using namespace Qt::StringLiterals;
@@ -64,6 +69,118 @@ class TestTrayAccountMenuQt : public QObject
         return menu.actions().isEmpty() ? nullptr : menu.actions().first()->menu();
     }
 
+    static QMenu *prepareNotificationMenu(QMenu &menu)
+    {
+        setupQtTrayContextMenu(&menu, Systray::instance());
+        if (!QMetaObject::invokeMethod(&menu, "aboutToShow")) {
+            return nullptr;
+        }
+        return accountMenu(menu);
+    }
+
+    static QAction *notificationAction(const QMenu *menu, const QString &subject, const QString &label)
+    {
+        for (const auto entry : menu->actions()) {
+            const auto text = entry->text();
+            const auto timestampSeparator = text.lastIndexOf(u" - "_s);
+            if (text.left(timestampSeparator) != subject) {
+                continue;
+            }
+            if (!entry->menu()) {
+                return label.isEmpty() ? entry : nullptr;
+            }
+            for (const auto action : entry->menu()->actions()) {
+                if (action->text() == label) {
+                    return action;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    static void confirmAccountRemoval()
+    {
+        const auto dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        for (const auto button : dialog->buttons()) {
+            if (dialog->buttonRole(button) == QMessageBox::YesRole) {
+                button->click();
+                return;
+            }
+        }
+        dialog->reject();
+    }
+
+    AccountState *addAccount(const QString &name)
+    {
+        const auto account = Account::create();
+        account->setUrl(QUrl(u"https://cloud.example.com"_s));
+        account->setDavUser(name);
+        account->setCapabilities({{u"activity"_s, QVariantMap{}}});
+        _activityRequestCount = 0;
+        const auto network = new FakeQNAM({});
+        network->setOverride([this, network](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (request.url().path().endsWith(u"/apps/activity/api/v2/activity"_s)) {
+                ++_activityRequestCount;
+            }
+            return new FakeErrorReply(operation, request, network, 404);
+        });
+        const auto credentials = new FakeCredentials(network);
+        credentials->setUserName(name);
+        account->setCredentials(credentials);
+        return AccountManager::instance()->addAccount(account);
+    }
+
+    Activity addShare(ActivityListModel *model, int id, const QDateTime &timestamp = QDateTime::currentDateTime()) const
+    {
+        auto share = ActivityListModelTestUtils::exampleNotificationActivity(_accountState->account()->displayName(), id);
+        share._dateTime = timestamp;
+        share._subject = u"Share %1"_s.arg(id);
+        share._objectType = u"remote_share"_s;
+        auto accept = ActivityLink{};
+        accept._label = u"Accept"_s;
+        accept._verb = "POST";
+        accept._link = u"https://cloud.example.com/ocs/v2.php/apps/files_sharing/api/v1/remote_shares/pending/%1"_s.arg(id);
+        share._links.append(accept);
+        model->addNotificationToActivityList(share);
+        return share;
+    }
+
+    enum class NotificationAction {
+        Accept,
+        Dismiss,
+    };
+    enum class Refresh {
+        Removed,
+        Moved,
+    };
+
+    static void verifyShareRequest(const QSignalSpy &requests, const Activity &share, const NotificationAction operation)
+    {
+        QCOMPARE(requests.size(), 1);
+        const auto dismiss = operation == NotificationAction::Dismiss;
+        const auto dismissUrl = u"https://cloud.example.com/ocs/v2.php/apps/notifications/api/v2/notifications/%1"_s.arg(share._id);
+        QCOMPARE(requests.first().at(1).toString(), dismiss ? dismissUrl : share._links.first()._link);
+        QCOMPARE(requests.first().at(2).toByteArray(), dismiss ? "DELETE" : "POST");
+    }
+
+    ActivityListModel *replaceAccount()
+    {
+        const auto users = UserModel::instance();
+        const auto replacement = addAccount(u"bob"_s);
+        if (!replacement || users->rowCount() != 2) {
+            return nullptr;
+        }
+        const auto replacementUser = users->user(1);
+        QTimer::singleShot(0, this, &TestTrayAccountMenuQt::confirmAccountRemoval);
+        users->removeAccount(0);
+        _accountState = replacement;
+        if (users->rowCount() != 1 || users->user(0) != replacementUser || !setConnectionStatus(ConnectionValidator::Connected)) {
+            return nullptr;
+        }
+        return replacementUser->getActivityModel();
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -82,20 +199,7 @@ private Q_SLOTS:
         QVERIFY(_configDir.isValid());
         ConfigFile::setConfDir(_configDir.path());
         Systray::instance()->create();
-        auto account = Account::create();
-        account->setUrl(QUrl(u"https://cloud.example.com"_s));
-        account->setDavUser(u"alice"_s);
-        account->setCapabilities({{u"activity"_s, QVariantMap{}}});
-        _activityRequestCount = 0;
-        const auto network = new FakeQNAM({});
-        network->setOverride([this, network](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
-            if (request.url().path().endsWith(u"/apps/activity/api/v2/activity"_s)) {
-                ++_activityRequestCount;
-            }
-            return new FakeErrorReply(operation, request, network, 404);
-        });
-        account->setCredentials(new FakeCredentials(network));
-        _accountState = AccountManager::instance()->addAccount(account);
+        _accountState = addAccount(u"alice"_s);
         QVERIFY(_accountState);
         Q_EMIT AccountManager::instance()->accountListInitialized();
         QCOMPARE(UserModel::instance()->rowCount(), 1);
@@ -383,6 +487,145 @@ private Q_SLOTS:
         menu.setStyle(&style);
         QVERIFY(QMetaObject::invokeMethod(&menu, "aboutToShow"));
         QVERIFY(!firstAction);
+    }
+
+    void notificationActionAfterRefresh_data()
+    {
+        QTest::addColumn<NotificationAction>("operation");
+        QTest::addColumn<Refresh>("refresh");
+        QTest::newRow("accept removed") << NotificationAction::Accept << Refresh::Removed;
+        QTest::newRow("dismiss removed") << NotificationAction::Dismiss << Refresh::Removed;
+        QTest::newRow("accept moved") << NotificationAction::Accept << Refresh::Moved;
+        QTest::newRow("dismiss moved") << NotificationAction::Dismiss << Refresh::Moved;
+    }
+
+    void notificationActionAfterRefresh()
+    {
+        QFETCH(const NotificationAction, operation);
+        QFETCH(const Refresh, refresh);
+        const auto dismiss = operation == NotificationAction::Dismiss;
+        const auto removed = refresh == Refresh::Removed;
+        QVERIFY(setConnectionStatus(ConnectionValidator::Connected));
+        const auto model = UserModel::instance()->user(0)->getActivityModel();
+        const auto cleanupNotifications = qScopeGuard([model] {
+            model->removeOutdatedNotifications({});
+        });
+        // Equal timestamps keep the longer title first when one title prefixes the other.
+        const auto first = addShare(model, 410);
+        const auto second = addShare(model, 41, first._dateTime);
+        const auto &target = removed ? first : second;
+
+        auto menu = QMenu{};
+        const auto submenu = prepareNotificationMenu(menu);
+        QVERIFY(submenu);
+        const auto label = dismiss ? QCoreApplication::translate("ActivityItemContent", "Dismiss") : target._links.first()._label;
+        const auto action = QPointer<QAction>(notificationAction(submenu, target._subject, label));
+        QVERIFY(action);
+
+        model->removeOutdatedNotifications({second});
+        QVERIFY(QMetaObject::invokeMethod(submenu, "aboutToShow"));
+
+        QVERIFY(action);
+        const auto requests = QSignalSpy(model, &ActivityListModel::sendNotificationRequest);
+        action->trigger();
+        if (removed) {
+            QCOMPARE(requests.size(), 0);
+            return;
+        }
+        verifyShareRequest(requests, second, operation);
+    }
+
+    void openNotificationAfterRemoval_data()
+    {
+        QTest::addColumn<bool>("hasSubmenu");
+        QTest::newRow("direct") << false;
+        QTest::newRow("submenu") << true;
+    }
+
+    void openNotificationAfterRemoval()
+    {
+        QFETCH(const bool, hasSubmenu);
+        QVERIFY(setConnectionStatus(ConnectionValidator::Connected));
+        const auto model = UserModel::instance()->user(0)->getActivityModel();
+        auto notification = ActivityListModelTestUtils::exampleNotificationActivity(_accountState->account()->displayName(), 43);
+        notification._type = Activity::OpenSettingsNotificationType;
+        if (hasSubmenu) {
+            auto link = ActivityLink{};
+            link._label = u"Review"_s;
+            link._verb = "POST";
+            link._link = u"https://cloud.example.com/review"_s;
+            notification._links.append(link);
+        }
+        model->addNotificationToActivityList(notification);
+        auto menu = QMenu{};
+        const auto submenu = prepareNotificationMenu(menu);
+        QVERIFY(submenu);
+        const auto label = hasSubmenu ? QCoreApplication::translate("TrayAccountPopup", "Open") : QString{};
+        const auto action = QPointer<QAction>(notificationAction(submenu, notification._subject, label));
+        QVERIFY(action);
+        const auto opened = QSignalSpy(Systray::instance(), &Systray::openSettings);
+        action->trigger();
+        QCOMPARE(opened.size(), 1);
+        model->removeActivityFromActivityList(notification);
+        QVERIFY(action);
+        action->trigger();
+        QCOMPARE(opened.size(), 1);
+    }
+
+    void notificationActionAfterAccountReplacement()
+    {
+        QVERIFY(setConnectionStatus(ConnectionValidator::Connected));
+        const auto users = UserModel::instance();
+        const auto original = users->user(0)->getActivityModel();
+        const auto shareRow = original->rowCount();
+        constexpr auto originalShareId = 41;
+        const auto share = addShare(original, originalShareId);
+        auto menu = QMenu{};
+        const auto submenu = prepareNotificationMenu(menu);
+        QVERIFY(submenu);
+        const auto action = QPointer<QAction>(notificationAction(submenu, share._subject, share._links.first()._label));
+        QVERIFY(action);
+
+        const auto model = replaceAccount();
+        QVERIFY(model);
+        // Earlier activity can put the original share below the first row.
+        for (auto row = model->rowCount(); row < shareRow; ++row) {
+            addShare(model, originalShareId + row + 1);
+        }
+        const auto replacementShare = addShare(model, originalShareId + shareRow + 1);
+        const auto cleanupNotifications = qScopeGuard([model] {
+            model->removeOutdatedNotifications({});
+        });
+        QVERIFY(model->rowCount() > shareRow);
+        QCOMPARE(model->activityList().at(shareRow), replacementShare);
+        const auto requests = QSignalSpy(model, &ActivityListModel::sendNotificationRequest);
+        QVERIFY(action);
+        action->trigger();
+        QCOMPARE(requests.size(), 0);
+    }
+
+    void contextMenuShowsTrayMenu()
+    {
+        const auto contextMenu = Systray::instance()->contextMenu();
+        QVERIFY(contextMenu);
+        QVERIFY(QMetaObject::invokeMethod(contextMenu, "aboutToShow"));
+        QVERIFY(accountMenu(*contextMenu));
+    }
+
+    void menuEndsWithSettingsHelpAndExit()
+    {
+        auto menu = QMenu{};
+        setupQtTrayContextMenu(&menu, Systray::instance());
+        const auto actions = menu.actions();
+        QVERIFY(actions.size() >= 3);
+        QCOMPARE(actions.at(actions.size() - 3)->text(), Systray::tr("Settings"));
+        const auto helpAction = actions.at(actions.size() - 2);
+        QCOMPARE(helpAction->text(), Systray::tr("Help"));
+        QCOMPARE(actions.last()->text(), Systray::tr("Exit %1").arg(Theme::instance()->appNameGUI()));
+
+        const auto helpSpy = QSignalSpy(Systray::instance(), &Systray::openHelp);
+        helpAction->trigger();
+        QCOMPARE(helpSpy.count(), 1);
     }
 };
 
