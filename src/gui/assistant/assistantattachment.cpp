@@ -44,12 +44,6 @@ AssistantAttachment::AssistantAttachment(const AccountPtr &account, const qint64
     });
 }
 
-AssistantAttachment::~AssistantAttachment()
-{
-    stopRequest();
-    AssistantImageProvider::remove(_previewSource);
-}
-
 QString AssistantAttachment::outputPath(const QString &action) const
 {
     return u"/ocs/v2.php/apps/assistant/api/v1/task/%1/output-file/%2/%3"_s.arg(_taskId).arg(_fileId).arg(action);
@@ -83,13 +77,18 @@ void AssistantAttachment::stopRequest()
     job->deleteLater();
 }
 
-void AssistantAttachment::cancel()
+void AssistantAttachment::resetPreview()
 {
     _deadline.stop();
     stopRequest();
     AssistantImageProvider::remove(_previewSource);
     _previewSource.clear();
     _loading = false;
+}
+
+void AssistantAttachment::cancel()
+{
+    resetPreview();
     Q_EMIT changed();
 }
 

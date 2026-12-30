@@ -7,8 +7,11 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QTimer>
 #include <QUrl>
+
+#include <functional>
 
 namespace OCC
 {
@@ -27,7 +30,6 @@ class AssistantAttachment final : public QObject
 
 public:
     explicit AssistantAttachment(const AccountPtr &account, qint64 fileId, qint64 taskId, QObject *parent = nullptr);
-    ~AssistantAttachment() override;
 
     [[nodiscard]] QString name() const
     {
@@ -63,6 +65,7 @@ private:
     void loadPreview();
     void finishPreview(const QByteArray &data);
     void stopRequest();
+    void resetPreview();
     [[nodiscard]] QString outputPath(const QString &action) const;
 
     AccountPtr _account;
@@ -77,6 +80,9 @@ private:
     bool _loading = false;
     bool _previewFailed = false;
 
-    Q_DISABLE_COPY_MOVE(AssistantAttachment)
+    // Run before the request and preview members are destroyed.
+    QScopeGuard<std::function<void()>> _cleanup{[this] {
+        resetPreview();
+    }};
 };
 }
