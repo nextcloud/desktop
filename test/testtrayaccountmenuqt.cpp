@@ -288,9 +288,7 @@ private Q_SLOTS:
         QCOMPARE(popup.size(), popupSubject.isEmpty() ? 0 : 1);
         if (!popupSubject.isEmpty()) {
             QCOMPARE(popup.constFirst().first().toString(), popupSubject);
-            if (!showChat && otherCount == 1) {
-                QCOMPARE(popup.constFirst().at(1).toString(), u"Test account"_s);
-            }
+            QVERIFY(popup.constFirst().at(1).toString().isEmpty());
         }
         QCOMPARE(model->rowCount(), chatCount + otherCount);
 
