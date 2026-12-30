@@ -474,6 +474,14 @@ private Q_SLOTS:
         reply.insert(u"sessionAgencyPendingActions"_s, u"invalid"_s);
         QTest::newRow("generation-actions") << true << ocsResponse(reply);
         QTest::newRow("generation-array") << true << QJsonDocument{QJsonArray{}};
+
+        const auto action = QJsonObject{{u"name"_s, u"Create event"_s}, {u"args"_s, QJsonObject{}}};
+        reply.insert(u"sessionAgencyPendingActions"_s, QJsonArray{action});
+        reply.remove(u"content"_s);
+        QTest::newRow("pending-actions-missing-content") << true << ocsResponse(reply);
+        auto human = message(2, 42, u"human"_s, u"Unexpected reply"_s);
+        human.insert(u"sessionAgencyPendingActions"_s, QJsonArray{action});
+        QTest::newRow("pending-actions-wrong-role") << true << ocsResponse(human);
     }
 
     void malformedActionStateBlocksSubmission()
