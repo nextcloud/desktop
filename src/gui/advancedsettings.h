@@ -32,7 +32,9 @@ public Q_SLOTS:
     void slotStyleChanged();
 
 private Q_SLOTS:
-    void saveMiscSettings();
+    void saveFolderLimitSettings();
+    void saveExternalStorageSetting();
+    void saveMoveToTrashSetting();
     void slotShowInExplorerNavigationPane(bool checked);
     void slotIgnoreFilesEditor();
     void slotCreateDebugArchive();

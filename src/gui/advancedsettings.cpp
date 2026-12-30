@@ -231,12 +231,12 @@ AdvancedSettings::AdvancedSettings(QWidget *parent)
     advancedActionsLabel->setObjectName(QLatin1String("advancedActionsLabel"));
     _ui->advancedActionsLayout->insertWidget(0, advancedActionsLabel);
 
-    connect(_ui->newFolderLimitCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
-    connect(_ui->newFolderLimitSpinBox, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, &AdvancedSettings::saveMiscSettings);
-    connect(_ui->existingFolderLimitCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
-    connect(_ui->stopExistingFolderNowBigSyncCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
-    connect(_ui->newExternalStorage, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
-    connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMiscSettings);
+    connect(_ui->newFolderLimitCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveFolderLimitSettings);
+    connect(_ui->newFolderLimitSpinBox, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, &AdvancedSettings::saveFolderLimitSettings);
+    connect(_ui->existingFolderLimitCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveFolderLimitSettings);
+    connect(_ui->stopExistingFolderNowBigSyncCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveFolderLimitSettings);
+    connect(_ui->newExternalStorage, &QAbstractButton::toggled, this, &AdvancedSettings::saveExternalStorageSetting);
+    connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::saveMoveToTrashSetting);
     connect(_ui->moveFilesToTrashCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(FolderMan::instance(), &FolderMan::folderListChanged, this, &AdvancedSettings::updateMoveFilesToTrashVfsWarningVisibility);
     connect(_ui->showInExplorerNavigationPaneCheckBox, &QAbstractButton::toggled, this, &AdvancedSettings::slotShowInExplorerNavigationPane);
@@ -349,7 +349,7 @@ void AdvancedSettings::loadMiscSettings()
     updatePollIntervalVisibility();
 }
 
-void AdvancedSettings::saveMiscSettings()
+void AdvancedSettings::saveFolderLimitSettings()
 {
     if (_currentlyLoading) {
         return;
@@ -361,19 +361,9 @@ void AdvancedSettings::saveMiscSettings()
     const auto existingFolderLimitEnabled = newFolderLimitEnabled && _ui->existingFolderLimitCheckBox->isChecked();
     const auto stopSyncingExistingFoldersOverLimit = existingFolderLimitEnabled && _ui->stopExistingFolderNowBigSyncCheckBox->isChecked();
 
-    // Only changed controls are written. Persisting every key would turn a server default
-    // into a user value as soon as any control on the page is toggled.
-    const auto moveToTrash = _ui->moveFilesToTrashCheckBox->isChecked();
-    if (cfgFile.moveToTrash() != moveToTrash) {
-        cfgFile.setMoveToTrash(moveToTrash);
-    }
     const auto folderSizeLimit = static_cast<qint64>(_ui->newFolderLimitSpinBox->value());
     if (cfgFile.newBigFolderSizeLimit() != qMakePair(newFolderLimitEnabled, folderSizeLimit)) {
         cfgFile.setNewBigFolderSizeLimit(newFolderLimitEnabled, folderSizeLimit);
-    }
-    const auto confirmExternalStorage = _ui->newExternalStorage->isChecked();
-    if (cfgFile.confirmExternalStorage() != confirmExternalStorage) {
-        cfgFile.setConfirmExternalStorage(confirmExternalStorage);
     }
     if (cfgFile.notifyExistingFoldersOverLimit() != existingFolderLimitEnabled) {
         cfgFile.setNotifyExistingFoldersOverLimit(existingFolderLimitEnabled);
@@ -388,6 +378,32 @@ void AdvancedSettings::saveMiscSettings()
                                                           && !cfgFile.isEnforced(QLatin1String(ConfigFile::stopSyncingExistingFoldersOverLimitC)));
     _ui->stopExistingFolderNowBigSyncLabel->setEnabled(existingFolderLimitEnabled
                                                        && !cfgFile.isEnforced(QLatin1String(ConfigFile::stopSyncingExistingFoldersOverLimitC)));
+}
+
+void AdvancedSettings::saveExternalStorageSetting()
+{
+    if (_currentlyLoading) {
+        return;
+    }
+
+    ConfigFile cfgFile;
+    const auto confirmExternalStorage = _ui->newExternalStorage->isChecked();
+    if (cfgFile.confirmExternalStorage() != confirmExternalStorage) {
+        cfgFile.setConfirmExternalStorage(confirmExternalStorage);
+    }
+}
+
+void AdvancedSettings::saveMoveToTrashSetting()
+{
+    if (_currentlyLoading) {
+        return;
+    }
+
+    ConfigFile cfgFile;
+    const auto moveToTrash = _ui->moveFilesToTrashCheckBox->isChecked();
+    if (cfgFile.moveToTrash() != moveToTrash) {
+        cfgFile.setMoveToTrash(moveToTrash);
+    }
 }
 
 void AdvancedSettings::slotShowInExplorerNavigationPane(bool checked)
