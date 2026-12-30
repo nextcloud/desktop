@@ -427,6 +427,10 @@ private Q_SLOTS:
 
         action.insert(u"args"_s, QJsonObject{{u"title"_s, u"Budget"_s}});
         fixture.deliverPendingActions(removed ? QJsonArray{} : QJsonArray{action});
+        if (!removed) {
+            fixture.controller.submitQuestion(u"Another question"_s);
+            QCOMPARE(fixture.client->createChatMessageCount, 0);
+        }
         QVERIFY(!fixture.controller.requestInProgress());
         QVERIFY(!fixture.controller.error().isEmpty());
         QVERIFY(fixture.controller.pendingActions().isEmpty());
@@ -483,6 +487,14 @@ private Q_SLOTS:
         QCOMPARE(fixture.client->chatSessionCheckCount, 2);
         QCOMPARE(fixture.client->createChatMessageCount, 0);
         QCOMPARE(fixture.client->generateChatSessionCount, 0);
+
+        fixture.controller.submitQuestion(u"Another question"_s);
+        QCOMPARE(fixture.client->createChatMessageCount, 0);
+        fixture.controller.selectChatConversation(42);
+        fixture.client->deliverChatMessages(fixture.client->lastChatMessagesGeneration, humanMessageResponse(42));
+        fixture.deliverPendingActions({});
+        fixture.controller.submitQuestion(u"Another question"_s);
+        QCOMPARE(fixture.client->createChatMessageCount, 1);
     }
 
     void actionFailureDoesNotReplayDecision_data()

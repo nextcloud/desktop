@@ -310,6 +310,23 @@ Item {
             verify(!assistantTestSetup.controller.requestInProgress)
         }
 
+        function test_failedActionRefreshKeepsDraftUntilReload() {
+            const window = createAssistantWindow()
+            assistantTestSetup.completeChatLoad()
+            assistantTestSetup.seedPendingActions()
+            const input = findChild(window, "assistantQuestionInput")
+            const send = findChild(window, "assistantSendButton")
+            input.text = "Another question"
+            mouseClick(findChild(window, "assistantConfirmActionsButton"))
+            assistantTestSetup.failActionRefresh()
+            verify(!send.enabled)
+            input.accepted()
+            compare(input.text, "Another question")
+
+            assistantTestSetup.selectConversationAndCompleteMessages()
+            verify(send.enabled)
+        }
+
         function test_invalidActionCannotBeConfirmed() {
             const window = createAssistantWindow()
             assistantTestSetup.completeChatLoad()

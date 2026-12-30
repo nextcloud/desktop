@@ -258,6 +258,11 @@ public:
         return decision.has_value() ? QVariant{*decision} : QVariant{};
     }
 
+    Q_INVOKABLE void failActionRefresh()
+    {
+        _client->deliverChatSessionCheck(_client->lastChatSessionCheckGeneration, {}, 500);
+    }
+
     Q_INVOKABLE void completeActionReply()
     {
         _client->deliverChatSessionCheck(_client->lastChatSessionCheckGeneration, _pendingSession);
