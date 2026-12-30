@@ -129,7 +129,6 @@ AssistantMessageModel::Item AssistantMessageModel::itemFromJson(const QJsonObjec
         attachments.append(QVariantMap{
             {u"fileId"_s, fileId},
             {u"taskId"_s, taskId},
-            {u"type"_s, attachment.value("type"_L1).toString()},
         });
     }
     return {

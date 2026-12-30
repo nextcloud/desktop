@@ -211,7 +211,7 @@ QVariantList AssistantController::chatAttachments(const QString &text, const QVa
         const auto row = fileRows.value(fileId, -1);
         if (row < 0) {
             fileRows.insert(fileId, result.size());
-            result.append(QVariantMap{{u"fileId"_s, fileId}, {u"taskId"_s, taskId}, {u"type"_s, u"File"_s}});
+            result.append(QVariantMap{{u"fileId"_s, fileId}, {u"taskId"_s, taskId}});
             continue;
         }
         if (auto attachment = result.at(row).toMap(); taskId > 0 && attachment.value(u"taskId"_s, -1).toLongLong() <= 0) {

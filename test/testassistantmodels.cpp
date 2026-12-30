@@ -145,7 +145,8 @@ private Q_SLOTS:
         QCOMPARE(attachments[0].toMap().value(u"taskId"_s).toLongLong(), 42);
         QCOMPARE(attachments[1].toMap().value(u"fileId"_s).toLongLong(), 12);
         QCOMPARE(attachments[1].toMap().value(u"taskId"_s).toLongLong(), 43);
-        QCOMPARE(attachments[2].toMap().value(u"type"_s).toString(), u"Audio"_s);
+        const auto audio = QVariantMap{{u"fileId"_s, 13}, {u"taskId"_s, 42}};
+        QCOMPARE(attachments[2].toMap(), audio);
 
         auto human = response;
         human.insert(u"role"_s, u"human"_s);
