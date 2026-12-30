@@ -957,16 +957,15 @@ void AssistantController::slotChatGenerationChecked(quint64 requestGeneration, c
     }
 
     const auto actions = pendingActionsFromResponse(response);
-    if (!actions) {
-        setPendingActions(std::nullopt);
-        requestFailed(u"checkChatGenerationResponse"_s, statusCode);
-        return;
-    }
     const auto message = response.object();
-    if (message.value("role"_L1).toString() != "assistant"_L1 || !message.value("content"_L1).isString()) {
-        const auto decisionInFlight = _actionDecisionInFlight;
-        requestFailed(QStringLiteral("checkChatGenerationResponse"), statusCode);
-        setShowRetryResponseGeneration(!decisionInFlight && _messages.lastMessageIsHuman());
+    const auto validMessage = message.value("role"_L1).toString() == "assistant"_L1 && message.value("content"_L1).isString();
+    if (!actions || !validMessage) {
+        if (!actions || !actions->isEmpty()) {
+            setPendingActions(std::nullopt);
+        }
+        const auto canRetry = !_actionDecisionInFlight && !chatSubmissionBlocked() && _messages.lastMessageIsHuman();
+        requestFailed(u"checkChatGenerationResponse"_s, statusCode);
+        setShowRetryResponseGeneration(canRetry);
         return;
     }
     _actionDecisionInFlight = false;
