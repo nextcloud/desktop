@@ -1142,9 +1142,13 @@ OCC::Result<void, QString> OCC::CfApiWrapper::createPlaceholderInfo(const QStrin
     }
 
     qCDebug(lcCfApiWrapper) << "CfCreatePlaceholders" << path << modtime;
-    const qint64 result = CfCreatePlaceholders(localBasePath.data(), &cloudEntry, 1, CF_CREATE_FLAG_NONE, nullptr);
+    unsigned long placeholdersProcessed = 0;
+    const qint64 result = CfCreatePlaceholders(localBasePath.data(), &cloudEntry, 1, CF_CREATE_FLAG_NONE, &placeholdersProcessed);
     if (result != S_OK) {
-        qCWarning(lcCfApiWrapper) << "Couldn't create placeholder info for" << path << ":" << QString::fromWCharArray(_com_error(result).ErrorMessage());
+        qCWarning(lcCfApiWrapper) << "Couldn't create placeholder info for" << path << ":" << Qt::hex << result << ":"
+                                  << QString::fromWCharArray(_com_error(result).ErrorMessage()) << "processed items:" << placeholdersProcessed;
+        qCWarning(lcCfApiWrapper) << "single file error" << Qt::hex << cloudEntry.Result
+                                  << QString::fromWCharArray(_com_error(cloudEntry.Result).ErrorMessage());
         return {"Couldn't create placeholder info"};
     }
 
