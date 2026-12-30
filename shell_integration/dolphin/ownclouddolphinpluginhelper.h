@@ -5,21 +5,25 @@
  */
 
 #pragma once
-#include <QObject>
+#include "config.h"
+#include "ownclouddolphinpluginhelper_export.h"
 #include <QBasicTimer>
 #include <QLocalSocket>
+#include <QObject>
 #include <QRegularExpression>
-#include "ownclouddolphinpluginhelper_export.h"
-#include "config.h"
 
-class OWNCLOUDDOLPHINPLUGINHELPER_EXPORT OwncloudDolphinPluginHelper : public QObject {
+class OWNCLOUDDOLPHINPLUGINHELPER_EXPORT OwncloudDolphinPluginHelper : public QObject
+{
     Q_OBJECT
 public:
     static OwncloudDolphinPluginHelper *instance();
 
     [[nodiscard]] bool isConnected() const;
     void sendCommand(const char *data);
-    [[nodiscard]] QVector<QString> paths() const { return _paths; }
+    [[nodiscard]] QVector<QString> paths() const
+    {
+        return _paths;
+    }
 
     [[nodiscard]] QString contextMenuTitle() const
     {
@@ -34,16 +38,25 @@ public:
         return _strings.value(QStringLiteral("CONTEXT_MENU_ICON"), QStringLiteral(APPLICATION_ICON_NAME));
     }
 
-    [[nodiscard]] QString copyPrivateLinkTitle() const { return _strings[QStringLiteral("COPY_PRIVATE_LINK_MENU_TITLE")]; }
-    [[nodiscard]] QString emailPrivateLinkTitle() const { return _strings[QStringLiteral("EMAIL_PRIVATE_LINK_MENU_TITLE")]; }
+    [[nodiscard]] QString copyPrivateLinkTitle() const
+    {
+        return _strings[QStringLiteral("COPY_PRIVATE_LINK_MENU_TITLE")];
+    }
+    [[nodiscard]] QString emailPrivateLinkTitle() const
+    {
+        return _strings[QStringLiteral("EMAIL_PRIVATE_LINK_MENU_TITLE")];
+    }
 
-    QByteArray version() { return _version; }
+    QByteArray version()
+    {
+        return _version;
+    }
 
 Q_SIGNALS:
     void commandRecieved(const QByteArray &cmd);
 
 protected:
-    void timerEvent(QTimerEvent*) override;
+    void timerEvent(QTimerEvent *) override;
 
 private:
     OwncloudDolphinPluginHelper();

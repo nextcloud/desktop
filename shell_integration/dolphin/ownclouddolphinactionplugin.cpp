@@ -4,26 +4,28 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#include <KPluginFactory>
+#include "ownclouddolphinpluginhelper.h"
 #include <KAbstractFileItemActionPlugin>
-#include <QtNetwork/QLocalSocket>
 #include <KFileItem>
 #include <KFileItemListProperties>
+#include <KPluginFactory>
 #include <QAction>
-#include <QMenu>
 #include <QDir>
-#include <QTimer>
 #include <QEventLoop>
-#include "ownclouddolphinpluginhelper.h"
+#include <QMenu>
+#include <QTimer>
+#include <QtNetwork/QLocalSocket>
 
 class OwncloudDolphinPluginAction : public KAbstractFileItemActionPlugin
 {
     Q_OBJECT
 public:
-    explicit OwncloudDolphinPluginAction(QObject* parent, const QList<QVariant>&)
-        : KAbstractFileItemActionPlugin(parent) { }
+    explicit OwncloudDolphinPluginAction(QObject *parent, const QList<QVariant> &)
+        : KAbstractFileItemActionPlugin(parent)
+    {
+    }
 
-    QList<QAction*> actions(const KFileItemListProperties& fileItemInfos, QWidget* parentWidget) override
+    QList<QAction *> actions(const KFileItemListProperties &fileItemInfos, QWidget *parentWidget) override
     {
         auto helper = OwncloudDolphinPluginHelper::instance();
         if (!helper->isConnected() || !fileItemInfos.isLocal()) {
@@ -81,12 +83,11 @@ public:
             delete menu;
             return {};
         }
-        
+
         menu->setTitle(helper->contextMenuTitle());
         menu->setIcon(QIcon::fromTheme(helper->contextMenuIconName()));
-        return { menu->menuAction() };
+        return {menu->menuAction()};
     }
-
 
     QList<QAction *> legacyActions(const KFileItemListProperties &fileItemInfos, QWidget *parentWidget)
     {
@@ -120,9 +121,8 @@ public:
                 helper->sendCommand(QByteArray("EMAIL_PRIVATE_LINK:" + localFile.toUtf8() + "\n").constData());
             });
         }
-        return { menuaction };
+        return {menuaction};
     }
-
 };
 
 K_PLUGIN_CLASS_WITH_JSON(OwncloudDolphinPluginAction, APPLICATION_EXECUTABLE "dolphinactionplugin.json")

@@ -4,13 +4,13 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include "ownclouddolphinpluginhelper.h"
+#include <QFile>
+#include <QStandardPaths>
 #include <QtNetwork/QLocalSocket>
 #include <qcoreevent.h>
-#include <QStandardPaths>
-#include <QFile>
-#include "ownclouddolphinpluginhelper.h"
 
-OwncloudDolphinPluginHelper* OwncloudDolphinPluginHelper::instance()
+OwncloudDolphinPluginHelper *OwncloudDolphinPluginHelper::instance()
 {
     static OwncloudDolphinPluginHelper self;
     return &self;
@@ -38,7 +38,7 @@ bool OwncloudDolphinPluginHelper::isConnected() const
     return _socket.state() == QLocalSocket::ConnectedState;
 }
 
-void OwncloudDolphinPluginHelper::sendCommand(const char* data)
+void OwncloudDolphinPluginHelper::sendCommand(const char *data)
 {
     _socket.write(data);
     _socket.flush();
@@ -55,10 +55,8 @@ void OwncloudDolphinPluginHelper::tryConnect()
     if (_socket.state() != QLocalSocket::UnconnectedState) {
         return;
     }
-    
-    QString socketPath = QStandardPaths::locate(QStandardPaths::RuntimeLocation,
-                                                QStringLiteral(APPLICATION_SHORTNAME),
-                                                QStandardPaths::LocateDirectory);
+
+    QString socketPath = QStandardPaths::locate(QStandardPaths::RuntimeLocation, QStringLiteral(APPLICATION_SHORTNAME), QStandardPaths::LocateDirectory);
     if (socketPath.isEmpty()) {
         return;
     }

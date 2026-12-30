@@ -9,16 +9,17 @@
 
 #include <QBitArray>
 #include <QIODevice>
-#include <QPointer>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QTimer>
 #include <QLoggingCategory>
+#include <QPointer>
+#include <QTimer>
 
 #include <functional>
 #include <memory>
 
-namespace OCC {
+namespace OCC
+{
 
 class BloomFilter
 {
@@ -122,7 +123,10 @@ public:
 
     void resolve(const QJsonObject &response);
 
-    const QJsonObject &arguments() { return _arguments; }
+    const QJsonObject &arguments()
+    {
+        return _arguments;
+    }
 
     void reject(const QString &response);
 

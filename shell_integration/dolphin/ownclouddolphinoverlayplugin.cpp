@@ -4,13 +4,13 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include "ownclouddolphinpluginhelper.h"
+#include <KFileItem>
 #include <KOverlayIconPlugin>
 #include <KPluginFactory>
-#include <QtNetwork/QLocalSocket>
-#include <KFileItem>
 #include <QDir>
 #include <QTimer>
-#include "ownclouddolphinpluginhelper.h"
+#include <QtNetwork/QLocalSocket>
 
 class OwncloudDolphinPlugin : public KOverlayIconPlugin
 {
@@ -21,14 +21,14 @@ class OwncloudDolphinPlugin : public KOverlayIconPlugin
     StatusMap m_status;
 
 public:
-
-    OwncloudDolphinPlugin() {
+    OwncloudDolphinPlugin()
+    {
         auto helper = OwncloudDolphinPluginHelper::instance();
-        QObject::connect(helper, &OwncloudDolphinPluginHelper::commandRecieved,
-                         this, &OwncloudDolphinPlugin::slotCommandRecieved);
+        QObject::connect(helper, &OwncloudDolphinPluginHelper::commandRecieved, this, &OwncloudDolphinPlugin::slotCommandRecieved);
     }
 
-    QStringList getOverlays(const QUrl& url) override {
+    QStringList getOverlays(const QUrl &url) override
+    {
         auto helper = OwncloudDolphinPluginHelper::instance();
         if (!helper->isConnected()) {
             return QStringList();
@@ -43,13 +43,14 @@ public:
 
         StatusMap::iterator it = m_status.find(localFile);
         if (it != m_status.constEnd()) {
-            return  overlaysForString(*it);
+            return overlaysForString(*it);
         }
         return QStringList();
     }
 
 private:
-    QStringList overlaysForString(const QByteArray &status) {
+    QStringList overlaysForString(const QByteArray &status)
+    {
         QStringList r;
         if (status.startsWith("NOP")) {
             return r;
@@ -75,8 +76,8 @@ private:
         return r;
     }
 
-    void slotCommandRecieved(const QByteArray &line) {
-
+    void slotCommandRecieved(const QByteArray &line)
+    {
         QList<QByteArray> tokens = line.split(':');
         if (tokens.count() < 3) {
             return;
