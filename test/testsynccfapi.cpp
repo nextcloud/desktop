@@ -2110,6 +2110,22 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.syncOnce());
         QCOMPARE(completeSpy.size(), 0);
     }
+
+    void testReplacedVirtualFileChangedOnServer()
+    {
+        FakeFolder fakeFolder{FileInfo{}};
+        setupVfs(fakeFolder);
+
+        fakeFolder.remoteModifier().insert("file");
+        QVERIFY(fakeFolder.syncOnce());
+
+        fakeFolder.localModifier().remove("file");
+        fakeFolder.localModifier().insert("file", 10);
+        QVERIFY(fakeFolder.syncOnce());
+
+        fakeFolder.remoteModifier().appendByte("file");
+        QVERIFY(fakeFolder.syncOnce());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestSyncCfApi)
