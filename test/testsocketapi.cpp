@@ -68,6 +68,24 @@ class TestSocketApi : public QObject
         client.write(command + ':' + QJsonDocument{message}.toJson(QJsonDocument::Compact) + '\n');
     }
 
+    /** Returns the arguments of the reply to a request to dehydrate a file. */
+    static QJsonObject requestDehydration(const QString &root, const QString &name = u"A/a1"_s)
+    {
+        const auto prefix = "V2/DEHYDRATE_FILE_RESULT:"_ba;
+        QLocalSocket client;
+        client.connectToServer(FolderMan::instance()->socketApi()->socketPath());
+        sendFileCommand(client, "V2/DEHYDRATE_FILE"_ba, root, name);
+        // Status updates for the file browser may arrive before the reply.
+        while (QTest::qWaitFor([&client] {
+            return client.canReadLine();
+        })) {
+            if (const auto line = client.readLine(); line.startsWith(prefix)) {
+                return QJsonDocument::fromJson(line.mid(prefix.size())).object()["arguments"_L1].toObject();
+            }
+        }
+        return {};
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -102,6 +120,80 @@ private Q_SLOTS:
         QCOMPARE(client.write(remainder), remainder.size());
         QTRY_VERIFY(client.canReadLine());
         QCOMPARE(client.readLine(), version);
+    }
+
+    void permitsToDehydrateOnlySyncedFiles_data()
+    {
+        using Change = std::function<void(const QString &path, SyncJournalFileRecord &record)>;
+        QTest::addColumn<Change>("change");
+        QTest::addColumn<QString>("status");
+
+        QTest::newRow("synced") << Change{[](const auto &, auto &) { }} << u"OK"_s;
+        QTest::newRow("size differs") << Change{[](const auto &, auto &record) {
+            ++record._fileSize;
+        }} << u"REFUSED"_s;
+        QTest::newRow("modification time differs") << Change{[](const auto &, auto &record) {
+            ++record._modtime;
+        }} << u"REFUSED"_s;
+        QTest::newRow("size differs, without a valid time") << Change{[](const auto &path, auto &record) {
+            ++record._fileSize;
+            FileSystem::setModTime(path, 0);
+        }} << u"REFUSED"_s;
+        QTest::newRow("already virtual") << Change{[](const auto &, auto &record) {
+            record._type = ItemTypeVirtualFile;
+        }} << u"REFUSED"_s;
+        QTest::newRow("other file") << Change{[](const auto &, auto &record) {
+            record._fileId = "other"_ba;
+        }} << u"REFUSED"_s;
+        QTest::newRow("end-to-end encrypted") << Change{[](const auto &, auto &record) {
+            record._e2eEncryptionStatus = SyncJournalFileRecord::EncryptionStatus::EncryptedMigratedV2_0;
+        }} << u"REFUSED"_s;
+    }
+
+    void permitsToDehydrateOnlySyncedFiles()
+    {
+        QFETCH(const std::function<void(const QString &, SyncJournalFileRecord &)>, change);
+        QFETCH(const QString, status);
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        const auto folder = addSyncedFolder(fakeFolder);
+        QVERIFY(folder);
+
+        auto record = journalRecord(folder, u"A/a1"_s);
+        change(fakeFolder.localPath() + u"A/a1"_s, record);
+        QVERIFY(folder->journalDb()->setFileRecord(record));
+
+        const auto expected = QJsonObject{{u"status"_s, status}};
+        QCOMPARE(requestDehydration(fakeFolder.localPath()), expected);
+    }
+
+    void refusesToDehydrateFilesThatAreNotUploaded()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        QVERIFY(addSyncedFolder(fakeFolder));
+
+        QCOMPARE(requestDehydration(fakeFolder.localPath(), u"A/a2"_s)["status"_L1], u"REFUSED"_s);
+    }
+
+    void reportsThatNothingCanBeDehydrated()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        const auto folder = addSyncedFolder(fakeFolder);
+        QVERIFY(folder);
+
+        QVERIFY(requestDehydration(u"/unknown/"_s).contains("error"_L1));
+
+        fakeFolder.accountState().setStateForTesting(AccountState::Disconnected);
+        QVERIFY(requestDehydration(fakeFolder.localPath()).contains("error"_L1));
+        fakeFolder.accountState().setStateForTesting(AccountState::Connected);
+        QCOMPARE(requestDehydration(fakeFolder.localPath())["status"_L1], u"OK"_s);
+
+        fakeFolder.setServerOverride([&](const auto operation, const auto &request, auto) {
+            constexpr auto LongerThanTheRequest = 10000;
+            return new DelayedReply<FakePropfindReply>{LongerThanTheRequest, fakeFolder.remoteModifier(), operation, request, &fakeFolder.syncEngine()};
+        });
+        folder->startSync();
+        QTRY_VERIFY(folder->isSyncRunning());
+        QVERIFY(requestDehydration(fakeFolder.localPath()).contains("error"_L1));
     }
 
     void recordsOnlyDehydratedFiles()

@@ -155,6 +155,13 @@ private:
     Q_INVOKABLE void command_FILES_GOVERNANCE_LABELS(const QString &localFile, OCC::SocketListener *listener);
     Q_INVOKABLE void command_V2_HYDRATE_FILE(const QSharedPointer<SocketApiJobV2> &job) const;
 
+    /**
+     * Tell openVFS whether it may dehydrate a file.
+     *
+     * Replies with an error if no file can be dehydrated at the moment.
+     */
+    Q_INVOKABLE void command_V2_DEHYDRATE_FILE(const QSharedPointer<SocketApiJobV2> &job) const;
+
     /** Record in the journal that openVFS dehydrated a file. Sends no reply. */
     Q_INVOKABLE void command_V2_DEHYDRATE_FILE_COMPLETION(const QSharedPointer<SocketApiJobV2> &job) const;
 
