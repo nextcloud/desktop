@@ -56,13 +56,14 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         }
 
         let allowsModifications = lockStateAllowsModifications
+        let canDelete = permissions.contains("D")
         // Deleting a pending conflict copy only discards the synthetic local item.
-        if metadata.isPendingConflictCopy || (allowsModifications && permissions.contains("D")) {
+        if metadata.isPendingConflictCopy || (allowsModifications && canDelete) {
             capabilities.insert(.allowsDeleting)
         }
 
         if allowsModifications {
-            if remoteSupportsTrash, !metadata.isPendingConflictCopy, !isLockFileName(filename) {
+            if remoteSupportsTrash, canDelete, !metadata.isPendingConflictCopy, !isLockFileName(filename) {
                 capabilities.insert(.allowsTrashing)
             }
 
