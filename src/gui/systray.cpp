@@ -29,6 +29,7 @@
 #include <QEvent>
 #include <QGuiApplication>
 #include <QMenu>
+#include <QMetaObject>
 #include <QMouseEvent>
 #include <QNetworkDiskCache>
 #include <QPointer>
@@ -262,6 +263,10 @@ void Systray::showActivitiesWindow(int userIndex)
         const auto syncStatusModel = qvariant_cast<SyncStatusSummary *>(existingWindow->property("syncStatusModel"));
         if (syncStatusModel) {
             syncStatusModel->loadForAccount(accountState);
+        }
+        if (existingWindow->isVisible()) {
+            // An explicit tray open still starts at the top. Hidden windows reset when shown.
+            QMetaObject::invokeMethod(existingWindow.data(), "resetActivityList");
         }
         positionWindowAtScreenCenter(existingWindow.data());
         existingWindow->show();

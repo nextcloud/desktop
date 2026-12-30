@@ -5,7 +5,6 @@
 
 import QtQuick
 import QtTest
-import QtQuick.Window
 
 import "../../../src/gui/activity/qml"
 
@@ -14,14 +13,6 @@ Item {
 
     width: 200
     height: 100
-
-    Window {
-        id: focusStealingWindow
-
-        width: 100
-        height: 100
-        flags: Qt.Tool
-    }
 
     QtObject {
         id: fakeActivityModel
@@ -66,6 +57,12 @@ Item {
         property var activityListView
         property var newActivitiesButtonLoader
 
+        SignalSpy {
+            id: windowActivationSpy
+            target: testCase.activitiesWindow
+            signalName: "activeChanged"
+        }
+
         function init()
         {
             activitiesWindow = createTemporaryObject(activitiesWindowComponent, testRoot);
@@ -83,11 +80,6 @@ Item {
             tryCompare(activityListView, "count", fakeActivityModel.count);
             activityListView.forceLayout();
             tryVerify(() => activityListView.contentHeight > activityListView.height);
-        }
-
-        function cleanup()
-        {
-            focusStealingWindow.hide();
         }
 
         function positionAtEnd()
@@ -110,25 +102,28 @@ Item {
             tryCompare(activityList, "atYBeginning", true);
         }
 
-        function test_activationResetsViewport()
+        function test_activationNotificationPreservesViewport()
         {
-            positionAtEnd();
-
-            focusStealingWindow.show();
-            tryCompare(focusStealingWindow, "visible", true);
-            tryCompare(focusStealingWindow, "active", true);
-
-            if (activitiesWindow.active) {
-                skip("The test platform does not transfer activation between windows");
-                return;
-            }
-
-            tryCompare(activitiesWindow, "active", false);
-
             activitiesWindow.requestActivate();
             tryCompare(activitiesWindow, "active", true);
-            compare(activityListView.currentIndex, -1);
-            tryCompare(activityList, "atYBeginning", true);
+            positionAtEnd();
+
+            fakeActivityModel.interactiveActivityReceived();
+            tryCompare(newActivitiesButtonLoader, "active", true);
+            const startY = activityListView.contentY;
+            const startIndex = activityListView.currentIndex;
+
+            // Simulate regaining focus while still visible without requiring a second
+            // native window to take activation on the test platform.
+            windowActivationSpy.clear();
+            verify(activitiesWindow.active);
+            activitiesWindow.activeChanged();
+
+            compare(windowActivationSpy.count, 1);
+            verify(activitiesWindow.visible);
+            compare(activityListView.contentY, startY);
+            compare(activityListView.currentIndex, startIndex);
+            verify(newActivitiesButtonLoader.active);
         }
 
         function test_highlightIsHiddenWithoutCurrentItem()
