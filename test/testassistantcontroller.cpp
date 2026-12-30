@@ -539,10 +539,8 @@ private Q_SLOTS:
         QCOMPARE(fixture.client->createChatMessageCount, 1);
         QCOMPARE(fixture.client->generateChatSessionCount, 1);
         fixture.controller.submitQuestion(u"Change the title"_s);
-        generation = fixture.client->lastChatMessageCreateGeneration;
-        fixture.client->deliverChatMessageCreated(generation, QJsonDocument{message(3, 42, u"human"_s, u"Change the title"_s)});
-        QCOMPARE(fixture.client->lastAgencyConfirm, -1);
-        QVERIFY(fixture.controller.pendingActions().isEmpty());
+        QCOMPARE(fixture.client->createChatMessageCount, 1);
+        QCOMPARE(fixture.controller.pendingActions(), actions.toVariantList());
     }
 
     void actionDecisionsStayHiddenAfterReload_data()

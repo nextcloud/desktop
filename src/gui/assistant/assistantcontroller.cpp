@@ -514,7 +514,7 @@ void AssistantController::retryResponseGeneration()
 void AssistantController::submitQuestion(const QString &question)
 {
     const auto trimmedQuestion = question.trimmed();
-    if (trimmedQuestion.isEmpty()) {
+    if (trimmedQuestion.isEmpty() || !_pendingActions.isEmpty()) {
         return;
     }
     if (!_account->capabilities().ncAssistantEnabled()) {

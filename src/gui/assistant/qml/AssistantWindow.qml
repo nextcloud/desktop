@@ -26,6 +26,7 @@ WizardStyledWindow {
         && assistantController.accountConnected
     readonly property bool canSend: canUseAssistant
         && !assistantController.requestInProgress
+        && assistantController.pendingActions.length === 0
         && assistantController.selectedTaskTypeId.length > 0
         && assistantQuestionInput.text.trim().length > 0
 
