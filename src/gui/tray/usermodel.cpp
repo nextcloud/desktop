@@ -542,7 +542,7 @@ void User::showDesktopNotification(const ActivityList &activityList)
     const Activity *firstPopup = nullptr;
     int popupCount = 0;
     for (const auto &activity : activityList) {
-        if (!showChat && activity._objectType == QStringLiteral("chat")) {
+        if (!showChat && activity._objectType == u"chat"_s) {
             continue;
         }
         if (!firstPopup) {
