@@ -110,7 +110,6 @@ WizardStyledWindow {
             }
 
             Loader {
-                id: assistantViewLoader
                 objectName: "assistantViewLoader"
                 sourceComponent: root.assistantController.selectedTaskTypeIsChat
                     ? chatComponent
