@@ -808,7 +808,7 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="731"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="747"/>
         <source>Assistant</source>
         <translation>Асистент</translation>
     </message>
@@ -1298,7 +1298,7 @@ This action will abort any currently running synchronization.</source>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1529"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="682"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="698"/>
         <source>Log in</source>
         <translation>Вписване</translation>
     </message>
@@ -2154,27 +2154,27 @@ This action will abort any currently running synchronization.</source>
         <translation>Файлът не можа да се преименува. Моля, уверете се, че сте свързани със сървъра. </translation>
     </message>
     <message>
-        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="162"/>
+        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="163"/>
         <source>You don&apos;t have the permission to rename this file. Please ask the author of the file to rename it.</source>
         <translation>Нямате право да преименувате този файл. Моля, помолете автора на файла да го преименува.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="169"/>
+        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="170"/>
         <source>Failed to fetch permissions with error %1</source>
         <translation>Неуспешно извличане на права с грешка %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="190"/>
+        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="191"/>
         <source>Filename contains leading and trailing spaces.</source>
         <translation>Името на файла съдържа начални и крайни интервали.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="193"/>
+        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="194"/>
         <source>Filename contains leading spaces.</source>
         <translation>Името на файла съдържа начални интервали.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="196"/>
+        <location filename="../src/libsync/caseclashconflictsolver.cpp" line="197"/>
         <source>Filename contains trailing spaces.</source>
         <translation>Името на файла съдържа крайни интервали.</translation>
     </message>
@@ -3828,117 +3828,121 @@ For advanced users: this issue might be related to multiple sync database files 
 <context>
     <name>OCC::Gui::Sharing::SharingController</name>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="172"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="177"/>
         <source>The server did not generate a valid public-link identifier.</source>
         <translation>Сървърът не генерира валиден идентификатор на публична връзка.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="178"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="181"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="172"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="183"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="186"/>
         <source>Could not create the public link.</source>
         <translation>Публичната връзка не можа да бъде създадена.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="217"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="222"/>
         <source>Could not retrieve the internal link.</source>
         <translation>Вътрешната връзка не можа да бъде извлечена.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="263"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="268"/>
         <source>The server returned an invalid share.</source>
         <translation>Сървърът върна невалидно споделяне.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="272"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="275"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="277"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="280"/>
         <source>Could not create the share.</source>
         <translation>Споделянето не можа да бъде създадено.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="320"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="324"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="325"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="329"/>
         <source>Could not delete the share.</source>
         <translation>Споделянето не можа да бъде изтрито.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="353"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="356"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="763"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="766"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="351"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="363"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="366"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="772"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="785"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="788"/>
         <source>Could not add the recipient.</source>
         <translation>Получателят не можа да бъде добавен.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="384"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="387"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="394"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="397"/>
         <source>Could not remove the recipient.</source>
         <translation>Получателят не можа да бъде премахнат.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="412"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="422"/>
         <source>The server did not generate a valid sharing link.</source>
         <translation>Сървърът не генерира валидна връзка за споделяне.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="423"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="426"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="433"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="436"/>
         <source>Could not update the sharing link.</source>
         <translation>Връзката за споделяне не можа да бъде актуализирана.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="431"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="434"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="441"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="444"/>
         <source>Could not generate a sharing link.</source>
         <translation>Не можа да се генерира връзка за споделяне.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="464"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="472"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="571"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="579"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="474"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="482"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="581"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="589"/>
         <source>Could not update the permissions.</source>
         <translation>Правата не можаха да бъдат актуализирани.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="528"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="536"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="538"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="546"/>
         <source>Could not update the recipient permissions.</source>
         <translation>Правата на получателя не можаха да бъдат актуализирани.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="612"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="616"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="622"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="626"/>
         <source>Could not update the sharing setting.</source>
         <translation>Настройката за споделяне не можа да бъде актуализирана.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="666"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="683"/>
         <source>The server did not activate the share.</source>
         <translation>Сървърът не активира споделянето.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="669"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="672"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="670"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="686"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="689"/>
         <source>Could not send the share.</source>
         <translation>Споделянето не можа да бъде изпратено.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="713"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="723"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="750"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="757"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="774"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="730"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="740"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="767"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="779"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="796"/>
         <source>The newly created share is no longer available.</source>
         <translation>Новосъздаденото споделяне вече не е налично.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="735"/>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="738"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="752"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="755"/>
         <source>Could not attach the item to the share.</source>
         <translation>Елементът не можа да бъде добавен към споделянето.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="834"/>
+        <location filename="../src/gui/sharing/sharingcontroller.cpp" line="856"/>
         <source>Could not save all changes to the share.</source>
         <translation>Не всички промени в споделянето можаха да бъдат запазени.</translation>
     </message>
@@ -4378,39 +4382,6 @@ Downgrading versions is not possible immediately: changing from stable to enterp
         <location filename="../src/gui/legalnotice.cpp" line="50"/>
         <source>&lt;p&gt;Licensed under the GNU General Public License (GPL) Version 2.0 or any later version.&lt;/p&gt;</source>
         <translation>&lt;p&gt;Лицензиран GNU Общ публичен лиценз (GPL) Версия 2.0 или друга по-нова версия.&lt;/p&gt;</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::LogBrowser</name>
-    <message>
-        <location filename="../src/gui/logbrowser.cpp" line="38"/>
-        <source>Log Output</source>
-        <translation>Регистрационен Изход</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/logbrowser.cpp" line="44"/>
-        <source>The client can write debug logs to a temporary folder. These logs are very helpful for diagnosing problems.
-Since log files can get large, the client will start a new one for each sync run and compress older ones. It will also delete log files after a couple of hours to avoid consuming too much disk space.
-If enabled, logs will be written to %1</source>
-        <translation>Клиентът може да пише журнали за отстраняване на грешки във временна папка. Тези журнали са много полезни за диагностициране на проблеми.
-Тъй като регистрационните файлове могат да станат големи, клиентът ще стартира нов за всяко изпълнение на синхронизирането и ще компресира по-старите. Също така ще изтрива регистрационните файлове след няколко часа, за да избегне консумацията на твърде много дисково пространство.
-Ако е активирано, журналите ще се записват в %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/logbrowser.cpp" line="58"/>
-        <source>Enable logging to temporary folder</source>
-        <translation>Активиране на регистрирането във временната папка</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/logbrowser.cpp" line="73"/>
-        <source>This setting persists across client restarts.
-A log file or directory specified on the command line overrides this setting.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/logbrowser.cpp" line="80"/>
-        <source>Open folder</source>
-        <translation>Отваряне на папка</translation>
     </message>
 </context>
 <context>
@@ -4873,7 +4844,7 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2177"/>
+        <location filename="../src/libsync/discovery.cpp" line="2178"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
         <translation type="unfinished"/>
     </message>
@@ -4915,68 +4886,68 @@ A log file or directory specified on the command line overrides this setting.</s
         <translation>Файлът не е достъпен на сървъра.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1337"/>
+        <location filename="../src/libsync/discovery.cpp" line="1338"/>
         <source>Cannot sync due to invalid modification time</source>
         <translation>Не може да се синхронизира поради невалиден час на модификация</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1353"/>
+        <location filename="../src/libsync/discovery.cpp" line="1354"/>
         <source>Upload of %1 exceeds %2 of space left in personal files.</source>
         <translation>Качването на %1 надхвърля оставащото място от %2 в личните файлове.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1356"/>
+        <location filename="../src/libsync/discovery.cpp" line="1357"/>
         <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
         <translation>Качването на %1 надхвърля оставащото място от %2 в папката %3.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1372"/>
+        <location filename="../src/libsync/discovery.cpp" line="1373"/>
         <source>Could not upload file, because it is open in &quot;%1&quot;.</source>
         <translation>Файлът не можа да бъде качен, защото е отворен в &quot;%1&quot;.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1408"/>
+        <location filename="../src/libsync/discovery.cpp" line="1409"/>
         <source>Could not read local file. It will be checked again on a later sync.</source>
         <translation>Локалният файл не можа да бъде прочетен. Той ще бъде проверен отново при следващо синхронизиране.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1437"/>
+        <location filename="../src/libsync/discovery.cpp" line="1438"/>
         <source>Error while deleting file record %1 from the database</source>
         <translation>Грешка при изтриване на запис на файл %1 от базата данни</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1746"/>
-        <location filename="../src/libsync/discovery.cpp" line="2260"/>
+        <location filename="../src/libsync/discovery.cpp" line="1747"/>
+        <location filename="../src/libsync/discovery.cpp" line="2261"/>
         <source>Moved to invalid target, restoring</source>
         <translation>Преместено в невалидна цел, възстановява се</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2112"/>
+        <location filename="../src/libsync/discovery.cpp" line="2113"/>
         <source>Cannot modify encrypted item because the selected certificate is not valid.</source>
         <translation>Криптираният елемент не може да бъде променен, защото избраният сертификат не е валиден.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2211"/>
+        <location filename="../src/libsync/discovery.cpp" line="2212"/>
         <source>Not allowed because you don&apos;t have permission to add subfolders to that folder</source>
         <translation>Не е разрешено, защото нямате право да добавяте подпапки към тази папка</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2220"/>
+        <location filename="../src/libsync/discovery.cpp" line="2221"/>
         <source>Not allowed because you don&apos;t have permission to add files in that folder</source>
         <translation>Не е разрешено, защото нямате право да добавяте файлове в тази папка</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2237"/>
+        <location filename="../src/libsync/discovery.cpp" line="2238"/>
         <source>Not allowed to upload this file because it is read-only on the server, restoring</source>
         <translation>Не е позволено да качвате този файл, тъй като той е само за четене на сървъра, възстановява се</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2274"/>
+        <location filename="../src/libsync/discovery.cpp" line="2275"/>
         <source>Not allowed to remove, restoring</source>
         <translation>Не е позволено да се премахва, възстановява се</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="2447"/>
+        <location filename="../src/libsync/discovery.cpp" line="2448"/>
         <source>Error while reading the database</source>
         <translation>Грешка при четене на базата данни</translation>
     </message>
@@ -5478,7 +5449,7 @@ A log file or directory specified on the command line overrides this setting.</s
 <context>
     <name>OCC::SelectiveSyncDialog</name>
     <message>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="504"/>
+        <location filename="../src/gui/selectivesyncdialog.cpp" line="506"/>
         <source>Choose What to Sync</source>
         <translation>Избор на елементи за синхронизиране</translation>
     </message>
@@ -5507,12 +5478,12 @@ A log file or directory specified on the command line overrides this setting.</s
     </message>
     <message>
         <location filename="../src/gui/selectivesyncdialog.cpp" line="226"/>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="305"/>
+        <location filename="../src/gui/selectivesyncdialog.cpp" line="307"/>
         <source>No subfolders currently on the server.</source>
         <translation>В момента на сървъра няма подпапки.</translation>
     </message>
     <message>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="307"/>
+        <location filename="../src/gui/selectivesyncdialog.cpp" line="309"/>
         <source>An error occurred while loading the list of sub folders.</source>
         <translation> Възникна грешка при зареждането на списъка с подпапки.</translation>
     </message>
@@ -6179,7 +6150,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="146"/>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="196"/>
         <location filename="../src/gui/activity/syncstatussummary.cpp" line="464"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="216"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="217"/>
         <source>Offline</source>
         <translation>Офлайн</translation>
     </message>
@@ -6300,32 +6271,32 @@ Server replied with error: %2</source>
     </message>
     <message>
         <location filename="../src/gui/settingsdialog.cpp" line="165"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="807"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="823"/>
         <source>Add account</source>
         <translation>Добавяне на регистрация</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="839"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="855"/>
         <source>Settings</source>
         <translation>Настройки</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="844"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="860"/>
         <source>Help</source>
         <translation>Помощ</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="851"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="867"/>
         <source>Exit %1</source>
         <translation>Изход %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="818"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="834"/>
         <source>Pause sync for all</source>
         <translation>Пауза в синхронизирането за всички</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="818"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="834"/>
         <source>Resume sync for all</source>
         <translation>Възобновяване на синхронизирането за всички</translation>
     </message>
@@ -7837,47 +7808,47 @@ Server replied with error: %2</source>
 <context>
     <name>TrayAccountPopup</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="532"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="524"/>
         <source>No apps available</source>
         <translation>Няма налични приложения</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="571"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="578"/>
         <source>Notifications</source>
         <translation>Известия</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="595"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="613"/>
         <source>Open</source>
         <translation>Отваряне</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="608"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="624"/>
         <source>Recent activity</source>
         <translation>Скорошна активност</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="615"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="631"/>
         <source>No recent activity</source>
         <translation>Няма скорошна активност</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="633"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="649"/>
         <source>More activity…</source>
         <translation>Още активност…</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="700"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="716"/>
         <source>Resolve: %1</source>
         <translation>Разрешаване: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="707"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="723"/>
         <source>User status</source>
         <translation>Потребителски статус</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="739"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="755"/>
         <source>Search</source>
         <translation>Търсене</translation>
     </message>
@@ -7885,8 +7856,8 @@ Server replied with error: %2</source>
 <context>
     <name>TrayFoldersMenuButton</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="672"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="722"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="688"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="738"/>
         <source>Local folder</source>
         <translation>Локална папка</translation>
     </message>
@@ -7894,7 +7865,7 @@ Server replied with error: %2</source>
 <context>
     <name>TrayWindowHeader</name>
     <message>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="746"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="762"/>
         <source>Apps</source>
         <translation>Приложения</translation>
     </message>
@@ -8164,26 +8135,26 @@ Server replied with error: %2</source>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="99"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="206"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="218"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="207"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="219"/>
         <source>Online</source>
         <translation>На линия</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="108"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="208"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="209"/>
         <source>Away</source>
         <translation>Отсъства</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="118"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="210"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="211"/>
         <source>Busy</source>
         <translation>Зает</translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="127"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="212"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="213"/>
         <source>Do not disturb</source>
         <translation>Не безпокойте</translation>
     </message>
@@ -8194,7 +8165,7 @@ Server replied with error: %2</source>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="139"/>
-        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="214"/>
+        <location filename="../src/gui/trayaccountpopup_qt.cpp" line="215"/>
         <source>Invisible</source>
         <translation>Невидим</translation>
     </message>
@@ -8617,6 +8588,39 @@ This is a new, experimental mode. If you decide to use it, please report any iss
         <location filename="../src/gui/guiutility.cpp" line="162"/>
         <source>Stay safe</source>
         <translation>Без риск</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::LogBrowser</name>
+    <message>
+        <location filename="../src/gui/logbrowser.cpp" line="38"/>
+        <source>Log Output</source>
+        <translation>Регистрационен Изход</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.cpp" line="44"/>
+        <source>The client can write debug logs to a temporary folder. These logs are very helpful for diagnosing problems.
+Since log files can get large, the client will start a new one for each sync run and compress older ones. It will also delete log files after a couple of hours to avoid consuming too much disk space.
+If enabled, logs will be written to %1</source>
+        <translation>Клиентът може да пише журнали за отстраняване на грешки във временна папка. Тези журнали са много полезни за диагностициране на проблеми.
+Тъй като регистрационните файлове могат да станат големи, клиентът ще стартира нов за всяко изпълнение на синхронизирането и ще компресира по-старите. Също така ще изтрива регистрационните файлове след няколко часа, за да избегне консумацията на твърде много дисково пространство.
+Ако е активирано, журналите ще се записват в %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.cpp" line="58"/>
+        <source>Enable logging to temporary folder</source>
+        <translation>Активиране на регистрирането във временната папка</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.cpp" line="73"/>
+        <source>This setting persists across client restarts.
+A log file or directory specified on the command line overrides this setting.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.cpp" line="80"/>
+        <source>Open folder</source>
+        <translation>Отваряне на папка</translation>
     </message>
 </context>
 </TS>
