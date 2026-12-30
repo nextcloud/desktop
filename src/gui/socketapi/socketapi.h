@@ -155,6 +155,9 @@ private:
     Q_INVOKABLE void command_FILES_GOVERNANCE_LABELS(const QString &localFile, OCC::SocketListener *listener);
     Q_INVOKABLE void command_V2_HYDRATE_FILE(const QSharedPointer<SocketApiJobV2> &job) const;
 
+    /** Record in the journal that openVFS dehydrated a file. Sends no reply. */
+    Q_INVOKABLE void command_V2_DEHYDRATE_FILE_COMPLETION(const QSharedPointer<SocketApiJobV2> &job) const;
+
     void setFileLock(const QString &localFile, const SyncFileItem::LockStatus lockState) const;
 
     // Build the internal link and call targetFun.

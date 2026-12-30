@@ -1280,6 +1280,22 @@ void SocketApi::command_V2_HYDRATE_FILE(const QSharedPointer<SocketApiJobV2> &jo
     }
 }
 
+void SocketApi::command_V2_DEHYDRATE_FILE_COMPLETION(const QSharedPointer<SocketApiJobV2> &job) const
+{
+    const auto fileData = FileData::get(job->arguments()["file"_L1].toString());
+    auto record = fileData.journalRecord();
+
+    // A sync may have moved or updated the file in the meantime.
+    if (record._type != ItemTypeFile || !fileData.folder->vfs().isDehydratedPlaceholder(fileData.localPath)) {
+        return;
+    }
+
+    record._type = ItemTypeVirtualFile;
+    if (const auto result = fileData.folder->journalDb()->setFileRecord(record); !result) {
+        qCWarning(lcSocketApi) << "Failed to record the dehydration of" << fileData.localPath << result.error();
+    }
+}
+
 void SocketApi::setFileLock(const QString &localFile, const SyncFileItem::LockStatus lockState) const
 {
     const auto fileData = FileData::get(localFile);
