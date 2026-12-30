@@ -485,6 +485,7 @@ HydrationJob *OpenVFS::hydrateFile(const QByteArray &fileId, const QString &targ
         return {};
     }
 
+    const auto modtime = FileSystem::getModTime(targetPath);
     if (auto attr = placeHolderAttributes(targetPath)) {
         attr.state = ::OpenVFS::Constants::States::Hydrating;
         if (auto res = setPlaceholderAttributes(attr); !res) {
@@ -500,8 +501,17 @@ HydrationJob *OpenVFS::hydrateFile(const QByteArray &fileId, const QString &targ
     _hydrationJobs.insert(fileId, hydration);
 
     connect(hydration, &HydrationJob::finished, this, &OpenVFS::slotHydrateJobFinished);
-    connect(hydration, &HydrationJob::error, this, [this, hydration](const QString &error) {
+    connect(hydration, &HydrationJob::error, this, [this, hydration, modtime](const QString &error) {
         qCWarning(lcOpenVFS) << u"Hydration failed" << error;
+        // openVFS reports the remote size and requests a download only for dehydrated files,
+        // any other state would make the incomplete file look like a local change.
+        const auto targetPath = hydration->targetFileName();
+        if (auto attr = placeHolderAttributes(targetPath); attr && QFile::resize(targetPath, 0)) {
+            attr.state = ::OpenVFS::Constants::States::DeHydrated;
+            if (const auto result = setPlaceholderAttributes(attr, modtime); !result) {
+                qCWarning(lcOpenVFS) << u"Failed to restore the placeholder" << targetPath << result.error();
+            }
+        }
         this->_hydrationJobs.remove(hydration->fileId());
         hydration->deleteLater();
     });
