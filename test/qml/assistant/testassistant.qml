@@ -743,6 +743,26 @@ Item {
             compare(assistantTestSetup.deleteConversationCount, 0)
         }
 
+        function test_keyboardNavigationShowsDeleteTarget() {
+            assistantTestSetup.controller.loadData()
+            assistantTestSetup.completeChatLoad(true)
+            const picker = findChild(createChatView(), "assistantConversationPicker")
+            mouseMove(testRoot, testRoot.width - 1, testRoot.height - 1)
+            picker.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Space)
+            tryCompare(picker.popup, "opened", true)
+            const list = findChild(picker, "assistantConversationDropdownList")
+            keyClick(Qt.Key_Down)
+            tryCompare(picker, "highlightedIndex", 1)
+            tryVerify(() => list.itemAtIndex(1) !== null)
+            const target = list.itemAtIndex(1)
+            verify(!target.pointerInside)
+            tryCompare(findChild(target, "assistantDeleteConversationButton"), "opacity", 1)
+            keyClick(Qt.Key_Delete)
+            tryCompare(createdObject, "conversationToDelete", 43)
+            compare(assistantTestSetup.deleteConversationCount, 0)
+        }
+
         function test_conversationTrashAppearsOnHoverAndFocus() {
             createdObject = conversationDelegateComponent.createObject(testRoot, {
                 pickerHighlightedIndex: -1
