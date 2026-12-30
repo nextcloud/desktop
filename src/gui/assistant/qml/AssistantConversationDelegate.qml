@@ -59,7 +59,7 @@ ItemDelegate {
             //: %1 is the title of the conversation to delete.
             readonly property string actionName: qsTr("Delete conversation \"%1\"").arg(root.title)
 
-            opacity: root.pointerInside || root.activeFocus || deleteButton.activeFocus ? 1 : 0
+            opacity: root.pointerInside || root.highlighted || root.activeFocus || deleteButton.activeFocus ? 1 : 0
             enabled: root.canDelete
             hoverEnabled: true
             focusPolicy: Qt.StrongFocus
