@@ -5,7 +5,7 @@
 # be changed.
 if( UNIX AND NOT APPLE )
 
-    configure_file(syncstate.py syncstate.py COPYONLY)
+    configure_file(syncstate.py syncstate.py @ONLY)
 
     # Call the setupappname.sh script to set the custom app name.
     set (cmd "${CMAKE_CURRENT_SOURCE_DIR}/setappname.sh")
