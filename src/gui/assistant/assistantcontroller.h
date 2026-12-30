@@ -172,6 +172,7 @@ private:
     void setPendingActions(std::optional<QVariantList> actions);
     void resetChatActions();
     quint64 beginRequest();
+    quint64 resetRequestState();
     void refreshTasks(quint64 requestGeneration);
     void submitChatMessage(const QString &message, quint64 requestGeneration);
     void scheduleSelectedTask(const QString &input, quint64 requestGeneration);

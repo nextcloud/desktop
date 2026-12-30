@@ -497,9 +497,7 @@ void AssistantController::deleteChatConversation(const qint64 conversationId)
         || !accountConnected()) {
         return;
     }
-    const auto showRetry = _showRetryResponseGeneration;
-    const auto requestGeneration = beginRequest();
-    setShowRetryResponseGeneration(showRetry);
+    const auto requestGeneration = resetRequestState();
     _error.clear();
     Q_EMIT errorChanged();
     setRequestInProgress(true);
@@ -601,6 +599,13 @@ void AssistantController::clear()
 
 quint64 AssistantController::beginRequest()
 {
+    const auto generation = resetRequestState();
+    setShowRetryResponseGeneration(false);
+    return generation;
+}
+
+quint64 AssistantController::resetRequestState()
+{
     ++_requestGeneration;
     _agencyConfirm.reset();
     _actionDecisionInFlight = false;
@@ -614,7 +619,6 @@ quint64 AssistantController::beginRequest()
     _pendingQuestion.clear();
     _pendingChatMessage.clear();
     setThinking(false);
-    setShowRetryResponseGeneration(false);
     return _requestGeneration;
 }
 
@@ -820,9 +824,7 @@ void AssistantController::slotChatConversationDeleted(const quint64 requestGener
         return;
     }
     if (json.isNull() || chatReplyStatus(json, statusCode) != ChatReplyStatus::Success) {
-        const auto showRetry = _showRetryResponseGeneration;
         requestFailed(u"deleteChatConversation"_s, statusCode);
-        setShowRetryResponseGeneration(showRetry);
         return;
     }
 
@@ -1116,7 +1118,7 @@ void AssistantController::startChatGeneration(qint64 conversationId, quint64 req
 void AssistantController::requestFailed(const QString &context, int statusCode)
 {
     const auto decisionInFlight = _actionDecisionInFlight;
-    beginRequest();
+    resetRequestState();
     setRequestInProgress(false);
     //: %1 is the HTTP status code returned by the server.
     _error = tr("Assistant request failed (%1).").arg(statusCode);
