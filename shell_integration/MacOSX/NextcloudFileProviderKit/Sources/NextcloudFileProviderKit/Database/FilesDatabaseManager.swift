@@ -2031,6 +2031,15 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
+    /// Persist a created directory before returning it to File Provider.
+    func persistCreatedDirectory(_ metadata: SendableItemMetadata) async throws {
+        try await writer.writeWithoutTransaction { database in
+            try self.writeTransaction(in: database, durability: .full) { database in
+                try self.insertItemMetadata(metadata, in: database)
+            }
+        }
+    }
+
     /// Reconcile a single server item against the current row in the same transaction as the write.
     ///
     /// - Parameter existingLocationOnly: Refresh only a downloaded file at its stored path, if its transfer state permits it.
