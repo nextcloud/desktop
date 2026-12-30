@@ -64,10 +64,33 @@ class SocketApi : public QObject
     friend class Mac::FinderSyncService;
 
 public:
+    /** @brief Separates the paths in the argument of commands that accept several files. */
+    static constexpr auto RecordSeparator = QChar{u'\x1e'};
+
     explicit SocketApi(QObject *parent = nullptr);
     ~SocketApi() override;
 
     [[nodiscard]] QString socketPath() const;
+
+    /**
+     * @brief Runs a command that a file manager or openVFS sent, whatever transport it used.
+     *
+     * Some commands finish later. They keep @p listener until they have sent their reply.
+     */
+    void dispatchCommand(const QByteArray &command, const QString &rawArgument, const QSharedPointer<SocketListener> &listener);
+
+    /** @brief Returns the local paths of all folders that can currently sync, without a trailing slash. */
+    [[nodiscard]] static QStringList syncedFolderPaths();
+
+    /** @brief Returns the translated and branded strings by name, or only the string called @p name. */
+    [[nodiscard]] QMap<QString, QString> strings(const QString &name = {});
+
+    /**
+     * @brief Returns the context menu entries for the selected @p files.
+     *
+     * Each entry has a "command", "flags" and a "text". An entry with the flag "d" is disabled.
+     */
+    [[nodiscard]] QList<QMap<QString, QString>> menuItems(const QStringList &files);
 
 public Q_SLOTS:
     void slotUpdateFolderView(OCC::Folder *f);
@@ -209,6 +232,8 @@ private:
 #endif
 
     QString buildRegisterPathMessage(const QString &path);
+    void dispatchAsyncCommand(int indexOfMethod, const QByteArray &command, const QString &argument, const QSharedPointer<SocketListener> &listener);
+    void dispatchV2Command(int indexOfMethod, const QByteArray &command, const QString &argument, const QSharedPointer<SocketListener> &listener);
 
     QSet<QString> _registeredAliases;
     QMap<QIODevice *, QSharedPointer<SocketListener>> _listeners;

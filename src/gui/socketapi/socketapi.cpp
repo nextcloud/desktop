@@ -94,15 +94,21 @@ constexpr auto encryptJobPropertyPath = "path";
 namespace
 {
 
-const QLatin1Char RecordSeparator()
-{
-    return QLatin1Char('\x1e');
-}
-
 QStringList split(const QString &data)
 {
     // TODO: string ref?
-    return data.split(RecordSeparator());
+    return data.split(OCC::SocketApi::RecordSeparator);
+}
+
+QByteArray commandSignature(const QByteArray &command)
+{
+    if (command.startsWith("ASYNC_")) {
+        return "command_" + command + "(QSharedPointer<SocketApiJob>)";
+    }
+    if (command.startsWith("V2/")) {
+        return "command_V2_" + command.mid(3) + "(QSharedPointer<SocketApiJobV2>)";
+    }
+    return "command_" + command + "(QString,SocketListener*)";
 }
 
 #if GUI_TESTING
@@ -514,12 +520,11 @@ void SocketApi::slotNewConnection()
 
     auto listener = QSharedPointer<SocketListener>::create(socket);
     _listeners.insert(socket, listener);
-    for (Folder *f : FolderMan::instance()->map()) {
-        if (f->canSync()) {
-            QString message = buildRegisterPathMessage(removeTrailingSlash(f->path()));
-            qCDebug(lcSocketApi) << "Trying to send SocketAPI Register Path Message -->" << message << "to" << listener->socket;
-            listener->sendMessage(message);
-        }
+    const auto paths = syncedFolderPaths();
+    for (const auto &path : paths) {
+        const auto message = buildRegisterPathMessage(path);
+        qCDebug(lcSocketApi) << "Trying to send SocketAPI Register Path Message -->" << message << "to" << listener->socket;
+        listener->sendMessage(message);
     }
 
     connect(socket, &QIODevice::readyRead, this, [this, socket] {
@@ -540,76 +545,70 @@ void SocketApi::slotReadSocket(QIODevice *socket)
     static auto invalidListener = QSharedPointer<SocketListener>::create(nullptr);
     const auto listener = _listeners.value(socket, invalidListener);
     while (socket->canReadLine()) {
-        // Make sure to normalize the input from the socket to
-        // make sure that the path will match, especially on OS X.
-        const QString line = QString::fromUtf8(socket->readLine().trimmed()).normalized(QString::NormalizationForm_C);
+        const auto line = QString::fromUtf8(socket->readLine().trimmed());
         qCDebug(lcSocketApi) << "Received SocketAPI message <--" << line << "from" << socket;
-        const int argPos = line.indexOf(QLatin1Char(':'));
-        const QByteArray command = line.mid(0, argPos).toUtf8().toUpper();
-        const int indexOfMethod = [&] {
-            QByteArray functionWithArguments = QByteArrayLiteral("command_");
-            if (command.startsWith(QLatin1String("ASYNC_"))) {
-                functionWithArguments += command + QByteArrayLiteral("(QSharedPointer<SocketApiJob>)");
-            } else if (command.startsWith(QLatin1String("V2/"))) {
-                functionWithArguments += QByteArrayLiteral("V2_") + command.mid(3) + QByteArrayLiteral("(QSharedPointer<SocketApiJobV2>)");
-            } else {
-                functionWithArguments += command + QByteArrayLiteral("(QString,SocketListener*)");
-            }
-            Q_ASSERT(staticMetaObject.normalizedSignature(functionWithArguments.constData()) == functionWithArguments);
-            const auto out = staticMetaObject.indexOfMethod(functionWithArguments.constData());
-            if (out == -1) {
-                listener->sendError(QStringLiteral("Function %1 not found").arg(QString::fromUtf8(functionWithArguments)));
-            }
-            return out;
-        }();
+        dispatchCommand(line.section(u':', 0, 0).toUtf8().toUpper(), line.section(u':', 1), listener);
+    }
+}
 
-        const auto argument = QString{argPos != -1 ? line.mid(argPos + 1) : QString()};
-        if (command.startsWith("ASYNC_"_L1)) {
-            const auto arguments = argument.split('|');
-            if (arguments.size() != 2) {
-                listener->sendError(QStringLiteral("argument count is wrong"));
-                return;
-            }
+void SocketApi::dispatchCommand(const QByteArray &command, const QString &rawArgument, const QSharedPointer<SocketListener> &listener)
+{
+    // Sync folder paths are stored in NFC, but file managers can send another form, especially on macOS.
+    const auto argument = rawArgument.normalized(QString::NormalizationForm_C);
+    const auto signature = commandSignature(command);
+    Q_ASSERT(staticMetaObject.normalizedSignature(signature.constData()) == signature);
+    const auto indexOfMethod = staticMetaObject.indexOfMethod(signature.constData());
+    if (indexOfMethod == -1) {
+        listener->sendError(u"Function %1 not found"_s.arg(QString::fromUtf8(signature)));
+    }
 
-            auto json = QJsonDocument::fromJson(arguments[1].toUtf8()).object();
+    if (command.startsWith("ASYNC_")) {
+        dispatchAsyncCommand(indexOfMethod, command, argument, listener);
+    } else if (command.startsWith("V2/")) {
+        dispatchV2Command(indexOfMethod, command, argument, listener);
+    } else if (indexOfMethod != -1) {
+        ASSERT(thread() == QThread::currentThread())
+        const auto invokeCommand = [this, indexOfMethod, argument, listener] {
+            staticMetaObject.method(indexOfMethod).invoke(this, Qt::DirectConnection, Q_ARG(QString, argument), Q_ARG(SocketListener *, listener.data()));
+        };
+        QMetaObject::invokeMethod(this, invokeCommand, command.startsWith("ENCRYPT") ? Qt::QueuedConnection : Qt::DirectConnection);
+    }
+}
 
-            auto jobId = arguments[0];
+void SocketApi::dispatchAsyncCommand(int indexOfMethod, const QByteArray &command, const QString &argument, const QSharedPointer<SocketListener> &listener)
+{
+    const auto arguments = argument.split(u'|');
+    if (arguments.size() != 2) {
+        listener->sendError(u"argument count is wrong"_s);
+        return;
+    }
 
-            auto socketApiJob = QSharedPointer<SocketApiJob>(
-                new SocketApiJob(jobId, listener, json), &QObject::deleteLater);
-            if (indexOfMethod != -1) {
-                staticMetaObject.method(indexOfMethod).invoke(this, Qt::QueuedConnection, Q_ARG(QSharedPointer<SocketApiJob>, socketApiJob));
-            } else {
-                qCWarning(lcSocketApi) << "The command is not supported by this version of the client:" << command << "with argument:" << argument;
-                socketApiJob->reject(QStringLiteral("command not found"));
-            }
-        } else if (command.startsWith("ENCRYPT")) {
-            if (indexOfMethod != -1) {
-                ASSERT(thread() == QThread::currentThread())
-                staticMetaObject.method(indexOfMethod).invoke(this, Qt::QueuedConnection, Q_ARG(QString, argument), Q_ARG(SocketListener *, listener.data()));
-            }
-        } else if (command.startsWith(QLatin1String("V2/"))) {
-            QJsonParseError error;
-            const auto json = QJsonDocument::fromJson(argument.toUtf8(), &error).object();
-            if (error.error != QJsonParseError::NoError) {
-                qCWarning(lcSocketApi()) << u"Invalid json" << argument << error.errorString();
-                listener->sendError(error.errorString());
-                return;
-            }
-            auto socketApiJob = QSharedPointer<SocketApiJobV2>::create(listener, command, json);
-            if (indexOfMethod != -1) {
-                staticMetaObject.method(indexOfMethod).invoke(this, Qt::QueuedConnection, Q_ARG(QSharedPointer<SocketApiJobV2>, socketApiJob));
-            } else {
-                qCWarning(lcSocketApi) << u"The command is not supported by this version of the client:" << command << u"with argument:" << argument;
-                socketApiJob->failure(QStringLiteral("command not found"));
-            }
-        } else {
-            if (indexOfMethod != -1) {
-                // to ensure that listener is still valid we need to call it with Qt::DirectConnection
-                ASSERT(thread() == QThread::currentThread())
-                staticMetaObject.method(indexOfMethod).invoke(this, Qt::DirectConnection, Q_ARG(QString, argument), Q_ARG(SocketListener *, listener.data()));
-            }
-        }
+    const auto json = QJsonDocument::fromJson(arguments[1].toUtf8()).object();
+    const auto socketApiJob = QSharedPointer<SocketApiJob>(new SocketApiJob(arguments[0], listener, json), &QObject::deleteLater);
+    if (indexOfMethod != -1) {
+        staticMetaObject.method(indexOfMethod).invoke(this, Qt::QueuedConnection, Q_ARG(QSharedPointer<SocketApiJob>, socketApiJob));
+    } else {
+        qCWarning(lcSocketApi) << "The command is not supported by this version of the client:" << command << "with argument:" << argument;
+        socketApiJob->reject(u"command not found"_s);
+    }
+}
+
+void SocketApi::dispatchV2Command(int indexOfMethod, const QByteArray &command, const QString &argument, const QSharedPointer<SocketListener> &listener)
+{
+    QJsonParseError error;
+    const auto json = QJsonDocument::fromJson(argument.toUtf8(), &error).object();
+    if (error.error != QJsonParseError::NoError) {
+        qCWarning(lcSocketApi) << "Invalid json" << argument << error.errorString();
+        listener->sendError(error.errorString());
+        return;
+    }
+
+    const auto socketApiJob = QSharedPointer<SocketApiJobV2>::create(listener, command, json);
+    if (indexOfMethod != -1) {
+        staticMetaObject.method(indexOfMethod).invoke(this, Qt::QueuedConnection, Q_ARG(QSharedPointer<SocketApiJobV2>, socketApiJob));
+    } else {
+        qCWarning(lcSocketApi) << "The command is not supported by this version of the client:" << command << "with argument:" << argument;
+        socketApiJob->failure(u"command not found"_s);
     }
 }
 
@@ -1970,6 +1969,50 @@ void SocketApi::command_ASYNC_ASSERT_ICON_IS_EQUAL(const QSharedPointer<SocketAp
     }
 }
 #endif
+
+QStringList SocketApi::syncedFolderPaths()
+{
+    auto paths = QStringList{};
+    const auto folders = FolderMan::instance()->map();
+    for (const auto folder : folders) {
+        if (folder->canSync()) {
+            paths.append(removeTrailingSlash(folder->path()));
+        }
+    }
+    return paths;
+}
+
+QMap<QString, QString> SocketApi::strings(const QString &name)
+{
+    ReplyCollector listener;
+    command_GET_STRINGS(name, &listener);
+
+    auto result = QMap<QString, QString>{};
+    for (const auto &message : std::as_const(listener.messages)) {
+        if (message.startsWith("STRING:"_L1)) {
+            result.insert(message.section(u':', 1, 1), message.section(u':', 2));
+        }
+    }
+    return result;
+}
+
+QList<QMap<QString, QString>> SocketApi::menuItems(const QStringList &files)
+{
+    ReplyCollector listener;
+    command_GET_MENU_ITEMS(files.join(RecordSeparator).normalized(QString::NormalizationForm_C), &listener);
+
+    auto result = QList<QMap<QString, QString>>{};
+    for (const auto &message : std::as_const(listener.messages)) {
+        if (message.startsWith("MENU_ITEM:"_L1)) {
+            result.append({
+                {u"command"_s, message.section(u':', 1, 1)},
+                {u"flags"_s, message.section(u':', 2, 2)},
+                {u"text"_s, message.section(u':', 3)},
+            });
+        }
+    }
+    return result;
+}
 
 QString SocketApi::buildRegisterPathMessage(const QString &path)
 {

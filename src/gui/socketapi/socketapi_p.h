@@ -87,6 +87,23 @@ private:
     BloomFilter _monitoredDirectoriesBloomFilter;
 };
 
+/** @brief Keeps the messages of a command, for transports that return them as one reply. */
+class ReplyCollector : public SocketListener
+{
+public:
+    mutable QStringList messages;
+
+    ReplyCollector()
+        : SocketListener(nullptr)
+    {
+    }
+
+    void sendMessage(const QString &message, bool = false) const override
+    {
+        messages.append(message);
+    }
+};
+
 class ListenerClosure : public QObject
 {
     Q_OBJECT
