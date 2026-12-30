@@ -461,6 +461,53 @@ private Q_SLOTS:
         QCOMPARE(fixture.client->generateChatSessionCount, 0);
     }
 
+    void malformedActionStateBlocksSubmission_data()
+    {
+        QTest::addColumn<bool>("generationReply");
+        QTest::addColumn<QJsonDocument>("response");
+
+        QTest::newRow("missing-session") << false << QJsonDocument{};
+        QTest::newRow("session-array") << false << QJsonDocument{QJsonArray{}};
+        QTest::newRow("invalid-envelope") << false << ocsResponse(QJsonValue::Null);
+        QTest::newRow("session-actions") << false << ocsResponse(QJsonObject{{u"sessionAgencyPendingActions"_s, QJsonObject{}}});
+        auto reply = message(2, 42, u"assistant"_s, u"Please confirm"_s);
+        reply.insert(u"sessionAgencyPendingActions"_s, u"invalid"_s);
+        QTest::newRow("generation-actions") << true << ocsResponse(reply);
+        QTest::newRow("generation-array") << true << QJsonDocument{QJsonArray{}};
+    }
+
+    void malformedActionStateBlocksSubmission()
+    {
+        QFETCH(const bool, generationReply);
+        QFETCH(const QJsonDocument, response);
+        ControllerFixture fixture;
+        fixture.controller.selectChatConversation(42);
+        const auto generation = fixture.client->lastChatMessagesGeneration;
+        fixture.client->deliverChatMessages(generation, humanMessageResponse(42));
+        if (generationReply) {
+            fixture.client->deliverChatSessionCheck(generation, ocsResponse(QJsonObject{{u"messageTaskId"_s, 9}}));
+            fixture.client->deliverChatGenerationCheck(generation, response, 200);
+        } else {
+            fixture.client->deliverChatSessionCheck(generation, response, 200);
+        }
+
+        fixture.controller.submitQuestion(u"Another question"_s);
+        fixture.controller.retryResponseGeneration();
+        QCOMPARE(fixture.client->createChatMessageCount, 0);
+        QCOMPARE(fixture.client->generateChatSessionCount, 0);
+        QCOMPARE(fixture.controller.messages()->rowCount(), 1);
+        QVERIFY(!fixture.controller.requestInProgress());
+        QVERIFY(!fixture.controller.showRetryResponseGeneration());
+        QVERIFY(!fixture.controller.error().isEmpty());
+
+        fixture.controller.selectChatConversation(42);
+        fixture.client->deliverChatMessages(fixture.client->lastChatMessagesGeneration, humanMessageResponse(42));
+        const auto session = QJsonObject{{u"sessionAgencyPendingActions"_s, QJsonValue::Null}};
+        fixture.client->deliverChatSessionCheck(fixture.client->lastChatSessionCheckGeneration, ocsResponse(session));
+        fixture.controller.submitQuestion(u"Another question"_s);
+        QCOMPARE(fixture.client->createChatMessageCount, 1);
+    }
+
     void failedActionRefreshClearsProposal_data()
     {
         QTest::addColumn<bool>("answer");
