@@ -32,6 +32,8 @@ private Q_SLOTS:
         ConfigFile::setConfDir(_configDir.path());
         // SocketApi includes USERNAME in the Windows pipe name.
         QVERIFY(qputenv("USERNAME", QUuid::createUuid().toByteArray(QUuid::Id128)));
+        // On Linux the socket is in the runtime directory, where a running client has its own.
+        QVERIFY(qputenv("XDG_RUNTIME_DIR", _configDir.path().toLocal8Bit()));
     }
 
     void repliesToImmediateAndFragmentedCommands()
