@@ -114,7 +114,7 @@ struct ControllerFixture {
         client->deliverChatSessionCheck(client->lastChatSessionCheckGeneration, ocsResponse(QJsonObject{}));
     }
 
-    void deliverPendingActions(const QJsonArray &actions)
+    void deliverPendingActions(const QJsonArray &actions) const
     {
         client->deliverChatSessionCheck(client->lastChatSessionCheckGeneration, ocsResponse(QJsonObject{{u"sessionAgencyPendingActions"_s, actions}}));
     }
@@ -148,8 +148,8 @@ private Q_SLOTS:
     {
         QFETCH(int, httpStatus);
         QFETCH(QByteArray, payload);
-        QFETCH(int, expectedStatus);
-        QFETCH(bool, validJson);
+        QFETCH(const int, expectedStatus);
+        QFETCH(const bool, validJson);
         const auto account = Account::create();
         account->setUrl(QUrl(u"https://cloud.example"_s));
         const auto network = new FakeQNAM({});
@@ -188,7 +188,7 @@ private Q_SLOTS:
 
     void conversationDeletionUpdatesOnlyAfterSuccess()
     {
-        QFETCH(qint64, deletedId);
+        QFETCH(const qint64, deletedId);
         auto fixture = ControllerFixture{};
         fixture.loadConversations();
         fixture.controller.deleteChatConversation(deletedId);
@@ -225,7 +225,7 @@ private Q_SLOTS:
 
     void conversationDeletionFailurePreservesChat()
     {
-        QFETCH(int, status);
+        QFETCH(const int, status);
         auto fixture = ControllerFixture{};
         fixture.loadConversations();
         fixture.controller.deleteChatConversation(42);
@@ -275,7 +275,7 @@ private Q_SLOTS:
     void actionDecisionsUseGenerationQuery()
     {
         using namespace Qt::StringLiterals;
-        QFETCH(int, decision);
+        QFETCH(const int, decision);
         const auto account = Account::create();
         account->setUrl(QUrl(u"https://cloud.example"_s));
         const auto network = new FakeQNAM({});
@@ -309,7 +309,7 @@ private Q_SLOTS:
     void pendingActionsWorkflow()
     {
         using namespace Qt::StringLiterals;
-        QFETCH(bool, confirm);
+        QFETCH(const bool, confirm);
         ControllerFixture fixture;
         fixture.controller.selectTaskType(u"core:text2text:chat"_s);
         fixture.controller.selectChatConversation(42);
@@ -372,7 +372,7 @@ private Q_SLOTS:
 
     void invalidActionMessageStopsGeneration()
     {
-        QFETCH(QJsonObject, reply);
+        QFETCH(const QJsonObject, reply);
         auto fixture = ControllerFixture{};
         fixture.controller.selectChatConversation(42);
         fixture.client->deliverChatMessages(fixture.client->lastChatMessagesGeneration, humanMessageResponse(42));
@@ -398,8 +398,8 @@ private Q_SLOTS:
 
     void changedActionsInvalidateDecision()
     {
-        QFETCH(bool, confirm);
-        QFETCH(bool, removed);
+        QFETCH(const bool, confirm);
+        QFETCH(const bool, removed);
         auto fixture = ControllerFixture{};
         fixture.controller.selectChatConversation(42);
         fixture.client->deliverChatMessages(fixture.client->lastChatMessagesGeneration, humanMessageResponse(42));
@@ -429,8 +429,8 @@ private Q_SLOTS:
 
     void failedActionRefreshClearsProposal()
     {
-        QFETCH(bool, answer);
-        QFETCH(bool, running);
+        QFETCH(const bool, answer);
+        QFETCH(const bool, running);
         auto fixture = ControllerFixture{};
         fixture.controller.selectChatConversation(42);
         fixture.client->deliverChatMessages(fixture.client->lastChatMessagesGeneration, humanMessageResponse(42));
@@ -478,7 +478,7 @@ private Q_SLOTS:
     void actionFailureDoesNotReplayDecision()
     {
         using namespace Qt::StringLiterals;
-        QFETCH(bool, timeout);
+        QFETCH(const bool, timeout);
         ControllerFixture fixture;
         fixture.controller.selectTaskType(u"core:text2text:chat"_s);
         fixture.controller.selectChatConversation(42);
@@ -541,8 +541,8 @@ private Q_SLOTS:
     void actionDecisionsStayHiddenAfterReload()
     {
         using namespace Qt::StringLiterals;
-        QFETCH(bool, confirm);
-        QFETCH(bool, responseLost);
+        QFETCH(const bool, confirm);
+        QFETCH(const bool, responseLost);
         ControllerFixture fixture;
         fixture.controller.selectTaskType(u"core:text2text:chat"_s);
         fixture.controller.selectChatConversation(42);
@@ -590,7 +590,7 @@ private Q_SLOTS:
 
     void globalScaleAttachmentsRequireAccountToken()
     {
-        ControllerFixture fixture;
+        const auto fixture = ControllerFixture{};
         fixture.account->setUrl(QUrl(u"https://cloud.example/cloud"_s));
         fixture.account->setCapabilities({{u"globalscale"_s, QVariantMap{{u"token"_s, u"a/b"_s}}}});
         const auto rows = fixture.controller.chatAttachments(u"[File](index.php/gf/a%2Fb/12) [Wrong](gf/other/13) [Split](gf/a/b/14)"_s, {});

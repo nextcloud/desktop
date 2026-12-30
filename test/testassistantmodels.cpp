@@ -81,7 +81,7 @@ private Q_SLOTS:
     void emptyMessagesAreHidden()
     {
         using namespace Qt::StringLiterals;
-        QFETCH(bool, incremental);
+        QFETCH(const bool, incremental);
         auto model = AssistantMessageModel{};
         const auto modelTester = QAbstractItemModelTester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
         auto inserted = QSignalSpy{&model, &QAbstractItemModel::rowsInserted};
