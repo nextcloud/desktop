@@ -29,27 +29,9 @@ public:
     {
         return _strings.value(QStringLiteral("CONTEXT_MENU_TITLE"), QStringLiteral(APPLICATION_NAME));
     }
-    [[nodiscard]] QString shareActionTitle() const
-    {
-        return _strings.value(QStringLiteral("SHARE_MENU_TITLE"), QStringLiteral("Share …"));
-    }
     [[nodiscard]] QString contextMenuIconName() const
     {
         return _strings.value(QStringLiteral("CONTEXT_MENU_ICON"), QStringLiteral(APPLICATION_ICON_NAME));
-    }
-
-    [[nodiscard]] QString copyPrivateLinkTitle() const
-    {
-        return _strings[QStringLiteral("COPY_PRIVATE_LINK_MENU_TITLE")];
-    }
-    [[nodiscard]] QString emailPrivateLinkTitle() const
-    {
-        return _strings[QStringLiteral("EMAIL_PRIVATE_LINK_MENU_TITLE")];
-    }
-
-    QByteArray version()
-    {
-        return _version;
     }
 
 Q_SIGNALS:
@@ -69,5 +51,4 @@ private:
     QBasicTimer _connectTimer;
 
     QMap<QString, QString> _strings;
-    QByteArray _version;
 };

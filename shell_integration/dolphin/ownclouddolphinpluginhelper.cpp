@@ -92,7 +92,6 @@ void OwncloudDolphinPluginHelper::slotReadyRead()
         } else if (line.startsWith("VERSION:")) {
             auto args = line.split(':');
             auto version = args.value(2);
-            _version = version;
             if (!version.startsWith("1.")) {
                 // Incompatible version, disconnect forever
                 _connectTimer.stop();

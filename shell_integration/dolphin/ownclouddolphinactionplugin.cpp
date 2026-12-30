@@ -51,10 +51,6 @@ public:
             files += localFile.toUtf8();
         }
 
-        if (helper->version() < "1.1") { // in this case, lexicographic order works
-            return legacyActions(fileItemInfos, parentWidget);
-        }
-
         auto menu = new QMenu(parentWidget);
         QEventLoop loop;
         auto con = connect(helper, &OwncloudDolphinPluginHelper::commandRecieved, this, [&](const QByteArray &cmd) {
@@ -87,41 +83,6 @@ public:
         menu->setTitle(helper->contextMenuTitle());
         menu->setIcon(QIcon::fromTheme(helper->contextMenuIconName()));
         return {menu->menuAction()};
-    }
-
-    QList<QAction *> legacyActions(const KFileItemListProperties &fileItemInfos, QWidget *parentWidget)
-    {
-        QList<QUrl> urls = fileItemInfos.urlList();
-        if (urls.count() != 1) {
-            return {};
-        }
-        QDir localPath(urls.first().toLocalFile());
-        auto localFile = localPath.canonicalPath();
-        auto helper = OwncloudDolphinPluginHelper::instance();
-        auto menuaction = new QAction(parentWidget);
-        menuaction->setText(helper->contextMenuTitle());
-        auto menu = new QMenu(parentWidget);
-        menuaction->setMenu(menu);
-
-        auto shareAction = menu->addAction(helper->shareActionTitle());
-        connect(shareAction, &QAction::triggered, this, [localFile, helper] {
-            helper->sendCommand(QByteArray("SHARE:" + localFile.toUtf8() + "\n").constData());
-        });
-
-        if (!helper->copyPrivateLinkTitle().isEmpty()) {
-            auto copyPrivateLinkAction = menu->addAction(helper->copyPrivateLinkTitle());
-            connect(copyPrivateLinkAction, &QAction::triggered, this, [localFile, helper] {
-                helper->sendCommand(QByteArray("COPY_PRIVATE_LINK:" + localFile.toUtf8() + "\n").constData());
-            });
-        }
-
-        if (!helper->emailPrivateLinkTitle().isEmpty()) {
-            auto emailPrivateLinkAction = menu->addAction(helper->emailPrivateLinkTitle());
-            connect(emailPrivateLinkAction, &QAction::triggered, this, [localFile, helper] {
-                helper->sendCommand(QByteArray("EMAIL_PRIVATE_LINK:" + localFile.toUtf8() + "\n").constData());
-            });
-        }
-        return {menuaction};
     }
 };
 
