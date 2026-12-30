@@ -299,6 +299,23 @@ private Q_SLOTS:
         }
     }
 
+    void pendingActionsBlockQuestionSubmission()
+    {
+        using namespace Qt::StringLiterals;
+        ControllerFixture fixture;
+        fixture.controller.selectTaskType(u"core:text2text:chat"_s);
+        fixture.controller.selectChatConversation(42);
+        fixture.client->deliverChatMessages(fixture.client->lastChatMessagesGeneration, humanMessageResponse(42));
+        const auto actions = QJsonArray{QJsonObject{{u"name"_s, u"Create event"_s}, {u"args"_s, QJsonObject{}}}};
+        fixture.deliverPendingActions(actions);
+
+        fixture.controller.submitQuestion(u"Another question"_s);
+
+        QCOMPARE(fixture.client->createChatMessageCount, 0);
+        QVERIFY(!fixture.controller.requestInProgress());
+        QCOMPARE(fixture.controller.pendingActions(), actions.toVariantList());
+    }
+
     void pendingActionsWorkflow_data()
     {
         QTest::addColumn<bool>("confirm");

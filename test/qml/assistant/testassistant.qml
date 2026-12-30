@@ -298,6 +298,18 @@ Item {
             compare(assistantTestSetup.controller.pendingActions.length, 0)
         }
 
+        function test_pendingActionsKeepDraftUnsent() {
+            const window = createAssistantWindow()
+            assistantTestSetup.completeChatLoad()
+            assistantTestSetup.seedPendingActions()
+            const input = findChild(window, "assistantQuestionInput")
+            input.text = "Another question"
+            verify(!findChild(window, "assistantSendButton").enabled)
+            input.accepted()
+            compare(input.text, "Another question")
+            verify(!assistantTestSetup.controller.requestInProgress)
+        }
+
         function test_invalidActionCannotBeConfirmed() {
             const window = createAssistantWindow()
             assistantTestSetup.completeChatLoad()
