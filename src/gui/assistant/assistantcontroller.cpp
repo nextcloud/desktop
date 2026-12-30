@@ -496,11 +496,6 @@ void AssistantController::selectChatConversation(qint64 conversationId)
 
     _messages.clear();
     resetChatActions();
-    setShowRetryResponseGeneration(false);
-    _chatMessageTaskId = -1;
-    _chatPollAttempts = 0;
-    _chatPollTimer.stop();
-    setThinking(false);
 
     if (conversationId > 0) {
         loadChatMessages(conversationId, requestGeneration);
@@ -530,12 +525,7 @@ void AssistantController::startNewChat()
     setPendingActions(QVariantList{});
     _response.clear();
     _error.clear();
-    _chatMessageTaskId = -1;
-    _chatPollAttempts = 0;
-    _chatPollTimer.stop();
     setRequestInProgress(false);
-    setThinking(false);
-    setShowRetryResponseGeneration(false);
     Q_EMIT selectedChatConversationChanged();
     Q_EMIT responseChanged();
     Q_EMIT errorChanged();
