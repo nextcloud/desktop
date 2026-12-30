@@ -89,7 +89,12 @@ QJsonDocument chatDataFromResponse(const QJsonDocument &json)
 
 QVariantList AssistantController::pendingActions() const
 {
-    return _pendingActions;
+    return _pendingActions.value_or(QVariantList{});
+}
+
+bool AssistantController::chatSubmissionBlocked() const
+{
+    return !_pendingActions || !_pendingActions->isEmpty();
 }
 
 bool AssistantController::hasActionDetails(const QVariant &value) const
@@ -100,17 +105,27 @@ bool AssistantController::hasActionDetails(const QVariant &value) const
 
 bool AssistantController::canConfirmPendingActions() const
 {
-    return !_pendingActions.isEmpty() && std::ranges::all_of(_pendingActions, [this](const auto &action) {
+    const auto actions = pendingActions();
+    return !actions.isEmpty() && std::ranges::all_of(actions, [this](const auto &action) {
         return hasActionDetails(action);
     });
 }
 
-void AssistantController::setPendingActions(const QVariantList &actions)
+void AssistantController::resetChatActions()
+{
+    if (_selectedChatConversationId > 0) {
+        setPendingActions(std::nullopt);
+    } else {
+        setPendingActions(QVariantList{});
+    }
+}
+
+void AssistantController::setPendingActions(std::optional<QVariantList> actions)
 {
     if (_pendingActions == actions) {
         return;
     }
-    _pendingActions = actions;
+    _pendingActions = std::move(actions);
     Q_EMIT pendingActionsChanged();
 }
 
@@ -119,7 +134,7 @@ void AssistantController::answerPendingActions(const bool confirm)
     if (_selectedChatConversationId <= 0 || _requestInProgress || !selectedTaskTypeIsChat() || !assistantEnabled() || !accountConnected()) {
         return;
     }
-    if (_pendingActions.isEmpty() || (confirm && !canConfirmPendingActions())) {
+    if (pendingActions().isEmpty() || (confirm && !canConfirmPendingActions())) {
         return;
     }
     const auto generation = beginRequest();
@@ -388,7 +403,7 @@ bool AssistantController::showRetryResponseGeneration() const
 
 void AssistantController::loadData()
 {
-    setPendingActions({});
+    resetChatActions();
     if (!_account->capabilities().ncAssistantEnabled()) {
         _error = tr("Assistant is not available for this account.");
         Q_EMIT errorChanged();
@@ -404,7 +419,7 @@ void AssistantController::loadData()
 void AssistantController::selectTaskType(const QString &taskTypeId)
 {
     const auto requestGeneration = beginRequest();
-    setPendingActions({});
+    resetChatActions();
     if (_taskType == taskTypeId) {
         if (selectedTaskTypeIsChat()) {
             loadChatConversations(requestGeneration);
@@ -464,7 +479,7 @@ void AssistantController::selectChatConversation(qint64 conversationId)
     Q_EMIT selectedChatConversationChanged();
 
     _messages.clear();
-    setPendingActions({});
+    resetChatActions();
     setShowRetryResponseGeneration(false);
     _chatMessageTaskId = -1;
     _chatPollAttempts = 0;
@@ -498,7 +513,7 @@ void AssistantController::startNewChat()
     _selectedChatConversationTitle.clear();
     _chatConversations.select(-1);
     _messages.clear();
-    setPendingActions({});
+    setPendingActions(QVariantList{});
     _response.clear();
     _error.clear();
     _chatMessageTaskId = -1;
@@ -514,7 +529,7 @@ void AssistantController::startNewChat()
 
 void AssistantController::retryResponseGeneration()
 {
-    if (_selectedChatConversationId > 0 && _pendingActions.isEmpty() && !_requestInProgress) {
+    if (_selectedChatConversationId > 0 && !chatSubmissionBlocked() && !_requestInProgress) {
         startChatGeneration(_selectedChatConversationId, beginRequest());
     }
 }
@@ -522,7 +537,7 @@ void AssistantController::retryResponseGeneration()
 void AssistantController::submitQuestion(const QString &question)
 {
     const auto trimmedQuestion = question.trimmed();
-    if (trimmedQuestion.isEmpty() || !_pendingActions.isEmpty()) {
+    if (trimmedQuestion.isEmpty() || (selectedTaskTypeIsChat() && chatSubmissionBlocked())) {
         return;
     }
     if (!_account->capabilities().ncAssistantEnabled()) {
@@ -574,7 +589,7 @@ void AssistantController::clear()
     _response.clear();
     _error.clear();
     _messages.clear();
-    setPendingActions({});
+    setPendingActions(QVariantList{});
     setRequestInProgress(false);
     setThinking(false);
     setShowRetryResponseGeneration(false);
@@ -671,7 +686,7 @@ void AssistantController::slotTaskTypesFetched(quint64 requestGeneration, const 
         _tasks.clear();
         _chatConversations.clear();
         _messages.clear();
-        setPendingActions({});
+        setPendingActions(QVariantList{});
         _selectedChatConversationId = -1;
         _selectedChatConversationTitle.clear();
         Q_EMIT selectedChatConversationChanged();
@@ -785,7 +800,7 @@ void AssistantController::slotChatConversationsFetched(quint64 requestGeneration
         _selectedChatConversationId = -1;
         _selectedChatConversationTitle.clear();
         _messages.clear();
-        setPendingActions({});
+        setPendingActions(QVariantList{});
         setShowRetryResponseGeneration(false);
         Q_EMIT selectedChatConversationChanged();
     }
@@ -888,7 +903,9 @@ void AssistantController::slotChatMessageCreated(quint64 requestGeneration, cons
         }
     }
     _messages.append(message);
-    setPendingActions({});
+    if (_agencyConfirm.has_value()) {
+        setPendingActions(std::nullopt);
+    }
     startChatGeneration(_selectedChatConversationId, requestGeneration);
 }
 
@@ -954,7 +971,7 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
     }
     const auto response = chatDataFromResponse(json);
     if (chatReplyStatus(response, statusCode) != ChatReplyStatus::Success) {
-        setPendingActions({});
+        setPendingActions(std::nullopt);
         requestFailed(QStringLiteral("checkChatSession"), statusCode);
         return;
     }
@@ -972,7 +989,11 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
     if (_chatMessageTaskId > 0) {
         _actionDecisionInFlight = _agencyConfirm.has_value() || !actions.isEmpty();
         _agencyConfirm.reset();
-        setPendingActions({});
+        if (_actionDecisionInFlight) {
+            setPendingActions(std::nullopt);
+        } else {
+            setPendingActions(QVariantList{});
+        }
         setThinking(true);
         setRequestInProgress(true);
         _chatPollAttempts = 0;
@@ -983,10 +1004,11 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
     }
 
     if (_agencyConfirm.has_value()) {
-        if (actions.isEmpty() || actions != QJsonArray::fromVariantList(_pendingActions)) {
+        if (actions.isEmpty() || actions != QJsonArray::fromVariantList(pendingActions())) {
             beginRequest();
-            setPendingActions({});
-            _error = tr("The requested actions have changed. Reload the conversation to review them.");
+            setPendingActions(actions.toVariantList());
+            _error =
+                actions.isEmpty() ? tr("The requested actions are no longer pending.") : tr("The requested actions have changed. Review them before deciding.");
             Q_EMIT errorChanged();
             setRequestInProgress(false);
             return;
@@ -996,7 +1018,7 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
     }
 
     setPendingActions(actions.toVariantList());
-    setShowRetryResponseGeneration(_pendingActions.isEmpty() && _messages.lastMessageIsHuman());
+    setShowRetryResponseGeneration(actions.isEmpty() && _messages.lastMessageIsHuman());
     setRequestInProgress(false);
 }
 

@@ -37,6 +37,7 @@ class AssistantController final : public QObject
     Q_PROPERTY(QAbstractItemModel *chatConversations READ chatConversations CONSTANT)
     Q_PROPERTY(QAbstractItemModel *messages READ messages CONSTANT)
     Q_PROPERTY(QVariantList pendingActions READ pendingActions NOTIFY pendingActionsChanged)
+    Q_PROPERTY(bool chatSubmissionBlocked READ chatSubmissionBlocked NOTIFY pendingActionsChanged)
     Q_PROPERTY(bool canConfirmPendingActions READ canConfirmPendingActions NOTIFY pendingActionsChanged)
     Q_PROPERTY(QString question READ question NOTIFY questionChanged)
     Q_PROPERTY(QString response READ response NOTIFY responseChanged)
@@ -98,6 +99,7 @@ public:
 
     /// Returns the selected conversation's actions awaiting a decision.
     [[nodiscard]] QVariantList pendingActions() const;
+    [[nodiscard]] bool chatSubmissionBlocked() const;
     [[nodiscard]] bool canConfirmPendingActions() const;
     Q_INVOKABLE [[nodiscard]] bool hasActionDetails(const QVariant &value) const;
 
@@ -167,7 +169,8 @@ private Q_SLOTS:
 
 private:
     [[nodiscard]] static QList<QTextFragment> linkFragments(const QTextDocument &document);
-    void setPendingActions(const QVariantList &actions);
+    void setPendingActions(std::optional<QVariantList> actions);
+    void resetChatActions();
     quint64 beginRequest();
     void refreshTasks(quint64 requestGeneration);
     void submitChatMessage(const QString &message, quint64 requestGeneration);
@@ -181,7 +184,8 @@ private:
     void startChatGeneration(qint64 conversationId, quint64 requestGeneration);
     void requestFailed(const QString &context, int statusCode);
 
-    QVariantList _pendingActions;
+    // A missing list means the session must be checked before sending another message.
+    std::optional<QVariantList> _pendingActions = QVariantList{};
     std::optional<bool> _agencyConfirm;
     bool _actionDecisionInFlight = false;
     AccountStatePtr _accountState;

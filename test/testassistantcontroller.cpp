@@ -426,14 +426,14 @@ private Q_SLOTS:
         QVERIFY(fixture.controller.requestInProgress());
 
         action.insert(u"args"_s, QJsonObject{{u"title"_s, u"Budget"_s}});
-        fixture.deliverPendingActions(removed ? QJsonArray{} : QJsonArray{action});
-        if (!removed) {
-            fixture.controller.submitQuestion(u"Another question"_s);
-            QCOMPARE(fixture.client->createChatMessageCount, 0);
-        }
+        const auto refreshedActions = removed ? QJsonArray{} : QJsonArray{action};
+        fixture.deliverPendingActions(refreshedActions);
         QVERIFY(!fixture.controller.requestInProgress());
         QVERIFY(!fixture.controller.error().isEmpty());
-        QVERIFY(fixture.controller.pendingActions().isEmpty());
+        QCOMPARE(fixture.controller.pendingActions(), refreshedActions.toVariantList());
+        if (!removed) {
+            fixture.controller.submitQuestion(u"Another question"_s);
+        }
         QCOMPARE(fixture.client->createChatMessageCount, 0);
         QCOMPARE(fixture.client->generateChatSessionCount, 0);
     }
