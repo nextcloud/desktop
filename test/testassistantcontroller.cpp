@@ -214,6 +214,29 @@ private Q_SLOTS:
         QCOMPARE(fixture.controller.selectedChatConversationId(), -1);
     }
 
+    void deletingAnotherConversationKeepsRetryVisible_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::newRow("success") << 200;
+        QTest::newRow("failure") << 500;
+    }
+
+    void deletingAnotherConversationKeepsRetryVisible()
+    {
+        QFETCH(const int, status);
+        auto fixture = ControllerFixture{};
+        fixture.loadConversations();
+        QVERIFY(fixture.controller.showRetryResponseGeneration());
+        const auto retryChanged = QSignalSpy(&fixture.controller, &AssistantController::showRetryResponseGenerationChanged);
+
+        fixture.controller.deleteChatConversation(43);
+        const auto generation = fixture.client->lastChatConversationDeleteGeneration;
+        fixture.client->deliverChatConversationDeleted(generation, 43, ocsResponse(QJsonArray{}), status);
+
+        QVERIFY(retryChanged.isEmpty());
+        QCOMPARE(fixture.controller.chatConversations()->rowCount(), status == 200 ? 1 : 2);
+    }
+
     void conversationDeletionFailurePreservesChat_data()
     {
         QTest::addColumn<int>("status");
