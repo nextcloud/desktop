@@ -111,6 +111,22 @@ bool AssistantController::canConfirmPendingActions() const
     });
 }
 
+std::optional<QJsonArray> AssistantController::pendingActionsFromResponse(const QJsonDocument &response)
+{
+    // An OCS envelope still present after chatDataFromResponse had no usable data.
+    if (!response.isObject() || response.object().contains("ocs"_L1)) {
+        return std::nullopt;
+    }
+    const auto actions = response.object().value("sessionAgencyPendingActions"_L1);
+    if (actions.isUndefined() || actions.isNull()) {
+        return QJsonArray{};
+    }
+    if (!actions.isArray()) {
+        return std::nullopt;
+    }
+    return actions.toArray();
+}
+
 void AssistantController::resetChatActions()
 {
     if (_selectedChatConversationId > 0) {
@@ -950,6 +966,12 @@ void AssistantController::slotChatGenerationChecked(quint64 requestGeneration, c
         return;
     }
 
+    const auto actions = pendingActionsFromResponse(response);
+    if (!actions) {
+        setPendingActions(std::nullopt);
+        requestFailed(u"checkChatGenerationResponse"_s, statusCode);
+        return;
+    }
     const auto message = response.object();
     if (message.value("role"_L1).toString() != "assistant"_L1 || !message.value("content"_L1).isString()) {
         const auto decisionInFlight = _actionDecisionInFlight;
@@ -959,7 +981,7 @@ void AssistantController::slotChatGenerationChecked(quint64 requestGeneration, c
     }
     _actionDecisionInFlight = false;
     _messages.append(message);
-    setPendingActions(message.value("sessionAgencyPendingActions"_L1).toArray().toVariantList());
+    setPendingActions(actions->toVariantList());
     _chatMessageTaskId = -1;
     _chatPollTimer.stop();
     setThinking(false);
@@ -972,14 +994,14 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
         return;
     }
     const auto response = chatDataFromResponse(json);
-    if (chatReplyStatus(response, statusCode) != ChatReplyStatus::Success) {
+    const auto actions = pendingActionsFromResponse(response);
+    if (chatReplyStatus(response, statusCode) != ChatReplyStatus::Success || !actions) {
         setPendingActions(std::nullopt);
         requestFailed(QStringLiteral("checkChatSession"), statusCode);
         return;
     }
 
     const auto session = response.object();
-    const auto actions = session.value("sessionAgencyPendingActions"_L1).toArray();
     const auto sessionTitle = session.value("sessionTitle"_L1).toString();
     if (!sessionTitle.isEmpty() && _selectedChatConversationTitle != sessionTitle) {
         _selectedChatConversationTitle = sessionTitle;
@@ -989,7 +1011,7 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
 
     _chatMessageTaskId = AssistantUtils::jsonInteger(session.value("messageTaskId"_L1), AssistantUtils::jsonInteger(session.value("taskId"_L1)));
     if (_chatMessageTaskId > 0) {
-        _actionDecisionInFlight = _agencyConfirm.has_value() || !actions.isEmpty();
+        _actionDecisionInFlight = _agencyConfirm.has_value() || !actions->isEmpty();
         _agencyConfirm.reset();
         if (_actionDecisionInFlight) {
             setPendingActions(std::nullopt);
@@ -1006,11 +1028,11 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
     }
 
     if (_agencyConfirm.has_value()) {
-        if (actions.isEmpty() || actions != QJsonArray::fromVariantList(pendingActions())) {
+        if (actions->isEmpty() || *actions != QJsonArray::fromVariantList(pendingActions())) {
             beginRequest();
-            setPendingActions(actions.toVariantList());
-            _error =
-                actions.isEmpty() ? tr("The requested actions are no longer pending.") : tr("The requested actions have changed. Review them before deciding.");
+            setPendingActions(actions->toVariantList());
+            _error = actions->isEmpty() ? tr("The requested actions are no longer pending.")
+                                        : tr("The requested actions have changed. Review them before deciding.");
             Q_EMIT errorChanged();
             setRequestInProgress(false);
             return;
@@ -1019,8 +1041,8 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
         return;
     }
 
-    setPendingActions(actions.toVariantList());
-    setShowRetryResponseGeneration(actions.isEmpty() && _messages.lastMessageIsHuman());
+    setPendingActions(actions->toVariantList());
+    setShowRetryResponseGeneration(actions->isEmpty() && _messages.lastMessageIsHuman());
     setRequestInProgress(false);
 }
 

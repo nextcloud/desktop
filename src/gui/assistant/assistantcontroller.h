@@ -13,6 +13,7 @@
 
 #include <QAbstractItemModel>
 #include <QColor>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QObject>
 #include <QQuickTextDocument>
@@ -169,6 +170,7 @@ private Q_SLOTS:
 
 private:
     [[nodiscard]] static QList<QTextFragment> linkFragments(const QTextDocument &document);
+    [[nodiscard]] static std::optional<QJsonArray> pendingActionsFromResponse(const QJsonDocument &response);
     void setPendingActions(std::optional<QVariantList> actions);
     void resetChatActions();
     quint64 beginRequest();
