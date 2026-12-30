@@ -552,13 +552,10 @@ void User::showDesktopNotification(const ActivityList &activityList)
     }
 
     if (firstPopup) {
-        const auto accountCount = AccountManager::instance()->accounts().count();
-        if (popupCount == 1) {
-            Logger::instance()->postGuiLog(firstPopup->_subject, accountCount == 1 ? QString() : firstPopup->_accName);
-        } else {
-            const auto popupSubject = popupCount == activityList.size() ? subject : tr("%n notification(s)", nullptr, popupCount);
-            Logger::instance()->postGuiLog(popupSubject, accountCount > 1 ? firstPopup->_accName : QString());
-        }
+        const auto multipleAccounts = AccountManager::instance()->accounts().count() > 1;
+        //: %n is the number of notifications included in the popup.
+        const auto popupSubject = popupCount == 1 ? firstPopup->_subject : tr("%n notification(s)", nullptr, popupCount);
+        Logger::instance()->postGuiLog(popupSubject, multipleAccounts ? firstPopup->_accName : QString());
     }
 
     for (const auto &activity : activityList) {
