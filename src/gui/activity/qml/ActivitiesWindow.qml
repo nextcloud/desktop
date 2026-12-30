@@ -35,16 +35,8 @@ WizardStyledWindow {
         onActivated: root.close()
     }
 
-    Component.onCompleted: resetActivityList()
-
     onVisibleChanged: {
         if (visible) {
-            resetActivityList()
-        }
-    }
-
-    onActiveChanged: {
-        if (active) {
             resetActivityList()
         }
     }
