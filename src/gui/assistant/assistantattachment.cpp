@@ -44,6 +44,11 @@ AssistantAttachment::AssistantAttachment(const AccountPtr &account, const qint64
     });
 }
 
+AssistantAttachment::~AssistantAttachment()
+{
+    resetPreview();
+}
+
 QString AssistantAttachment::outputPath(const QString &action) const
 {
     return u"/ocs/v2.php/apps/assistant/api/v1/task/%1/output-file/%2/%3"_s.arg(_taskId).arg(_fileId).arg(action);
