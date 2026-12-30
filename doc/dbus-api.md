@@ -55,6 +55,8 @@ gdbus monitor --session --dest com.nextcloud.desktopclient.nextcloud \
     --object-path /com/nextcloud/desktopclient/CloudClientApi
 ```
 
+The client logs failed calls as warnings in the category `nextcloud.gui.dbus.cloudclientapi`. With the option `--logdebug`, it also logs all calls, results and signals.
+
 ## Coming from the socket
 
 The client still accepts the same commands on a local socket. Both transports run the same code.

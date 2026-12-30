@@ -5,6 +5,8 @@
 
 #include "dbusreplylistener.h"
 
+#include "cloudclientapi.h"
+
 #include <QDBusError>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -24,6 +26,11 @@ DBusReplyListener::DBusReplyListener(const QDBusConnection &connection, const QD
 
 DBusReplyListener::~DBusReplyListener()
 {
+    if (_reply.type() == QDBusMessage::ErrorMessage) {
+        qCWarning(lcDBusCloudClientApi) << "Could not process" << _call << "because of" << _reply.errorMessage();
+    } else {
+        qCDebug(lcDBusCloudClientApi) << "Result -->" << _reply.arguments() << "to" << _call.service();
+    }
     _connection.send(_reply);
 }
 

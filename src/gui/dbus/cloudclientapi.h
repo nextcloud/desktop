@@ -9,12 +9,15 @@
 
 #include <QDBusContext>
 #include <QList>
+#include <QLoggingCategory>
 #include <QMap>
 #include <QObject>
 #include <QStringList>
 
 namespace OCC
 {
+
+Q_DECLARE_LOGGING_CATEGORY(lcDBusCloudClientApi)
 
 class SocketApi;
 
@@ -52,6 +55,10 @@ Q_SIGNALS:
     void ViewUpdated(const QString &path) const;
 
 private:
+    /** @brief Returns the result of @p process, and logs it together with the current call. */
+    template<typename Function>
+    auto logCall(const Function &process) const;
+
     /** @brief Runs a command that replies immediately, and returns its reply without the name of the command. */
     QString run(const QByteArray &command, const QString &argument = {});
 
