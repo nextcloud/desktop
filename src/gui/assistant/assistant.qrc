@@ -4,6 +4,7 @@
 -->
 <RCC>
     <qresource prefix="/qml">
+        <file alias="src/gui/assistant/qml/trash.svg">qml/trash.svg</file>
         <file alias="src/gui/assistant/qml/AssistantWindow.qml">qml/AssistantWindow.qml</file>
         <file alias="src/gui/assistant/qml/AssistantTaskView.qml">qml/AssistantTaskView.qml</file>
         <file alias="src/gui/assistant/qml/AssistantChatView.qml">qml/AssistantChatView.qml</file>

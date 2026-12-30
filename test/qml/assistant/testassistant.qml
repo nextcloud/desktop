@@ -708,6 +708,7 @@ Item {
             compare(second.height, Style.assistantConversationRowHeight)
             compare(findChild(second, "assistantConversationTitle").font.pixelSize,
                 Style.assistantConversationFontPixelSize)
+            verify(trash.icon.source.toString().endsWith("trash.svg"))
             compare(trash.icon.width, Style.assistantConversationDeleteIconSize)
             mouseMove(first, first.width / 2, first.height / 2)
             tryCompare(trash, "opacity", 0)

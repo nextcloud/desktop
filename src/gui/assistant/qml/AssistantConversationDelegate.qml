@@ -65,7 +65,7 @@ ItemDelegate {
             focusPolicy: Qt.StrongFocus
             Accessible.name: actionName
             padding: 0
-            icon.source: "qrc:/client/theme/delete.svg"
+            icon.source: "trash.svg"
             icon.width: Style.assistantConversationDeleteIconSize
             icon.height: Style.assistantConversationDeleteIconSize
             icon.color: !deleteButton.enabled ? Style.wizardDisabledText
