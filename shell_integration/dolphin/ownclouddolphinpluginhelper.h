@@ -7,11 +7,13 @@
 #pragma once
 #include "config.h"
 #include "ownclouddolphinpluginhelper_export.h"
-#include <QBasicTimer>
-#include <QLocalSocket>
+#include <QMap>
 #include <QObject>
-#include <QRegularExpression>
+#include <QStringList>
 
+class CloudClientApiInterface;
+
+/** @brief Connects the plugins to the desktop client over D-Bus. */
 class OWNCLOUDDOLPHINPLUGINHELPER_EXPORT OwncloudDolphinPluginHelper : public QObject
 {
     Q_OBJECT
@@ -19,8 +21,7 @@ public:
     static OwncloudDolphinPluginHelper *instance();
 
     [[nodiscard]] bool isConnected() const;
-    void sendCommand(const char *data);
-    [[nodiscard]] QVector<QString> paths() const
+    [[nodiscard]] QStringList paths() const
     {
         return _paths;
     }
@@ -34,21 +35,22 @@ public:
         return _strings.value(QStringLiteral("CONTEXT_MENU_ICON"), QStringLiteral(APPLICATION_ICON_NAME));
     }
 
-Q_SIGNALS:
-    void commandRecieved(const QByteArray &cmd);
+    /** @brief Returns the entries of the context menu, or none if the client takes too long to reply. */
+    [[nodiscard]] QList<QMap<QString, QString>> menuItems(const QStringList &files);
 
-protected:
-    void timerEvent(QTimerEvent *) override;
+    void executeCommand(const QString &command, const QStringList &files);
+
+    /** @brief Requests the status of a file. statusChanged() delivers it. */
+    void retrieveFileStatus(const QString &path);
+
+Q_SIGNALS:
+    void statusChanged(const QString &path, const QString &status);
 
 private:
     OwncloudDolphinPluginHelper();
-    void slotConnected();
-    void slotReadyRead();
-    void tryConnect();
-    QLocalSocket _socket;
-    QByteArray _line;
-    QVector<QString> _paths;
-    QBasicTimer _connectTimer;
+    void slotClientStarted();
 
+    CloudClientApiInterface *_api;
+    QStringList _paths;
     QMap<QString, QString> _strings;
 };

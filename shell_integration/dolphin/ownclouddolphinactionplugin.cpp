@@ -11,10 +11,7 @@
 #include <KPluginFactory>
 #include <QAction>
 #include <QDir>
-#include <QEventLoop>
 #include <QMenu>
-#include <QTimer>
-#include <QtNetwork/QLocalSocket>
 
 class OwncloudDolphinPluginAction : public KAbstractFileItemActionPlugin
 {
@@ -35,7 +32,7 @@ public:
         // If any of the url is outside of a sync folder, return an empty menu.
         const QList<QUrl> urls = fileItemInfos.urlList();
         const auto paths = helper->paths();
-        QByteArray files;
+        QStringList files;
         for (const auto &url : urls) {
             QDir localPath(url.toLocalFile());
             auto localFile = localPath.canonicalPath();
@@ -45,36 +42,19 @@ public:
                 return {};
             }
 
-            if (!files.isEmpty()) {
-                files += '\x1e'; // Record separator
-            }
-            files += localFile.toUtf8();
+            files += localFile;
         }
 
         auto menu = new QMenu(parentWidget);
-        QEventLoop loop;
-        auto con = connect(helper, &OwncloudDolphinPluginHelper::commandRecieved, this, [&](const QByteArray &cmd) {
-            if (cmd.startsWith("GET_MENU_ITEMS:END")) {
-                loop.quit();
-            } else if (cmd.startsWith("MENU_ITEM:")) {
-                auto args = QString::fromUtf8(cmd).split(QLatin1Char(':'));
-                if (args.size() < 4) {
-                    return;
-                }
-                auto action = menu->addAction(args.mid(3).join(QLatin1Char(':')));
-                if (args.value(2).contains(QLatin1Char('d'))) {
-                    action->setDisabled(true);
-                }
-                auto call = args.value(1).toLatin1();
-                connect(action, &QAction::triggered, [helper, call, files] {
-                    helper->sendCommand(QByteArray(call + ":" + files + "\n").constData());
-                });
-            }
-        });
-        QTimer::singleShot(100, &loop, &QEventLoop::quit); // add a timeout to be sure we don't freeze dolphin
-        helper->sendCommand(QByteArray("GET_MENU_ITEMS:" + files + "\n").constData());
-        loop.exec(QEventLoop::ExcludeUserInputEvents);
-        disconnect(con);
+        const auto items = helper->menuItems(files);
+        for (const auto &item : items) {
+            auto action = menu->addAction(item.value(QStringLiteral("text")));
+            action->setDisabled(item.value(QStringLiteral("flags")).contains(QLatin1Char('d')));
+            const auto command = item.value(QStringLiteral("command"));
+            connect(action, &QAction::triggered, [helper, command, files] {
+                helper->executeCommand(command, files);
+            });
+        }
         if (menu->actions().isEmpty()) {
             delete menu;
             return {};

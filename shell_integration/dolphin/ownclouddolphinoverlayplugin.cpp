@@ -9,22 +9,20 @@
 #include <KOverlayIconPlugin>
 #include <KPluginFactory>
 #include <QDir>
-#include <QTimer>
-#include <QtNetwork/QLocalSocket>
 
 class OwncloudDolphinPlugin : public KOverlayIconPlugin
 {
     Q_PLUGIN_METADATA(IID "com.owncloud.ovarlayiconplugin" FILE "ownclouddolphinoverlayplugin.json")
     Q_OBJECT
 
-    using StatusMap = QHash<QByteArray, QByteArray>;
+    using StatusMap = QHash<QString, QByteArray>;
     StatusMap m_status;
 
 public:
     OwncloudDolphinPlugin()
     {
         auto helper = OwncloudDolphinPluginHelper::instance();
-        QObject::connect(helper, &OwncloudDolphinPluginHelper::commandRecieved, this, &OwncloudDolphinPlugin::slotCommandRecieved);
+        QObject::connect(helper, &OwncloudDolphinPluginHelper::statusChanged, this, &OwncloudDolphinPlugin::slotStatusChanged);
     }
 
     QStringList getOverlays(const QUrl &url) override
@@ -37,9 +35,9 @@ public:
             return QStringList();
         }
         QDir localPath(url.toLocalFile());
-        const QByteArray localFile = localPath.canonicalPath().toUtf8();
+        const auto localFile = localPath.canonicalPath();
 
-        helper->sendCommand(QByteArray("RETRIEVE_FILE_STATUS:" + localFile + "\n").constData());
+        helper->retrieveFileStatus(localFile);
 
         StatusMap::iterator it = m_status.find(localFile);
         if (it != m_status.constEnd()) {
@@ -76,29 +74,15 @@ private:
         return r;
     }
 
-    void slotCommandRecieved(const QByteArray &line)
+    void slotStatusChanged(const QString &path, const QString &newStatus)
     {
-        QList<QByteArray> tokens = line.split(':');
-        if (tokens.count() < 3) {
+        QByteArray &status = m_status[path]; // reference to the item in the hash
+        if (status == newStatus.toLatin1()) {
             return;
         }
-        if (tokens[0] != "STATUS" && tokens[0] != "BROADCAST") {
-            return;
-        }
-        if (tokens[2].isEmpty()) {
-            return;
-        }
+        status = newStatus.toLatin1();
 
-        // We can't use tokens[2] because the filename might contain ':'
-        int secondColon = line.indexOf(":", line.indexOf(":") + 1);
-        const QByteArray name = line.mid(secondColon + 1);
-        QByteArray &status = m_status[name]; // reference to the item in the hash
-        if (status == tokens[1]) {
-            return;
-        }
-        status = tokens[1];
-
-        Q_EMIT overlaysChanged(QUrl::fromLocalFile(QString::fromUtf8(name)), overlaysForString(status));
+        Q_EMIT overlaysChanged(QUrl::fromLocalFile(path), overlaysForString(status));
     }
 };
 
