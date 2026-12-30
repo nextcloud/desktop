@@ -81,7 +81,7 @@ void FakeAssistantClient::createChatMessage(qint64 sessionId,
     Q_UNUSED(timestamp)
 }
 
-void FakeAssistantClient::generateChatSession(qint64 conversationId, quint64 requestGeneration, int agencyConfirm)
+void FakeAssistantClient::generateChatSession(qint64 conversationId, quint64 requestGeneration, std::optional<bool> agencyConfirm)
 {
     ++generateChatSessionCount;
     lastAgencyConfirm = agencyConfirm;

@@ -287,7 +287,7 @@ private Q_SLOTS:
         });
         auto client = AssistantClient(account);
         auto received = QSignalSpy(&client, &AssistantClient::chatSessionGenerationStarted);
-        client.generateChatSession(42, 3, decision);
+        client.generateChatSession(42, 3, decision < 0 ? std::nullopt : std::optional{decision == 1});
         QTRY_COMPARE(received.size(), 1);
         QCOMPARE(requests.size(), 1);
         QCOMPARE(requests.first().url().path(), u"/ocs/v2.php/apps/assistant/chat/generate"_s);
@@ -360,7 +360,7 @@ private Q_SLOTS:
         auto decision = message(2, 42, u"human"_s, {});
         decision.insert(u"session_id"_s, decision.take(u"sessionId"_s));
         fixture.client->deliverChatMessageCreated(generation, QJsonDocument{decision});
-        QCOMPARE(fixture.client->lastAgencyConfirm, confirm ? 1 : 0);
+        QCOMPARE(fixture.client->lastAgencyConfirm, std::optional{confirm});
         QCOMPARE(fixture.client->lastGeneratedConversationId, 42);
         QVERIFY(fixture.controller.pendingActions().isEmpty());
         fixture.client->deliverChatSessionGenerationStarted(generation, QJsonDocument{QJsonObject{{u"taskId"_s, 9}}});
@@ -574,7 +574,7 @@ private Q_SLOTS:
         fixture.deliverPendingActions(actions);
         generation = fixture.client->lastChatMessageCreateGeneration;
         fixture.client->deliverChatMessageCreated(generation, QJsonDocument{decision});
-        QCOMPARE(fixture.client->lastAgencyConfirm, confirm ? 1 : 0);
+        QCOMPARE(fixture.client->lastAgencyConfirm, std::optional{confirm});
         QCOMPARE(fixture.controller.messages()->rowCount(), 2);
         fixture.client->deliverChatSessionGenerationStarted(generation, QJsonDocument{QJsonObject{{u"taskId"_s, 9}}});
         fixture.client->deliverChatGenerationCheck(generation, responseLost ? QJsonDocument{} : QJsonDocument{result}, responseLost ? 500 : 200);

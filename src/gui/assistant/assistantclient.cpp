@@ -156,7 +156,7 @@ void AssistantClient::createChatMessage(qint64 sessionId,
     _createChatMessageJob->start();
 }
 
-void AssistantClient::generateChatSession(const qint64 conversationId, const quint64 requestGeneration, const int agencyConfirm)
+void AssistantClient::generateChatSession(const qint64 conversationId, const quint64 requestGeneration, const std::optional<bool> agencyConfirm)
 {
     if (_generateChatSessionJob) {
         return;
@@ -165,8 +165,8 @@ void AssistantClient::generateChatSession(const qint64 conversationId, const qui
     _generateChatSessionJob = new JsonApiJob(_account, u"/ocs/v2.php/apps/assistant/chat/generate"_s, this);
     auto params = QUrlQuery{};
     params.addQueryItem(QStringLiteral("sessionId"), QString::number(conversationId));
-    if (agencyConfirm >= 0) {
-        params.addQueryItem(u"agencyConfirm"_s, QString::number(agencyConfirm));
+    if (agencyConfirm.has_value()) {
+        params.addQueryItem(u"agencyConfirm"_s, *agencyConfirm ? u"1"_s : u"0"_s);
     }
     _generateChatSessionJob->addQueryParams(params);
     connect(_generateChatSessionJob, &JsonApiJob::jsonReceived, this, [this, requestGeneration](const QJsonDocument &json, int statusCode) {

@@ -22,6 +22,7 @@
 #include <QJsonObject>
 #include <QLoggingCategory>
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
 
@@ -91,6 +92,19 @@ QVariantList AssistantController::pendingActions() const
     return _pendingActions;
 }
 
+bool AssistantController::hasActionDetails(const QVariant &value) const
+{
+    const auto action = QJsonObject::fromVariantMap(value.toMap());
+    return !action.value("name"_L1).toString().isEmpty() && action.value("args"_L1).isObject();
+}
+
+bool AssistantController::canConfirmPendingActions() const
+{
+    return !_pendingActions.isEmpty() && std::ranges::all_of(_pendingActions, [this](const auto &action) {
+        return hasActionDetails(action);
+    });
+}
+
 void AssistantController::setPendingActions(const QVariantList &actions)
 {
     if (_pendingActions == actions) {
@@ -102,20 +116,14 @@ void AssistantController::setPendingActions(const QVariantList &actions)
 
 void AssistantController::answerPendingActions(const bool confirm)
 {
-    if (_pendingActions.isEmpty() || _selectedChatConversationId <= 0 || _requestInProgress || !selectedTaskTypeIsChat() || !assistantEnabled()
-        || !accountConnected()) {
+    if (_selectedChatConversationId <= 0 || _requestInProgress || !selectedTaskTypeIsChat() || !assistantEnabled() || !accountConnected()) {
         return;
     }
-    if (confirm) {
-        for (const auto &value : _pendingActions) {
-            const auto action = QJsonObject::fromVariantMap(value.toMap());
-            if (action.value("name"_L1).toString().isEmpty() || !action.value("args"_L1).isObject()) {
-                return;
-            }
-        }
+    if (_pendingActions.isEmpty() || (confirm && !canConfirmPendingActions())) {
+        return;
     }
     const auto generation = beginRequest();
-    _agencyConfirm = confirm ? 1 : 0;
+    _agencyConfirm = confirm;
     _error.clear();
     Q_EMIT errorChanged();
     setRequestInProgress(true);
@@ -579,7 +587,7 @@ void AssistantController::clear()
 quint64 AssistantController::beginRequest()
 {
     ++_requestGeneration;
-    _agencyConfirm = -1;
+    _agencyConfirm.reset();
     _actionDecisionInFlight = false;
     _client->cancelRequests();
     _taskPollTimer.stop();
@@ -871,7 +879,7 @@ void AssistantController::slotChatMessageCreated(quint64 requestGeneration, cons
         return;
     }
     const auto message = response.object();
-    if (_agencyConfirm >= 0) {
+    if (_agencyConfirm.has_value()) {
         const auto sessionId = AssistantUtils::jsonInteger(message.value("session_id"_L1), AssistantUtils::jsonInteger(message.value("sessionId"_L1)));
         if (sessionId != _selectedChatConversationId || message.value("role"_L1).toString() != "human"_L1
             || AssistantUtils::jsonInteger(message.value("id"_L1)) <= 0) {
@@ -962,8 +970,8 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
 
     _chatMessageTaskId = AssistantUtils::jsonInteger(session.value("messageTaskId"_L1), AssistantUtils::jsonInteger(session.value("taskId"_L1)));
     if (_chatMessageTaskId > 0) {
-        _actionDecisionInFlight = _agencyConfirm >= 0 || !actions.isEmpty();
-        _agencyConfirm = -1;
+        _actionDecisionInFlight = _agencyConfirm.has_value() || !actions.isEmpty();
+        _agencyConfirm.reset();
         setPendingActions({});
         setThinking(true);
         setRequestInProgress(true);
@@ -974,7 +982,7 @@ void AssistantController::slotChatSessionChecked(quint64 requestGeneration, cons
         return;
     }
 
-    if (_agencyConfirm >= 0) {
+    if (_agencyConfirm.has_value()) {
         if (actions.isEmpty() || actions != QJsonArray::fromVariantList(_pendingActions)) {
             beginRequest();
             setPendingActions({});
@@ -1079,8 +1087,8 @@ void AssistantController::startChatGeneration(qint64 conversationId, quint64 req
     setRequestInProgress(true);
     setThinking(true);
     setShowRetryResponseGeneration(false);
-    _actionDecisionInFlight = _agencyConfirm >= 0;
-    _client->generateChatSession(conversationId, requestGeneration, std::exchange(_agencyConfirm, -1));
+    _actionDecisionInFlight = _agencyConfirm.has_value();
+    _client->generateChatSession(conversationId, requestGeneration, std::exchange(_agencyConfirm, std::nullopt));
 }
 
 void AssistantController::requestFailed(const QString &context, int statusCode)

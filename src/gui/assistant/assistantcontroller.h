@@ -21,6 +21,8 @@
 #include <QUrl>
 #include <QVariantMap>
 
+#include <optional>
+
 namespace OCC
 {
 
@@ -35,6 +37,7 @@ class AssistantController final : public QObject
     Q_PROPERTY(QAbstractItemModel *chatConversations READ chatConversations CONSTANT)
     Q_PROPERTY(QAbstractItemModel *messages READ messages CONSTANT)
     Q_PROPERTY(QVariantList pendingActions READ pendingActions NOTIFY pendingActionsChanged)
+    Q_PROPERTY(bool canConfirmPendingActions READ canConfirmPendingActions NOTIFY pendingActionsChanged)
     Q_PROPERTY(QString question READ question NOTIFY questionChanged)
     Q_PROPERTY(QString response READ response NOTIFY responseChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
@@ -95,6 +98,8 @@ public:
 
     /// Returns the selected conversation's actions awaiting a decision.
     [[nodiscard]] QVariantList pendingActions() const;
+    [[nodiscard]] bool canConfirmPendingActions() const;
+    Q_INVOKABLE [[nodiscard]] bool hasActionDetails(const QVariant &value) const;
 
     /// Creates an attachment loader owned by its QML card.
     Q_INVOKABLE QObject *createAttachment(const QVariantMap &attachment, QObject *owner);
@@ -177,7 +182,7 @@ private:
     void requestFailed(const QString &context, int statusCode);
 
     QVariantList _pendingActions;
-    int _agencyConfirm = -1;
+    std::optional<bool> _agencyConfirm;
     bool _actionDecisionInFlight = false;
     AccountStatePtr _accountState;
     AccountPtr _account;

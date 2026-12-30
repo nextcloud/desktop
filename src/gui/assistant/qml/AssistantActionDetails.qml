@@ -13,9 +13,7 @@ Pane {
     id: root
 
     required property var action
-    readonly property bool validAction: action !== null && typeof action === "object"
-        && typeof action.name === "string" && action.name.length > 0
-        && action.args !== null && typeof action.args === "object" && !Array.isArray(action.args)
+    required property bool validAction
     readonly property var argumentNames: validAction ? Object.keys(action.args) : []
 
     padding: Style.standardSpacing

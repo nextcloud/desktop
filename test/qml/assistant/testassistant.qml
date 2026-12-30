@@ -294,7 +294,7 @@ Item {
             verify(!confirm.enabled)
             verify(!cancel.enabled)
             assistantTestSetup.completeActionReply()
-            compare(assistantTestSetup.pendingDecision(), data.confirm ? 1 : 0)
+            compare(assistantTestSetup.pendingDecision(), data.confirm)
             compare(assistantTestSetup.controller.pendingActions.length, 0)
         }
 

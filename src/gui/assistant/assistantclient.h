@@ -11,6 +11,8 @@
 #include <QObject>
 #include <QPointer>
 
+#include <optional>
+
 namespace OCC
 {
 
@@ -47,7 +49,7 @@ public:
     virtual void
     createChatMessage(qint64 sessionId, const QString &role, const QString &content, qint64 timestamp, bool firstHumanMessage, quint64 requestGeneration);
     /** @brief Starts response generation for a chat conversation. */
-    virtual void generateChatSession(qint64 conversationId, quint64 requestGeneration, int agencyConfirm);
+    virtual void generateChatSession(qint64 conversationId, quint64 requestGeneration, std::optional<bool> agencyConfirm);
     /** @brief Checks a running chat response-generation task. */
     virtual void checkChatGeneration(qint64 taskId, qint64 sessionId, quint64 requestGeneration);
     /** @brief Requests the current generation state of a chat conversation. */

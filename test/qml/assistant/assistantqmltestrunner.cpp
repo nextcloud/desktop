@@ -252,9 +252,10 @@ public:
         _client->deliverChatSessionCheck(_client->lastChatSessionCheckGeneration, _pendingSession);
     }
 
-    Q_INVOKABLE [[nodiscard]] int pendingDecision() const
+    Q_INVOKABLE [[nodiscard]] QVariant pendingDecision() const
     {
-        return _client->lastAgencyConfirm;
+        const auto decision = _client->lastAgencyConfirm;
+        return decision.has_value() ? QVariant{*decision} : QVariant{};
     }
 
     Q_INVOKABLE void completeActionReply()

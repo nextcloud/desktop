@@ -19,10 +19,6 @@ Pane {
     readonly property var actions: assistantController.pendingActions
     readonly property bool canAnswer: !assistantController.requestInProgress
         && assistantController.accountConnected && assistantController.assistantEnabled
-    readonly property bool detailsAvailable: actions.length > 0 && actions.every(action =>
-        action !== null && typeof action === "object" && typeof action.name === "string"
-        && action.name.length > 0 && action.args !== null && typeof action.args === "object"
-        && !Array.isArray(action.args))
 
     readonly property real minimumPanelHeight: topPadding + bottomPadding + buttons.implicitHeight
         + contentItem.spacing + Style.wizardBodyFontPixelSize
@@ -73,6 +69,7 @@ Pane {
                     delegate: AssistantActionDetails {
                         required property var modelData
                         action: modelData
+                        validAction: root.assistantController.hasActionDetails(modelData)
                         Layout.fillWidth: true
                     }
                 }
@@ -94,7 +91,7 @@ Pane {
                 objectName: "assistantConfirmActionsButton"
                 text: qsTr("Confirm actions")
                 primary: true
-                enabled: root.canAnswer && root.detailsAvailable
+                enabled: root.canAnswer && root.assistantController.canConfirmPendingActions
                 onClicked: root.assistantController.answerPendingActions(true)
             }
         }
