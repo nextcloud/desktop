@@ -197,8 +197,8 @@ bool FolderWatcherPrivate::processNextEvent(QByteArrayView &pending)
     const auto path = *watchPathIt + '/' + fileName;
     _parent->changeDetected(path);
 
-    const auto fileInfo = QFileInfo{path};
-    if ((event.mask & (IN_MOVED_TO | IN_CREATE)) && fileInfo.isDir() && !fileInfo.isSymLink() && !_parent->pathIsIgnored(path)) {
+    if (const auto fileInfo = QFileInfo{path};
+        (event.mask & (IN_MOVED_TO | IN_CREATE)) && fileInfo.isDir() && !fileInfo.isSymLink() && !_parent->pathIsIgnored(path)) {
         slotAddFolderRecursive(path);
     }
     if (event.mask & (IN_MOVED_FROM | IN_DELETE)) {
