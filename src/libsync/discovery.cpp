@@ -1237,6 +1237,12 @@ void ProcessDirectoryJob::reserveUploadQuota(const SyncFileItemPtr &item)
         return;
     }
 
+    // Quota changes need not change ETags. Refresh the listing on the next normal sync.
+    if (!_quotaRefreshScheduled && !_currentFolder._target.isEmpty()) {
+        _discoveryData->_statedb->schedulePathForRemoteDiscovery(_currentFolder._target);
+        _quotaRefreshScheduled = true;
+    }
+
     item->_instruction = CSYNC_INSTRUCTION_ERROR;
     item->_status = SyncFileItem::DetailError;
     const auto size = Utility::octetsToString(item->_size);

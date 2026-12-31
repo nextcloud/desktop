@@ -304,6 +304,7 @@ private:
     bool _isInsideEncryptedTree = false; // this directory is encrypted or is within the tree of directories with root directory encrypted
 
     FolderQuota _folderQuota;
+    bool _quotaRefreshScheduled = false;
 
     void reserveUploadQuota(const SyncFileItemPtr &item);
 
