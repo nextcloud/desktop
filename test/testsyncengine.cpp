@@ -853,6 +853,23 @@ private Q_SLOTS:
         QCOMPARE(folder.currentLocalState(), folder.currentRemoteState());
     }
 
+    void testNewSubfoldersShareParentQuota()
+    {
+        auto folder = FakeFolder{FileInfo::A12_B12_C12_S12()};
+        constexpr auto size = 600;
+        folder.remoteModifier().setFolderQuota(u"A"_s, {0, size});
+        folder.localModifier().mkdir(u"A/one"_s);
+        folder.localModifier().mkdir(u"A/two"_s);
+        folder.localModifier().insert(u"A/one/file"_s, size);
+        folder.localModifier().insert(u"A/two/file"_s, size);
+
+        QVERIFY(!folder.syncOnce());
+        auto remote = folder.currentRemoteState();
+        const auto firstUploaded = remote.find(u"A/one/file"_s) != nullptr;
+        const auto secondUploaded = remote.find(u"A/two/file"_s) != nullptr;
+        QVERIFY(firstUploaded != secondUploaded);
+    }
+
     void testUnknownQuotaReplacesCachedLimit_data()
     {
         QTest::addColumn<int>("available");
