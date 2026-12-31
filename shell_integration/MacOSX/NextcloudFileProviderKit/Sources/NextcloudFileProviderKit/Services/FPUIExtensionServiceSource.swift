@@ -46,8 +46,12 @@ class FPUIExtensionServiceSource: NSObject, NSFileProviderServiceSource, NSXPCLi
             return NSError(.missingAccountInformation)
         }
 
+        // The certificate is not stored, so it is only known while the account is set up.
+        let clientCertificate = fpExtension.ncAccount?.clientCertificate ?? ""
+        let clientKey = fpExtension.ncAccount?.clientKey ?? ""
+
         return await withCheckedContinuation { continuation in
-            fpExtension.setupDomainAccount(user: user, userId: userId, serverUrl: serverUrl, password: password) { error in
+            fpExtension.setupDomainAccount(user: user, userId: userId, serverUrl: serverUrl, password: password, clientCertificate: clientCertificate, clientKey: clientKey) { error in
                 continuation.resume(returning: error)
             }
         }

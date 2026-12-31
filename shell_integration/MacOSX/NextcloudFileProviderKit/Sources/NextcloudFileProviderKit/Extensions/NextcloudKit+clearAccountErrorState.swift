@@ -8,6 +8,8 @@ extension NextcloudKit {
     /// Installs account credentials and removes persisted errors that would block new requests.
     public func appendSession(account: Account, userAgent: String) {
         clearAccountErrorState(for: account.ncKitAccount)
+        nkCommonInstance.delegate = ClientCertificateAuthenticator.shared
+        ClientCertificateAuthenticator.shared.useClientCertificate(of: account)
 
         // NextcloudKit.appendSession leaves the login unchanged on an existing session.
         if nkCommonInstance.nksessions.contains(account: account.ncKitAccount) {

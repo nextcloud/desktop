@@ -351,6 +351,8 @@ bool waitForBackgroundThread(std::atomic_bool &completed)
                           userId:(NSString *)userId
                        serverUrl:(NSString *)serverUrl
                         password:(NSString *)password
+               clientCertificate:(NSString *)clientCertificate
+                       clientKey:(NSString *)clientKey
                        userAgent:(NSString *)userAgent
 {
     ++self.configurationRequestCount;

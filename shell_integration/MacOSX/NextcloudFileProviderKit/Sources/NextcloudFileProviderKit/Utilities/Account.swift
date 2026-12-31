@@ -6,6 +6,8 @@ import Foundation
 let AccountDictUsernameKey = "usernameKey"
 let AccountDictIdKey = "idKey"
 let AccountDictPasswordKey = "passwordKey"
+let AccountDictClientCertificateKey = "clientCertificateKey"
+let AccountDictClientKeyKey = "clientKeyKey"
 let AccountDictNcKitAccountKey = "ncKitAccountKey"
 let AccountDictServerUrlKey = "serverUrlKey"
 let AccountDictDavFilesUrlKey = "davFilesUrlKey"
@@ -23,6 +25,11 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
     public let username: String
     public let id: String
     public let password: String
+
+    /// The PEM encoded TLS client certificate and its private key, both empty if the account has none.
+    let clientCertificate: String
+    let clientKey: String
+
     public private(set) var ncKitAccount: String
     public let serverUrl: String
     public let davFilesUrl: String
@@ -38,10 +45,12 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         username + " " + serverUrl
     }
 
-    public init(user: String, id: String, serverUrl: String, password: String) {
+    public init(user: String, id: String, serverUrl: String, password: String, clientCertificate: String = "", clientKey: String = "") {
         username = user
         self.id = id
         self.password = password
+        self.clientCertificate = clientCertificate
+        self.clientKey = clientKey
         ncKitAccount = Self.ncKitAccountString(from: user, serverUrl: serverUrl)
         self.serverUrl = serverUrl
         davFilesUrl = serverUrl + Self.webDavFilesUrlSuffix + id
@@ -164,6 +173,8 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         guard let username = dictionary[AccountDictUsernameKey],
               let id = dictionary[AccountDictIdKey],
               let password = dictionary[AccountDictPasswordKey],
+              let clientCertificate = dictionary[AccountDictClientCertificateKey],
+              let clientKey = dictionary[AccountDictClientKeyKey],
               let ncKitAccount = dictionary[AccountDictNcKitAccountKey],
               let serverUrl = dictionary[AccountDictServerUrlKey],
               let davFilesUrl = dictionary[AccountDictDavFilesUrlKey],
@@ -177,6 +188,8 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
         self.username = username
         self.id = id
         self.password = password
+        self.clientCertificate = clientCertificate
+        self.clientKey = clientKey
         self.ncKitAccount = ncKitAccount
         self.serverUrl = serverUrl
         self.davFilesUrl = davFilesUrl
@@ -190,6 +203,8 @@ public struct Account: CustomStringConvertible, Equatable, Sendable {
             AccountDictUsernameKey: username,
             AccountDictIdKey: id,
             AccountDictPasswordKey: password,
+            AccountDictClientCertificateKey: clientCertificate,
+            AccountDictClientKeyKey: clientKey,
             AccountDictNcKitAccountKey: ncKitAccount,
             AccountDictServerUrlKey: serverUrl,
             AccountDictDavFilesUrlKey: davFilesUrl,

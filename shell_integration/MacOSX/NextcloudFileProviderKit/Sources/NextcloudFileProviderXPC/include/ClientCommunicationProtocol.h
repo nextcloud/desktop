@@ -20,10 +20,17 @@
  */
 - (void)hasDirtyUserDataWithCompletionHandler:(void(^)(BOOL hasDirtyUserData))completionHandler;
 
+/**
+ * @brief Hand over the account of the domain.
+ * @param clientCertificate The PEM encoded TLS client certificate of the account, empty if it has none.
+ * @param clientKey The PEM encoded private key of the client certificate, empty if the account has none.
+ */
 - (void)configureAccountWithUser:(NSString *)user
                           userId:(NSString *)userId
                        serverUrl:(NSString *)serverUrl
                         password:(NSString *)password
+               clientCertificate:(NSString *)clientCertificate
+                       clientKey:(NSString *)clientKey
                        userAgent:(NSString *)userAgent;
 
 /**

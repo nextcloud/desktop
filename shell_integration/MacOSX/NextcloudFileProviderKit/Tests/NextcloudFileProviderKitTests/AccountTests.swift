@@ -33,6 +33,8 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
             AccountDictUsernameKey: "user",
             AccountDictIdKey: "userId",
             AccountDictPasswordKey: "password",
+            AccountDictClientCertificateKey: "certificate",
+            AccountDictClientKeyKey: "key",
             AccountDictNcKitAccountKey: "user https://example.com",
             AccountDictServerUrlKey: "https://example.com",
             AccountDictDavFilesUrlKey: "https://example.com/remote.php/dav/files/user",
@@ -47,6 +49,8 @@ final class AccountTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(account?.username, "user")
         XCTAssertEqual(account?.id, "userId")
         XCTAssertEqual(account?.password, "password")
+        XCTAssertEqual(account?.clientCertificate, "certificate")
+        XCTAssertEqual(account?.clientKey, "key")
         XCTAssertEqual(account?.ncKitAccount, "user https://example.com")
         XCTAssertEqual(account?.serverUrl, "https://example.com")
         XCTAssertEqual(account?.davFilesUrl, "https://example.com/remote.php/dav/files/user")

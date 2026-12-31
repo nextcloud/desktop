@@ -8,6 +8,8 @@ extension NextcloudKit {
     /// Give the credential check a private session and cookie jar before installing the real login.
     func makeDAVValidationSession(account: Account, userAgent: String) -> String {
         let key = UUID().uuidString
+        nkCommonInstance.delegate = ClientCertificateAuthenticator.shared
+        ClientCertificateAuthenticator.shared.useClientCertificate(of: account)
         appendSession(
             account: key,
             urlBase: account.serverUrl,

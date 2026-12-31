@@ -876,12 +876,14 @@ import OSLog
         userId: String,
         serverUrl: String,
         password: String,
+        clientCertificate: String = "",
+        clientKey: String = "",
         userAgent: String = "Nextcloud-macOS/FileProviderExt",
         completionHandler: (@Sendable (NSError?) -> Void)? = nil
     ) {
-        let account = Account(user: user, id: userId, serverUrl: serverUrl, password: password)
+        let account = Account(user: user, id: userId, serverUrl: serverUrl, password: password, clientCertificate: clientCertificate, clientKey: clientKey)
 
-        logger.info("Setting up domain account for user: \(user), userId: \(userId), serverUrl: \(serverUrl), password: \(password.isEmpty ? "<empty>" : "<not-empty>"), ncKitAccount: \(account.ncKitAccount)")
+        logger.info("Setting up domain account for user: \(user), userId: \(userId), serverUrl: \(serverUrl), password: \(password.isEmpty ? "<empty>" : "<not-empty>"), clientCertificate: \(clientCertificate.isEmpty ? "<empty>" : "<not-empty>"), clientKey: \(clientKey.isEmpty ? "<empty>" : "<not-empty>"), ncKitAccount: \(account.ncKitAccount)")
 
         guard password.isEmpty == false else {
             logger.info("Cancelling domain account setup because \"password\" is an empty string.")
@@ -1009,7 +1011,7 @@ import OSLog
     /// Runs the actual account setup work for one ``Account``.
     ///
     /// Must only be invoked from the ``setupChain`` serialization queue established by
-    /// ``setupDomainAccount(user:userId:serverUrl:password:userAgent:completionHandler:)``.
+    /// ``setupDomainAccount(user:userId:serverUrl:password:clientCertificate:clientKey:userAgent:completionHandler:)``.
     ///
     private func performSetup(
         account: Account,
@@ -1100,7 +1102,7 @@ import OSLog
                 }
             }
 
-            ncKit.setup(groupIdentifier: Bundle.main.bundleIdentifier)
+            ncKit.setup(groupIdentifier: Bundle.main.bundleIdentifier, delegate: ClientCertificateAuthenticator.shared)
             signalAccountReady()
             completionHandler?(nil)
             signalEnumeratorAfterAccountSetup()
