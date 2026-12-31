@@ -107,6 +107,37 @@ class TestSyncEngine : public QObject
 {
     Q_OBJECT
 
+#ifdef Q_OS_WIN
+    static constexpr auto virtualMode = Vfs::WindowsCfApi;
+#else
+    static constexpr auto virtualMode = Vfs::WithSuffix;
+#endif
+
+    static void addSyncModes()
+    {
+        QTest::addColumn<Vfs::Mode>("mode");
+        QTest::newRow("classic") << Vfs::Off;
+        QTest::newRow("virtual files") << virtualMode;
+    }
+
+    static bool startSync(FakeFolder &folder)
+    {
+        QFETCH(Vfs::Mode, mode);
+        if (mode != Vfs::Off) {
+            const auto vfs = QSharedPointer<Vfs>(createVfsFromPlugin(mode).release());
+            if (!vfs) {
+                return false;
+            }
+            connect(&folder.syncEngine().syncFileStatusTracker(), &SyncFileStatusTracker::fileStatusChanged, vfs.data(), &Vfs::fileStatusChanged);
+            folder.switchToVfs(vfs);
+            // Reading an online-only placeholder to compare contents would trigger hydration.
+            if (!vfs->setPinState({}, PinState::AlwaysLocal)) {
+                return false;
+            }
+        }
+        return folder.syncEngine().syncOptions()._vfs->mode() == mode && folder.syncOnce();
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -114,6 +145,7 @@ private Q_SLOTS:
         Logger::instance()->setLogDebug(true);
 
         QStandardPaths::setTestModeEnabled(true);
+        QCoreApplication::addLibraryPath(QString::fromUtf8(OWNCLOUD_BIN_PATH));
     }
 
     void init()
@@ -121,20 +153,34 @@ private Q_SLOTS:
         QTextCodec::setCodecForLocale(QTextCodec::codecForName("UTF-8"));
     }
 
-    void testFileDownload() {
-        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+    void testFileDownload_data()
+    {
+        addSyncModes();
+    }
+
+    void testFileDownload()
+    {
+        auto fakeFolder = FakeFolder{FileInfo::A12_B12_C12_S12(), {}, {}, false};
+        QVERIFY(startSync(fakeFolder));
         ItemCompletedSpy completeSpy(fakeFolder);
         fakeFolder.remoteModifier().insert("A/a0");
-        fakeFolder.syncOnce();
+        QVERIFY(fakeFolder.syncOnce());
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "A/a0"));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
-    void testFileUpload() {
-        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+    void testFileUpload_data()
+    {
+        addSyncModes();
+    }
+
+    void testFileUpload()
+    {
+        auto fakeFolder = FakeFolder{FileInfo::A12_B12_C12_S12(), {}, {}, false};
+        QVERIFY(startSync(fakeFolder));
         ItemCompletedSpy completeSpy(fakeFolder);
         fakeFolder.localModifier().insert("A/a0");
-        fakeFolder.syncOnce();
+        QVERIFY(fakeFolder.syncOnce());
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "A/a0"));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
@@ -163,26 +209,40 @@ private Q_SLOTS:
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
-    void testDirDownload() {
-        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+    void testDirDownload_data()
+    {
+        addSyncModes();
+    }
+
+    void testDirDownload()
+    {
+        auto fakeFolder = FakeFolder{FileInfo::A12_B12_C12_S12(), {}, {}, false};
+        QVERIFY(startSync(fakeFolder));
         ItemCompletedSpy completeSpy(fakeFolder);
         fakeFolder.remoteModifier().mkdir("Y");
         fakeFolder.remoteModifier().mkdir("Z");
         fakeFolder.remoteModifier().insert("Z/d0");
-        fakeFolder.syncOnce();
+        QVERIFY(fakeFolder.syncOnce());
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "Y"));
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "Z"));
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "Z/d0"));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
-    void testDirUpload() {
-        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+    void testDirUpload_data()
+    {
+        addSyncModes();
+    }
+
+    void testDirUpload()
+    {
+        auto fakeFolder = FakeFolder{FileInfo::A12_B12_C12_S12(), {}, {}, false};
+        QVERIFY(startSync(fakeFolder));
         ItemCompletedSpy completeSpy(fakeFolder);
         fakeFolder.localModifier().mkdir("Y");
         fakeFolder.localModifier().mkdir("Z");
         fakeFolder.localModifier().insert("Z/d0");
-        fakeFolder.syncOnce();
+        QVERIFY(fakeFolder.syncOnce());
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "Y"));
         QVERIFY(completeSpy.findItem("Y")->_errorString.isEmpty());
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "Z"));
@@ -260,15 +320,20 @@ private Q_SLOTS:
 
     void testLocalDelete_data()
     {
+        QTest::addColumn<Vfs::Mode>("mode");
         QTest::addColumn<bool>("moveToTrashEnabled");
-        QTest::newRow("move to trash") << true;
-        QTest::newRow("delete") << false;
+        QTest::newRow("move to trash") << Vfs::Off << true;
+        QTest::newRow("delete") << Vfs::Off << false;
+        QTest::newRow("virtual files, move to trash") << virtualMode << true;
+        QTest::newRow("virtual files, delete") << virtualMode << false;
     }
 
-    void testLocalDelete() {
+    void testLocalDelete()
+    {
         QFETCH(bool, moveToTrashEnabled);
 
-        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        auto fakeFolder = FakeFolder{FileInfo::A12_B12_C12_S12(), {}, {}, false};
+        QVERIFY(startSync(fakeFolder));
 
         auto syncOptions = fakeFolder.syncEngine().syncOptions();
         syncOptions._moveFilesToTrash = moveToTrashEnabled;
@@ -276,16 +341,29 @@ private Q_SLOTS:
 
         ItemCompletedSpy completeSpy(fakeFolder);
         fakeFolder.remoteModifier().remove("A/a1");
-        fakeFolder.syncOnce();
+        QVERIFY(fakeFolder.syncOnce());
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "A/a1"));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
-    void testRemoteDelete() {
-        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+    void testRemoteDelete_data()
+    {
+        addSyncModes();
+    }
+
+    void testRemoteDelete()
+    {
+        auto fakeFolder = FakeFolder{FileInfo::A12_B12_C12_S12(), {}, {}, false};
+        QVERIFY(startSync(fakeFolder));
         ItemCompletedSpy completeSpy(fakeFolder);
         fakeFolder.localModifier().remove("A/a1");
-        fakeFolder.syncOnce();
+        if (fakeFolder.syncEngine().syncOptions()._vfs->mode() == Vfs::WindowsCfApi) {
+            // CfApi repeats discovery before a remote deletion in case it missed a local rename.
+            QVERIFY(!fakeFolder.syncOnce());
+            QCOMPARE(fakeFolder.syncEngine().isAnotherSyncNeeded(), DelayedFollowUp);
+            QVERIFY(fakeFolder.currentRemoteState().find(u"A/a1"_s));
+        }
+        QVERIFY(fakeFolder.syncOnce());
         QVERIFY(itemDidCompleteSuccessfully(completeSpy, "A/a1"));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }

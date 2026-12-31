@@ -71,6 +71,9 @@ if (APPLE)
 endif()
 
 nextcloud_add_test(SyncEngine)
+if(NOT WIN32)
+    add_dependencies(SyncEngineTest nextcloudsync_vfs_suffix)
+endif()
 nextcloud_add_test(SyncVirtualFiles)
 add_dependencies(SyncVirtualFilesTest nextcloudsync_vfs_suffix)
 
