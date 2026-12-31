@@ -782,11 +782,7 @@ void PropagateDownloadFile::setDeleteExistingFolder(bool enabled)
 
 void PropagateDownloadFile::done(const SyncFileItem::Status status, const QString &errorString, const ErrorCategory category)
 {
-    if (_needParentFolderRestorePermissions) {
-        FileSystem::setFolderPermissions(QString::fromStdWString(_parentPath.wstring()), FileSystem::FolderPermissions::ReadOnly);
-        Q_EMIT propagator()->touchedFile(QString::fromStdWString(_parentPath.wstring()));
-        _needParentFolderRestorePermissions = false;
-    }
+    restoreParentFolderPermissions();
     PropagateItemJob::done(status, errorString, category);
 }
 
@@ -815,6 +811,17 @@ void PropagateDownloadFile::makeParentFolderModifiable(const QString &fileName)
         Q_EMIT propagator()->touchedFile(QString::fromStdWString(_parentPath.wstring()));
         _needParentFolderRestorePermissions = true;
     }
+}
+
+void PropagateDownloadFile::restoreParentFolderPermissions()
+{
+    if (!_needParentFolderRestorePermissions) {
+        return;
+    }
+    _needParentFolderRestorePermissions = false;
+    const auto parent = QString::fromStdWString(_parentPath.wstring());
+    FileSystem::setFolderPermissions(parent, FileSystem::FolderPermissions::ReadOnly);
+    Q_EMIT propagator()->touchedFile(parent);
 }
 
 const char owncloudCustomSoftErrorStringC[] = "owncloud-custom-soft-error-string";
@@ -1346,11 +1353,7 @@ void PropagateDownloadFile::downloadFinished()
         qCWarning(lcPropagateDownload) << "Could not flush" << folderPath << "to disk:" << error;
     }
 
-    if (_needParentFolderRestorePermissions) {
-        FileSystem::setFolderPermissions(QString::fromStdWString(_parentPath.wstring()), FileSystem::FolderPermissions::ReadOnly);
-        Q_EMIT propagator()->touchedFile(QString::fromStdWString(_parentPath.wstring()));
-        _needParentFolderRestorePermissions = false;
-    }
+    restoreParentFolderPermissions();
 
     // Maybe we downloaded a newer version of the file than we thought we would...
     // Get up to date information for the journal.
@@ -1454,6 +1457,14 @@ void PropagateDownloadFile::slotDownloadProgress(qint64 received, qint64)
 
 void PropagateDownloadFile::abort(PropagatorJob::AbortType abortType)
 {
+    if (_flushWatcher.future().isValid()) {
+        // The worker can finish after the propagator has cleared its abort flag.
+        _flushWatcher.disconnect(this);
+        if (_needParentFolderRestorePermissions && !propagator()->localPathContainsSymlink(_item->_file.section(u'/', 0, -2))) {
+            restoreParentFolderPermissions();
+        }
+    }
+
     if (_job && _job->reply()) {
         _job->reply()->abort();
     }

@@ -253,6 +253,7 @@ private Q_SLOTS:
 
 private:
     void startAfterIsEncryptedIsChecked();
+    void restoreParentFolderPermissions();
     void deleteExistingFolder();
     [[nodiscard]] bool isEncrypted() const { return _isEncrypted; }
 
