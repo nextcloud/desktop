@@ -772,6 +772,107 @@ private Q_SLOTS:
         QCOMPARE(n507, 3);
     }
 
+    void testQuotaBeforeUpload_data()
+    {
+        QTest::addColumn<QString>("directory");
+        QTest::addColumn<bool>("chunked");
+        QTest::newRow("root") << QString{} << false;
+        QTest::newRow("folder") << u"A"_s << false;
+        QTest::newRow("chunked") << u"A"_s << true;
+    }
+
+    void testQuotaBeforeUpload()
+    {
+        QFETCH(QString, directory);
+        QFETCH(bool, chunked);
+        auto folder = FakeFolder{FileInfo::A12_B12_C12_S12()};
+        constexpr auto uploadSize = 700;
+        if (chunked) {
+            folder.syncEngine().account()->setCapabilities({{u"dav"_s, QVariantMap{{u"chunking"_s, u"1.0"_s}}}});
+            constexpr auto chunkSize = 100;
+            auto options = SyncOptions{};
+            options._initialChunkSize = chunkSize;
+            options.setMinChunkSize(chunkSize);
+            options.setMaxChunkSize(chunkSize);
+            folder.syncEngine().setSyncOptions(options);
+        }
+
+        auto puts = 0;
+        auto collections = 0;
+        folder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (op == QNetworkAccessManager::PutOperation) {
+                ++puts;
+            }
+            if (request.attribute(QNetworkRequest::CustomVerbAttribute).toByteArray() == "MKCOL"_ba) {
+                ++collections;
+            }
+            return nullptr;
+        });
+
+        const auto path = directory.isEmpty() ? u"upload"_s : directory + u"/upload"_s;
+        folder.remoteModifier().setFolderQuota(directory, {0, uploadSize - 1});
+        folder.localModifier().insert(path, uploadSize);
+        auto completed = ItemCompletedSpy{folder};
+        QVERIFY(!folder.syncOnce());
+        QCOMPARE(puts, 0);
+        QCOMPARE(collections, 0);
+        const auto blocked = completed.findItem(path);
+        QVERIFY(blocked);
+        QCOMPARE(blocked->_status, SyncFileItem::DetailError);
+        QCOMPARE(folder.syncEngine().isAnotherSyncNeeded(), NoFollowUpSync);
+
+        QVERIFY(!folder.syncOnce());
+        QCOMPARE(puts, 0);
+        QCOMPARE(collections, 0);
+        folder.remoteModifier().setFolderQuota(directory, {0, uploadSize}, FileInfo::Invalidate);
+        QVERIFY(folder.syncOnce());
+        QVERIFY(puts > 0);
+        QCOMPARE(collections > 0, chunked);
+        QCOMPARE(folder.currentLocalState(), folder.currentRemoteState());
+    }
+
+    void testCombinedUploadQuota()
+    {
+        auto folder = FakeFolder{FileInfo::A12_B12_C12_S12()};
+        constexpr auto size = 600;
+        folder.remoteModifier().setFolderQuota(u"A"_s, {0, size});
+        folder.localModifier().insert(u"A/first"_s, size);
+        folder.localModifier().insert(u"A/second"_s, size);
+        auto puts = 0;
+        folder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &, QIODevice *) -> QNetworkReply * {
+            if (op == QNetworkAccessManager::PutOperation) {
+                ++puts;
+            }
+            return nullptr;
+        });
+
+        QVERIFY(!folder.syncOnce());
+        QCOMPARE(puts, 1);
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(puts, 2);
+        QCOMPARE(folder.currentLocalState(), folder.currentRemoteState());
+    }
+
+    void testUnknownQuotaReplacesCachedLimit_data()
+    {
+        QTest::addColumn<int>("available");
+        QTest::newRow("uncomputed") << -1;
+        QTest::newRow("unknown") << -2;
+        QTest::newRow("unlimited") << -3;
+    }
+
+    void testUnknownQuotaReplacesCachedLimit()
+    {
+        QFETCH(int, available);
+        auto remote = FileInfo::A12_B12_C12_S12();
+        remote.setFolderQuota(u"A"_s, {0, 0});
+        auto folder = FakeFolder{remote};
+        folder.remoteModifier().setFolderQuota(u"A"_s, {0, available}, FileInfo::Invalidate);
+        folder.localModifier().insert(u"A/new"_s);
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.currentLocalState(), folder.currentRemoteState());
+    }
+
     // Checks whether downloads with bad checksums are accepted
     void testChecksumValidation()
     {
