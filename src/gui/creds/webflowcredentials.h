@@ -49,6 +49,8 @@ public:
     [[nodiscard]] QString user() const override;
     [[nodiscard]] QString password() const override;
     [[nodiscard]] QNetworkAccessManager *createQNAM() const override;
+    [[nodiscard]] QSslCertificate clientSslCertificate() const override;
+    [[nodiscard]] QSslKey clientSslKey() const override;
 
     [[nodiscard]] bool ready() const override;
 

@@ -124,6 +124,16 @@ QNetworkAccessManager *WebFlowCredentials::createQNAM() const {
     return qnam;
 }
 
+QSslCertificate WebFlowCredentials::clientSslCertificate() const
+{
+    return _clientSslCertificate;
+}
+
+QSslKey WebFlowCredentials::clientSslKey() const
+{
+    return _clientSslKey;
+}
+
 bool WebFlowCredentials::ready() const {
     return _ready;
 }

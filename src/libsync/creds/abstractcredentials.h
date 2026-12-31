@@ -17,6 +17,8 @@
 
 class QNetworkAccessManager;
 class QNetworkReply;
+class QSslCertificate;
+class QSslKey;
 namespace OCC {
 
 class AbstractNetworkJob;
@@ -44,6 +46,10 @@ public:
     [[nodiscard]] virtual QString user() const = 0;
     [[nodiscard]] virtual QString password() const = 0;
     [[nodiscard]] virtual QNetworkAccessManager *createQNAM() const = 0;
+
+    /** The TLS client certificate to present to the server and its key, null if there is none. */
+    [[nodiscard]] virtual QSslCertificate clientSslCertificate() const;
+    [[nodiscard]] virtual QSslKey clientSslKey() const;
 
     /** Whether there are credentials that can be used for a connection attempt. */
     [[nodiscard]] virtual bool ready() const = 0;
