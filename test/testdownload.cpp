@@ -68,7 +68,7 @@ public:
                     setRawHeader("ETag", fileInfo->etag);
                     if (start != 0) {
                         setRawHeader("Content-Range",
-                                     "bytes " + QByteArray::number(start) + '-' + QByteArray::number(end - 1) + '/' + QByteArray::number(total));
+                                     "bytes " + QByteArray::number(start) + '-' + QByteArray::number(total - 1) + '/' + QByteArray::number(total));
                     }
                     Q_EMIT metaDataChanged();
                     if (!aborted) {
@@ -244,6 +244,67 @@ private Q_SLOTS:
         }
 
         QFile downloaded(QDir(fakeFolder.localPath()).filePath(path));
+        QVERIFY(downloaded.open(QIODevice::ReadOnly));
+        QCOMPARE(downloaded.readAll(), content);
+    }
+
+    void testInterruptedResume_data()
+    {
+        QTest::addColumn<bool>("badGateway");
+        QTest::newRow("second disconnect") << false;
+        QTest::newRow("502 error page") << true;
+    }
+
+    void testInterruptedResume()
+    {
+        using namespace Qt::StringLiterals;
+        QFETCH(bool, badGateway);
+        auto folder = FakeFolder{FileInfo::A12_B12_C12_S12()};
+        folder.syncEngine().setIgnoreHiddenFiles(true);
+        const auto path = u"A/interrupted"_s;
+        const auto prefix = "first part"_ba;
+        const auto resumed = " resumed bytes"_ba;
+        const auto content = QByteArray(prefix + resumed + " final bytes"_ba);
+        const auto savedSize = badGateway ? prefix.size() : prefix.size() + resumed.size();
+        folder.remoteModifier().insert(path, content.size());
+
+        QList<QByteArray> ranges;
+        folder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (op != QNetworkAccessManager::GetOperation || getFilePathFromUrl(request.url()) != path) {
+                return nullptr;
+            }
+            ranges.append(request.rawHeader("Range"));
+            if (ranges.size() == 1) {
+                return new InterruptedDownloadReply(folder.remoteModifier(), op, request, this, content, 0, prefix.size(), true);
+            }
+            if (ranges.size() == 2) {
+                if (badGateway) {
+                    constexpr auto badGatewayStatus = 502;
+                    return new FakeErrorReply(op, request, this, badGatewayStatus, "<html>Bad Gateway</html>"_ba);
+                }
+                return new InterruptedDownloadReply(folder.remoteModifier(), op, request, this, content, prefix.size(), savedSize, true);
+            }
+            return new InterruptedDownloadReply(folder.remoteModifier(), op, request, this, content, savedSize, content.size(), false);
+        });
+
+        const auto local = QDir(folder.localPath());
+        auto expectedRanges = QList<QByteArray>{QByteArray{}};
+        for (const auto size : {prefix.size(), savedSize}) {
+            QVERIFY(syncFinishesInTime(folder));
+            QCOMPARE(ranges, expectedRanges);
+            QVERIFY(!local.exists(path));
+            const auto info = folder.syncJournal().getDownloadInfo(path);
+            QVERIFY(info._valid);
+            QFile partial(local.filePath(info._tmpfile));
+            QVERIFY(partial.open(QIODevice::ReadOnly));
+            QCOMPARE(partial.readAll(), content.first(size));
+            expectedRanges.append("bytes=" + QByteArray::number(size) + '-');
+            folder.syncJournal().wipeErrorBlacklistEntry(path);
+        }
+
+        QVERIFY(syncFinishesInTime(folder));
+        QCOMPARE(ranges, expectedRanges);
+        QFile downloaded(local.filePath(path));
         QVERIFY(downloaded.open(QIODevice::ReadOnly));
         QCOMPARE(downloaded.readAll(), content);
     }
