@@ -23,7 +23,7 @@ Icon=@APPLICATION_EXECUTABLE@
 
 
 # Translations
-Name[sv]=@APPLICATION_NAME@ Desktop
-Comment[sv]=@APPLICATION_NAME@-skrivbordsklient för synkronisering
+Name[sv]=@APPLICATION_NAME@ för dator
+Comment[sv]=Synkroniseringsklient för @APPLICATION_NAME@ på datorn
 GenericName[sv]=Mappsynkronisering
 Icon[sv]=@APPLICATION_ICON_NAME@
