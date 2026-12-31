@@ -53,6 +53,39 @@ class TestClientSideEncryptionV2 : public QObject
         return static_cast<bool>(fakeFolder.syncJournal().setFileRecord(record));
     }
 
+    bool installMetadataRefusal(FakeFolder &fakeFolder, bool lockSucceeds, int &unlockRequests, bool unlockFails = false)
+    {
+        QFile lockReplyFile(u"fake2eelocksucceeded.json"_s);
+        if (!lockReplyFile.open(QFile::ReadOnly)) {
+            return false;
+        }
+        const auto lockReply = lockReplyFile.readAll();
+
+        fakeFolder.setServerOverride([this, lockSucceeds, unlockFails, lockReply, &unlockRequests](QNetworkAccessManager::Operation op,
+                                                                                                   const QNetworkRequest &req,
+                                                                                                   QIODevice *) -> QNetworkReply * {
+            const auto path = req.url().path();
+            if (!path.contains(QLatin1StringView{e2eeApiPath})) {
+                return nullptr;
+            }
+            if (path.contains(u"/meta-data/"_s) && op == QNetworkAccessManager::GetOperation) {
+                return new FakeErrorReply(op, req, this, HttpErrorCodeNotFound);
+            }
+            if (path.contains(u"/lock/"_s) && op == QNetworkAccessManager::PostOperation && lockSucceeds) {
+                return new FakePayloadReply(op, req, lockReply, this);
+            }
+            if (path.contains(u"/lock/"_s) && op == QNetworkAccessManager::DeleteOperation) {
+                ++unlockRequests;
+                if (unlockFails) {
+                    return new FakeErrorReply(op, req, this, 500);
+                }
+                return new FakePayloadReply(op, req, "{}", this);
+            }
+            return new FakeErrorReply(op, req, this, httpTooManyRequests);
+        });
+        return true;
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -601,8 +634,24 @@ private Q_SLOTS:
         QVERIFY(isFirstUserPresentAndCanDecrypt);
     }
 
-    void testLockFailureFinishesMetadataUpload()
+    void testMetadataUploadFailure_data()
     {
+        QTest::addColumn<bool>("lockSucceeds");
+        QTest::addColumn<bool>("unlockFails");
+        QTest::addColumn<bool>("borrowToken");
+
+        QTest::newRow("lock refused") << false << false << false;
+        QTest::newRow("upload refused") << true << false << false;
+        QTest::newRow("upload and unlock refused") << true << true << false;
+        QTest::newRow("parent owns lock") << true << false << true;
+    }
+
+    void testMetadataUploadFailure()
+    {
+        QFETCH(bool, lockSucceeds);
+        QFETCH(bool, unlockFails);
+        QFETCH(bool, borrowToken);
+
         FakeFolder fakeFolder{FileInfo{}};
         enableEndToEndEncryption(fakeFolder);
         fakeFolder.remoteModifier().mkdir(u"enc"_s);
@@ -610,16 +659,7 @@ private Q_SLOTS:
         QVERIFY(markEncryptedInJournal(fakeFolder, u"enc"_s));
 
         auto unlockRequests = 0;
-        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
-            const auto path = req.url().path();
-            if (!path.contains(QLatin1StringView{e2eeApiPath} + u"lock/"_s)) {
-                return nullptr;
-            }
-            if (op == QNetworkAccessManager::DeleteOperation) {
-                ++unlockRequests;
-            }
-            return new FakeErrorReply(op, req, this, httpTooManyRequests);
-        });
+        QVERIFY(installMetadataRefusal(fakeFolder, lockSucceeds, unlockRequests, unlockFails));
 
         auto metadata = QSharedPointer<FolderMetadata>::create(fakeFolder.account(), u"/"_s, FolderMetadata::FolderType::Root);
         QSignalSpy metadataSetupCompleteSpy(metadata.data(), &FolderMetadata::setupComplete);
@@ -631,14 +671,17 @@ private Q_SLOTS:
         QSignalSpy uploadFinishedSpy(&handler, &EncryptedFolderMetadataHandler::uploadFinished);
         QSignalSpy fetchFinishedSpy(&handler, &EncryptedFolderMetadataHandler::fetchFinished);
 
-        handler.uploadMetadata();
+        if (borrowToken) {
+            handler.setFolderToken("parent-token");
+        }
+        handler.uploadMetadata(EncryptedFolderMetadataHandler::UploadMode::KeepLock);
 
         QVERIFY(uploadFinishedSpy.wait());
         QCOMPARE(uploadFinishedSpy.count(), 1);
         QCOMPARE(uploadFinishedSpy.first().first().toInt(), httpTooManyRequests);
         QCOMPARE(fetchFinishedSpy.count(), 0);
-        QVERIFY(!handler.isFolderLocked());
-        QCOMPARE(unlockRequests, 0);
+        QCOMPARE(handler.isFolderLocked(), unlockFails);
+        QCOMPARE(unlockRequests, lockSucceeds && !borrowToken ? 1 : 0);
     }
 
     void testEncryptedUploadServerRefusal_data()
@@ -662,28 +705,8 @@ private Q_SLOTS:
         QVERIFY(markEncryptedInJournal(fakeFolder, u"enc"_s));
         fakeFolder.localModifier().insert(u"enc/new.txt"_s);
 
-        QFile lockReplyFile(u"fake2eelocksucceeded.json"_s);
-        QVERIFY(lockReplyFile.open(QFile::ReadOnly));
-        const auto lockReply = lockReplyFile.readAll();
-
         auto unlockRequests = 0;
-        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
-            const auto path = req.url().path();
-            if (!path.contains(QLatin1StringView{e2eeApiPath})) {
-                return nullptr;
-            }
-            if (path.contains(u"/meta-data/"_s) && op == QNetworkAccessManager::GetOperation) {
-                return new FakeErrorReply(op, req, this, HttpErrorCodeNotFound);
-            }
-            if (path.contains(u"/lock/"_s) && op == QNetworkAccessManager::PostOperation && lockSucceeds) {
-                return new FakePayloadReply(op, req, lockReply, this);
-            }
-            if (path.contains(u"/lock/"_s) && op == QNetworkAccessManager::DeleteOperation) {
-                ++unlockRequests;
-                return new FakePayloadReply(op, req, "{}", this);
-            }
-            return new FakeErrorReply(op, req, this, httpTooManyRequests);
-        });
+        QVERIFY(installMetadataRefusal(fakeFolder, lockSucceeds, unlockRequests));
 
         QSet<QString> bulkUploadBlackList;
         OwncloudPropagator propagator(fakeFolder.account(), fakeFolder.localPath(), u"/"_s, &fakeFolder.syncJournal(), bulkUploadBlackList);
