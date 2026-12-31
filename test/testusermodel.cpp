@@ -117,7 +117,7 @@ private Q_SLOTS:
 
         const auto keptReason = u"The folder of this item was removed from the server. The local copy is kept and not synchronized."_s;
         const auto keptItem = makeIgnoredItem(u"Projects/notes.txt"_s, keptReason);
-        keptItem->_isKeptInsideRemotelyDeletedFolder = true;
+        keptItem->_keptAfterRemoteRemoval = true;
         user->processCompletedSyncItem(folder, keptItem);
 
         const auto excludedItem = makeIgnoredItem(u"Projects/.git"_s, u"File/Folder is ignored because it's hidden."_s);

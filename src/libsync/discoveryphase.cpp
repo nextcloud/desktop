@@ -247,19 +247,24 @@ bool DiscoveryPhase::recursiveCheckForDeletedParents(const QString &itemPath) co
     return result;
 }
 
-void DiscoveryPhase::keepDeletedParentFolders(const QString &itemPath)
+void DiscoveryPhase::cancelFolderRemoval(SyncFileItem &folder, QString path) const
 {
-    auto parentPath = itemPath;
-    for (auto separator = parentPath.lastIndexOf(QLatin1Char('/')); separator > 0; separator = parentPath.lastIndexOf(QLatin1Char('/'))) {
-        parentPath.truncate(separator);
-        const auto it = _deletedItem.constFind(parentPath);
-        if (it == _deletedItem.constEnd()) {
-            continue;
+    qCInfo(lcDiscovery) << "Keeping folder with ignored children" << path << "direction" << folder._direction;
+    folder._instruction = CSYNC_INSTRUCTION_NONE;
+    if (folder._direction != SyncFileItem::Down) {
+        return;
+    }
+
+    // Separate discovery jobs for ancestors never see this folder's ignored children.
+    while (true) {
+        const auto separator = path.lastIndexOf('/');
+        if (separator <= 0) {
+            return;
         }
-        const auto &parentItem = *it;
-        if (parentItem->isDirectory() && parentItem->_instruction == CSYNC_INSTRUCTION_REMOVE && parentItem->_direction == SyncFileItem::Down) {
-            qCInfo(lcDiscovery) << "Keeping local folder" << parentPath << "because it contains kept items";
-            parentItem->_instruction = CSYNC_INSTRUCTION_NONE;
+        path.truncate(separator);
+        if (const auto parent = _deletedItem.value(path);
+            parent && parent->isDirectory() && parent->_instruction == CSYNC_INSTRUCTION_REMOVE && parent->_direction == SyncFileItem::Down) {
+            parent->_instruction = CSYNC_INSTRUCTION_NONE;
         }
     }
 }

@@ -165,12 +165,12 @@ private Q_SLOTS:
                 QVERIFY2(item, qPrintable(file));
                 QCOMPARE(item->_instruction, CSYNC_INSTRUCTION_IGNORE);
                 QCOMPARE(item->_status, SyncFileItem::FileIgnored);
-                QVERIFY2(item->_isKeptInsideRemotelyDeletedFolder, qPrintable(file));
+                QVERIFY2(item->_keptAfterRemoteRemoval, qPrintable(file));
                 QVERIFY(!item->_errorString.isEmpty());
             }
             const auto excludedItem = completeSpy.findItem(QStringLiteral("A/excluded.ignored"));
             QVERIFY(excludedItem);
-            QVERIFY(!excludedItem->_isKeptInsideRemotelyDeletedFolder);
+            QVERIFY(!excludedItem->_keptAfterRemoteRemoval);
         };
 
         fakeFolder.remoteModifier().remove(QStringLiteral("A"));

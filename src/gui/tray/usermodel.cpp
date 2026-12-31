@@ -1456,7 +1456,7 @@ void User::processCompletedSyncItem(const Folder *folder, const SyncFileItemPtr 
                 activity._links = {buttonActivityLink};
             }
             _activityModel->addErrorToActivityList(activity, ActivityListModel::ErrorType::SyncError);
-        } else if (item->_isUploadForbiddenItemKept || item->_isKeptInsideRemotelyDeletedFolder) {
+        } else if (item->_isUploadForbiddenItemKept || item->_keptAfterRemoteRemoval) {
             // The item could not be uploaded (it lives in a read-only folder, or its folder
             // was removed on the server) and its local-only data was kept on disk. Unlike
             // other ignored items this is shown in the Not-synced list so the user can see
