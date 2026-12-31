@@ -94,9 +94,9 @@ void UpdateE2eeFolderMetadataJob::slotFetchMetadataJobFinished(int httpReturnCod
     }
 
     Q_EMIT fileDropMetadataParsedAndAdjusted(folderMetadata.data());
-    _encryptedFolderMetadataHandler->uploadMetadata();
     connect(_encryptedFolderMetadataHandler.data(), &EncryptedFolderMetadataHandler::uploadFinished,
             this, &UpdateE2eeFolderMetadataJob::slotUpdateMetadataFinished);
+    _encryptedFolderMetadataHandler->uploadMetadata();
 }
 
 void UpdateE2eeFolderMetadataJob::slotUpdateMetadataFinished(int httpReturnCode, const QString &message)

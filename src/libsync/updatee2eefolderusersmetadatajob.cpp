@@ -155,12 +155,8 @@ void UpdateE2eeFolderUsersMetadataJob::slotUpdateMetadataFinished(int code, cons
         qCWarning(lcUpdateE2eeFolderUsersMetadataJob) << "Update metadata error for folder" << _encryptedFolderMetadataHandler->folderId() << "with error"
                                                     << code << message;
 
-        if ((_operation == Operation::Add || _operation == Operation::Remove) && _encryptedFolderMetadataHandler->isFolderLocked()) {
-            qCDebug(lcUpdateE2eeFolderUsersMetadataJob()) << "Unlocking the folder.";
-            unlockFolder(EncryptedFolderMetadataHandler::UnlockFolderWithResult::Failure);
-        } else {
-            Q_EMIT finished(code, tr("Error updating metadata for a folder %1").arg(_fullRemotePath) + QStringLiteral(":%1").arg(message));
-        }
+        //: %1 is the remote folder path.
+        Q_EMIT finished(code, tr("Error updating metadata for a folder %1").arg(_fullRemotePath) + QLatin1Char(':') + message);
         return;
     }
 

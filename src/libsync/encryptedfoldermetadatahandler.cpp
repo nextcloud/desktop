@@ -314,21 +314,20 @@ void EncryptedFolderMetadataHandler::slotUploadMetadataSuccess(const QByteArray 
         slotEmitUploadSuccess();
         return;
     }
-    connect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, &EncryptedFolderMetadataHandler::slotEmitUploadSuccess);
     unlockFolder(UnlockFolderWithResult::Success);
 }
 
 void EncryptedFolderMetadataHandler::slotUploadMetadataError(const QByteArray &folderId, int httpReturnCode)
 {
     qCWarning(lcFetchAndUploadE2eeFolderMetadataJob) << "Update metadata error for folder" << folderId << "with error" << httpReturnCode;
-    qCDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Unlocking the folder.";
     _uploadErrorCode = httpReturnCode;
-    if (_isFolderLocked && _uploadMode == UploadMode::DoNotKeepLock) {
-        connect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, &EncryptedFolderMetadataHandler::slotEmitUploadError);
+    if (_isFolderLocked) {
+        // KeepLock only applies to successful uploads. Borrowed tokens belong to the parent job.
+        _uploadMode = UploadMode::DoNotKeepLock;
         unlockFolder(UnlockFolderWithResult::Failure);
         return;
     }
-    Q_EMIT uploadFinished(_uploadErrorCode);
+    slotEmitUploadError();
 }
 
 void EncryptedFolderMetadataHandler::slotEmitUploadSuccess()

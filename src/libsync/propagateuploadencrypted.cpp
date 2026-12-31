@@ -180,19 +180,6 @@ void PropagateUploadEncrypted::slotUploadMetadataFinished(int statusCode, const 
     if (statusCode != HttpErrorCodeSuccess) {
         qCWarning(lcPropagateUploadEncrypted) << "Update metadata error for folder" << _encryptedFolderMetadataHandler->folderId() << "with error" << statusCode
                                               << message;
-        if (_encryptedFolderMetadataHandler->isFolderLocked()) {
-            qCDebug(lcPropagateUploadEncrypted()) << "Unlocking the folder.";
-            connect(
-                _encryptedFolderMetadataHandler.data(),
-                &EncryptedFolderMetadataHandler::folderUnlocked,
-                this,
-                [this, statusCode] {
-                    Q_EMIT error(statusCode);
-                },
-                Qt::SingleShotConnection);
-            _encryptedFolderMetadataHandler->unlockFolder(EncryptedFolderMetadataHandler::UnlockFolderWithResult::Failure);
-            return;
-        }
         Q_EMIT error(statusCode);
         return;
     }
