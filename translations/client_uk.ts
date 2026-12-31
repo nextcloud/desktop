@@ -207,6 +207,96 @@
     </message>
 </context>
 <context>
+    <name>AssistantActionConfirmation</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="62"/>
+        <source>The Assistant wants to perform sensitive actions on your behalf.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="86"/>
+        <source>Cancel</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="92"/>
+        <source>Confirm actions</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>AssistantActionDetails</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="30"/>
+        <source>Action details are unavailable.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="42"/>
+        <source>%1: %2</source>
+        <extracomment>%1 is an action parameter name, %2 is its value, which may contain formatted JSON.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="53"/>
+        <source>These actions only affect you.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="54"/>
+        <source>These actions affect specific other people.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="55"/>
+        <source>These actions affect a group or team of people.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="56"/>
+        <source>These actions may affect people or services outside this Nextcloud instance.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="65"/>
+        <source>Some content may be lost.</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>AssistantAttachmentDelegate</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="49"/>
+        <source>Attachment</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="67"/>
+        <source>Attachment preview</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="81"/>
+        <source>Preview unavailable</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="94"/>
+        <source>Open in Nextcloud</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="101"/>
+        <source>Download</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="108"/>
+        <source>Retry preview</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
     <name>AssistantChatView</name>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="44"/>
@@ -230,6 +320,20 @@
     </message>
 </context>
 <context>
+    <name>AssistantConversationDelegate</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantConversationDelegate.qml" line="60"/>
+        <source>Delete conversation &quot;%1&quot;</source>
+        <extracomment>%1 is the title of the conversation to delete.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantConversationDelegate.qml" line="85"/>
+        <source>Delete conversation</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
     <name>AssistantConversationPicker</name>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantConversationPicker.qml" line="24"/>
@@ -240,6 +344,30 @@
         <location filename="../src/gui/assistant/qml/AssistantConversationPicker.qml" line="27"/>
         <source>Selected conversation</source>
         <translation>Вибрана розмова</translation>
+    </message>
+</context>
+<context>
+    <name>AssistantDeleteConversationDialog</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="41"/>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="44"/>
+        <source>Delete conversation?</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="74"/>
+        <source>This permanently deletes the conversation and its messages from the server, including in the web interface.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="92"/>
+        <source>Cancel</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="98"/>
+        <source>Delete</source>
+        <translation type="unfinished"/>
     </message>
 </context>
 <context>
@@ -1938,6 +2066,15 @@ This action will abort any currently running synchronization.</source>
     </message>
 </context>
 <context>
+    <name>OCC::AssistantAttachment</name>
+    <message>
+        <location filename="../src/gui/assistant/assistantattachment.cpp" line="38"/>
+        <source>File %1</source>
+        <extracomment>%1 is the numeric identifier of a chat attachment whose filename is not available.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
     <name>OCC::AssistantController</name>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="219"/>
@@ -1957,6 +2094,11 @@ This action will abort any currently running synchronization.</source>
         <translation>Відповіді ще немає. Спробуйте пізніше.</translation>
     </message>
     <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="672"/>
+        <source>The action result is not available yet. Reload the conversation to check its status.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="480"/>
         <source>No supported assistant task types were returned.</source>
         <translation>Не знайдено типів завдань для асистента.</translation>
@@ -1965,6 +2107,16 @@ This action will abort any currently running synchronization.</source>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="557"/>
         <source>Assistant task scheduled.</source>
         <translation>Завдання для асистента заплановано.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1023"/>
+        <source>The requested actions are no longer pending.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1024"/>
+        <source>The requested actions have changed. Review them before deciding.</source>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="770"/>
@@ -1976,6 +2128,11 @@ This action will abort any currently running synchronization.</source>
         <source>Assistant request failed (%1).</source>
         <extracomment>%1 is the HTTP status code returned by the server.</extracomment>
         <translation>Не вдалося звернутися до асистента (%1).</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1137"/>
+        <source>The action result could not be retrieved. Reload the conversation to check its status.</source>
+        <translation type="unfinished"/>
     </message>
 </context>
 <context>
