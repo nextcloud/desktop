@@ -278,6 +278,78 @@ private Q_SLOTS:
         QVERIFY(editor.isNull());
     }
 
+    void openFolderMenuClosesWhenPauseStateChanges()
+    {
+        using namespace Qt::StringLiterals;
+
+        QTemporaryDir syncRoot;
+        QVERIFY(syncRoot.isValid());
+        const auto manager = OCC::AccountManager::instance();
+        const auto state = manager->addAccount(offlineAccount());
+        QVERIFY(state);
+        const auto removeAccount = qScopeGuard([manager, state] {
+            manager->removeAccountState(state);
+        });
+
+        OCC::FolderDefinition definition;
+        definition.alias = u"Documents"_s;
+        definition.localPath = OCC::FolderDefinition::prepareLocalPath(syncRoot.path());
+        definition.targetPath = u"/"_s;
+        definition.paused = true;
+        definition.virtualFilesMode = OCC::Vfs::Off;
+        const auto folders = OCC::FolderMan::instance();
+        const auto folder = folders->addFolder(state, definition);
+        QVERIFY(folder);
+        const auto removeFolder = qScopeGuard([folders, folder] {
+            folders->removeFolder(folder);
+        });
+
+        OCC::SettingsDialog settings(nullptr);
+        settings.show();
+        settings.showAccount(state);
+        const auto tree = settings.currentPage()->findChild<QTreeView *>(u"_folderList"_s);
+        QVERIFY(tree);
+        const auto rootRow = tree->model()->index(0, 0);
+        QVERIFY(rootRow.isValid());
+        const auto rowRect = tree->visualRect(rootRow);
+        QVERIFY(!rowRect.isEmpty());
+        const auto position = rowRect.center();
+        const auto openMenu = [tree, position] {
+            QContextMenuEvent contextMenu(QContextMenuEvent::Mouse, position, tree->viewport()->mapToGlobal(position));
+            QApplication::sendEvent(tree->viewport(), &contextMenu);
+            return QPointer<QMenu>(qobject_cast<QMenu *>(QApplication::activePopupWidget()));
+        };
+        const auto hasAction = [](const QMenu *menu, const QString &text) {
+            const auto actions = menu->actions();
+            return std::ranges::find(actions, text, &QAction::text) != actions.end();
+        };
+        const auto resumeText = OCC::AccountSettings::tr("Resume sync");
+        const auto pauseText = OCC::AccountSettings::tr("Pause sync");
+        const auto forceText = OCC::AccountSettings::tr("Force sync now");
+
+        const auto pausedMenu = openMenu();
+        QVERIFY(pausedMenu && pausedMenu->isVisible());
+        QVERIFY(hasAction(pausedMenu, resumeText));
+        QVERIFY(!hasAction(pausedMenu, forceText));
+
+        folder->setSyncPaused(false);
+        QVERIFY(!pausedMenu || !pausedMenu->isVisible());
+
+        const auto unpausedMenu = openMenu();
+        QVERIFY(unpausedMenu && unpausedMenu->isVisible());
+        QVERIFY(hasAction(unpausedMenu, pauseText));
+        QVERIFY(!hasAction(unpausedMenu, resumeText));
+        QVERIFY(hasAction(unpausedMenu, forceText));
+
+        folder->setSyncPaused(true);
+        QVERIFY(!unpausedMenu || !unpausedMenu->isVisible());
+
+        const auto reopenedMenu = openMenu();
+        QVERIFY(reopenedMenu && reopenedMenu->isVisible());
+        QVERIFY(hasAction(reopenedMenu, resumeText));
+        QVERIFY(!hasAction(reopenedMenu, forceText));
+    }
+
     void autostartLinuxNote()
     {
         using namespace Qt::StringLiterals;
