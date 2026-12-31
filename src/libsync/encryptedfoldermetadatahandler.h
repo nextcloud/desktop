@@ -49,10 +49,8 @@ public:
 
     explicit EncryptedFolderMetadataHandler(const AccountPtr &account, const QString &folderPath, const QString &remoteFolderRoot, SyncJournalDb *const journalDb, const QString &pathForTopLevelFolder, QObject *parent = nullptr);
 
-    // Status for a sync item whose metadata fetch, folder lock or metadata upload failed.
-    // A server refusal (e.g. 429 rate limiting or 423 locked) only fails that item, so it is retried
-    // in a later sync with the usual error backoff; local failures abort the sync.
-    [[nodiscard]] static SyncFileItem::Status itemErrorStatus(const int httpErrorCode);
+    // Server refusals use per-item backoff. Local failures have no HTTP status.
+    static void setItemError(SyncFileItem &item, int httpErrorCode);
 
     [[nodiscard]] QSharedPointer<FolderMetadata> folderMetadata() const;
 

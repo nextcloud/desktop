@@ -3,13 +3,16 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#include "rootencryptedfolderinfo.h"
 #include "encryptedfoldermetadatahandler.h"
-#include "foldermetadata.h"
 #include "account.h"
-#include "common/syncjournaldb.h"
-#include "clientsideencryptionjobs.h"
 #include "clientsideencryption.h"
+#include "clientsideencryptionjobs.h"
+#include "common/syncjournaldb.h"
+#include "foldermetadata.h"
+#include "networkjobs.h"
+#include "rootencryptedfolderinfo.h"
+
+#include <utility>
 
 #include <QLoggingCategory>
 #include <QNetworkReply>
@@ -266,6 +269,8 @@ void EncryptedFolderMetadataHandler::unlockFolder(const UnlockFolderWithResult r
     qCDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Calling Unlock";
 
     const auto unlockJob = new UnlockEncryptFolderApiJob(_account, _folderId, _folderToken, _journalDb, this);
+    // A lost upload response can leave staged metadata for content that was never sent.
+    unlockJob->setShouldRollbackMetadataChanges(_uploadErrorCode != HttpErrorCodeSuccess);
     connect(unlockJob, &UnlockEncryptFolderApiJob::success, unlockJob, [this](const QByteArray &folderId) {
         qDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Successfully Unlocked";
         _isFolderLocked = false;
@@ -284,7 +289,7 @@ void EncryptedFolderMetadataHandler::startUploadMetadata()
 {
     qCDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Metadata created, sending to the server.";
 
-    _uploadErrorCode = 200;
+    _uploadErrorCode = HttpErrorCodeSuccess;
 
     if (!folderMetadata() || !folderMetadata()->isValid()) {
         slotUploadMetadataError(_folderId, -1);
@@ -342,9 +347,11 @@ void EncryptedFolderMetadataHandler::slotEmitUploadError()
     Q_EMIT uploadFinished(_uploadErrorCode, tr("Failed to upload metadata"));
 }
 
-SyncFileItem::Status EncryptedFolderMetadataHandler::itemErrorStatus(const int httpErrorCode)
+void EncryptedFolderMetadataHandler::setItemError(SyncFileItem &item, const int httpErrorCode)
 {
-    return httpErrorCode >= HttpErrorCodeBadRequest ? SyncFileItem::SoftError : SyncFileItem::FatalError;
+    const auto serverRefusal = httpErrorCode >= HttpErrorCodeBadRequest && std::in_range<quint16>(httpErrorCode);
+    item._httpErrorCode = static_cast<quint16>(serverRefusal ? httpErrorCode : HttpErrorCodeNone);
+    item._status = serverRefusal ? SyncFileItem::NormalError : SyncFileItem::FatalError;
 }
 
 QSharedPointer<FolderMetadata> EncryptedFolderMetadataHandler::folderMetadata() const

@@ -250,8 +250,8 @@ void PropagateUploadFileCommon::start()
             this, &PropagateUploadFileCommon::setupEncryptedFile);
     connect(_uploadEncryptedHelper, &PropagateUploadEncrypted::error, this, [this](const int httpErrorCode) {
         qCWarning(lcPropagateUpload) << "Error setting up encryption." << httpErrorCode;
-        _item->_httpErrorCode = httpErrorCode;
-        done(EncryptedFolderMetadataHandler::itemErrorStatus(httpErrorCode), tr("Failed to upload encrypted file."));
+        EncryptedFolderMetadataHandler::setItemError(*_item, httpErrorCode);
+        done(_item->_status, tr("Failed to upload encrypted file."));
     });
     _uploadEncryptedHelper->start();
 }

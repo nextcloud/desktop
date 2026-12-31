@@ -671,7 +671,6 @@ void OwncloudPropagator::startDirectoryPropagation(const SyncFileItemPtr &item,
         const auto currentDirJob = directories.top().second;
         currentDirJob->appendJob(new UpdateE2eeFolderMetadataJob(this, item, item->_file));
         item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
-        _anotherSyncNeeded = true;
     } else if (item->_isEncryptedMetadataNeedUpdate) {
         processE2eeMetadataMigration(item, directories);
     }

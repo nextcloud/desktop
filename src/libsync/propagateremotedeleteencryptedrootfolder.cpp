@@ -95,7 +95,7 @@ void PropagateRemoteDeleteEncryptedRootFolder::slotFetchMetadataJobFinished(int 
 void PropagateRemoteDeleteEncryptedRootFolder::slotUpdateMetadataJobFinished(int statusCode, const QString &message)
 {
     if (statusCode != HttpErrorCodeSuccess) {
-        _item->_httpErrorCode = statusCode;
+        EncryptedFolderMetadataHandler::setItemError(*_item, statusCode);
         storeFirstErrorString(message);
         Q_EMIT finished(false);
         return;

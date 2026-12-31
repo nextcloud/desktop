@@ -33,7 +33,7 @@ namespace OCC {
  *
  */
 
-class OWNCLOUDSYNC_EXPORT PropagateUploadEncrypted : public QObject
+class PropagateUploadEncrypted : public QObject
 {
   Q_OBJECT
 public:
@@ -55,7 +55,7 @@ private Q_SLOTS:
 Q_SIGNALS:
     // Emitted after the file is encrypted and everything is setup.
     void finalized(const QString& path, const QString& filename, quint64 size);
-    // httpErrorCode is the server's reply status when the server refused a request, HttpErrorCodeNone otherwise.
+    // Metadata jobs report a nonpositive status for a local failure or a missing reply.
     void error(int httpErrorCode);
     void folderUnlocked(const QByteArray &folderId, int httpStatus);
 

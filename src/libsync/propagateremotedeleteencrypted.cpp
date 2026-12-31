@@ -72,7 +72,7 @@ void PropagateRemoteDeleteEncrypted::slotUpdateMetadataJobFinished(int statusCod
 {
     if (statusCode != HttpErrorCodeSuccess) {
         qCWarning(PROPAGATE_REMOVE_ENCRYPTED) << "Could not update the metadata, keeping the file on the server." << statusCode << message;
-        _item->_httpErrorCode = statusCode;
+        EncryptedFolderMetadataHandler::setItemError(*_item, statusCode);
         storeFirstErrorString(message);
         Q_EMIT finished(false);
         return;

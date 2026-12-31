@@ -72,11 +72,7 @@ PropagatorJob::JobParallelism UpdateE2eeFolderMetadataJob::parallelism() const
 void UpdateE2eeFolderMetadataJob::slotFetchMetadataJobFinished(int httpReturnCode, const QString &message)
 {
     if (httpReturnCode != HttpErrorCodeSuccess) {
-        qCWarning(lcUpdateFileDropMetadataJob()) << "Error Getting the encrypted metadata." << httpReturnCode;
-        _item->_status = EncryptedFolderMetadataHandler::itemErrorStatus(httpReturnCode);
-        _item->_httpErrorCode = httpReturnCode;
-        _item->_errorString = message;
-        Q_EMIT finished(_item->_status);
+        finishMetadataUpdate(httpReturnCode, message);
         return;
     }
 
@@ -94,25 +90,26 @@ void UpdateE2eeFolderMetadataJob::slotFetchMetadataJobFinished(int httpReturnCod
     }
 
     Q_EMIT fileDropMetadataParsedAndAdjusted(folderMetadata.data());
-    connect(_encryptedFolderMetadataHandler.data(), &EncryptedFolderMetadataHandler::uploadFinished,
-            this, &UpdateE2eeFolderMetadataJob::slotUpdateMetadataFinished);
+    connect(_encryptedFolderMetadataHandler.data(), &EncryptedFolderMetadataHandler::uploadFinished, this, &UpdateE2eeFolderMetadataJob::finishMetadataUpdate);
     _encryptedFolderMetadataHandler->uploadMetadata();
 }
 
-void UpdateE2eeFolderMetadataJob::slotUpdateMetadataFinished(int httpReturnCode, const QString &message)
+void UpdateE2eeFolderMetadataJob::finishMetadataUpdate(int httpReturnCode, const QString &message)
 {
-    const auto itemStatus = httpReturnCode != HttpErrorCodeSuccess ? EncryptedFolderMetadataHandler::itemErrorStatus(httpReturnCode) : SyncFileItem::Success;
     if (httpReturnCode != HttpErrorCodeSuccess) {
-        _item->_httpErrorCode = httpReturnCode;
+        qCWarning(lcUpdateFileDropMetadataJob) << "Metadata update failed for" << _encryptedRemotePath << httpReturnCode << message;
+        EncryptedFolderMetadataHandler::setItemError(*_item, httpReturnCode);
         _item->_errorString = message;
-        qCWarning(lcUpdateFileDropMetadataJob) << "Update metadata error for folder" << _encryptedFolderMetadataHandler->folderId() << "with error" << httpReturnCode << message;
+        blacklistUpdate(propagator()->_journal, *_item);
     } else {
-        qCDebug(lcUpdateFileDropMetadataJob) << "Uploading of the metadata success, Encrypting the file";
+        _item->_status = SyncFileItem::Success;
+        if (_item->_hasBlacklistEntry) {
+            propagator()->_journal->wipeErrorBlacklistEntry(_item->_file);
+        }
+        propagator()->_journal->schedulePathForRemoteDiscovery(_item->_file);
+        propagator()->_anotherSyncNeeded = true;
     }
-    propagator()->_journal->schedulePathForRemoteDiscovery(_item->_file);
-    propagator()->_anotherSyncNeeded = true;
-    _item->_status = itemStatus;
-    Q_EMIT finished(itemStatus);
+    Q_EMIT finished(_item->_status);
 }
 
 void UpdateE2eeFolderMetadataJob::unlockFolder(const EncryptedFolderMetadataHandler::UnlockFolderWithResult result)

@@ -33,7 +33,7 @@ public:
 private Q_SLOTS:
     void start();
     void slotFetchMetadataJobFinished(int httpReturnCode, const QString &message);
-    void slotUpdateMetadataFinished(int httpReturnCode, const QString &message);
+    void finishMetadataUpdate(int httpReturnCode, const QString &message);
     void unlockFolder(const OCC::EncryptedFolderMetadataHandler::UnlockFolderWithResult result);
 
 Q_SIGNALS:
