@@ -685,17 +685,16 @@ void PropagateDownloadFile::startDownload()
     _tmpFile.setFileName(propagator()->fullLocalPath(tmpFileName));
     makeParentFolderModifiable(_tmpFile.fileName());
 
+    // Appending and Windows FlushFileBuffers both require write access.
+    if (_tmpFile.exists()) {
+        FileSystem::setFileReadOnly(_tmpFile.fileName(), false);
+    }
+
     _resumeStart = _tmpFile.size();
     if (_resumeStart > 0 && _resumeStart == _item->_size) {
         qCInfo(lcPropagateDownload) << "File is already complete, no need to download";
-        downloadFinished();
+        flushDownloadToDisk();
         return;
-    }
-
-    // Can't open(Append) read-only files, make sure to make
-    // file writable if it exists.
-    if (_tmpFile.exists()) {
-        FileSystem::setFileReadOnly(_tmpFile.fileName(), false);
     }
 
     if (!_tmpFile.open(QIODevice::Append | QIODevice::Unbuffered)) {
@@ -1144,15 +1143,11 @@ void PropagateDownloadFile::localFileContentChecksumComputed(const QByteArray &c
 
 void PropagateDownloadFile::finalizeDownload()
 {
-    if (isEncrypted()) {
-        if (_downloadEncryptedHelper->decryptFile(_tmpFile)) {
-            flushDownloadToDisk();
-        } else {
-            done(SyncFileItem::NormalError, _downloadEncryptedHelper->errorString(), ErrorCategory::GenericError);
-        }
-    } else {
-        flushDownloadToDisk();
+    if (isEncrypted() && !_downloadEncryptedHelper->decryptFile(_tmpFile)) {
+        done(SyncFileItem::NormalError, _downloadEncryptedHelper->errorString(), ErrorCategory::GenericError);
+        return;
     }
+    flushDownloadToDisk();
 }
 
 void PropagateDownloadFile::flushDownloadToDisk()
@@ -1163,6 +1158,9 @@ void PropagateDownloadFile::flushDownloadToDisk()
         &QFutureWatcherBase::finished,
         this,
         [this] {
+            if (propagator()->_abortRequested) {
+                return;
+            }
             if (const auto result = _flushWatcher.result(); !result) {
                 qCWarning(lcPropagateDownload) << "Could not flush" << _tmpFile.fileName() << "to disk:" << result.error();
                 done(SyncFileItem::SoftError, result.error(), ErrorCategory::GenericError);
