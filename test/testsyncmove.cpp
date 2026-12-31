@@ -15,6 +15,9 @@
 #include <syncengine.h>
 #include <propagatorjobs.h>
 
+#include <QSemaphore>
+#include <QThreadPool>
+
 using namespace OCC;
 
 
@@ -46,6 +49,44 @@ struct OperationCounter {
             return nullptr;
         };
     }
+};
+
+// Occupies every thread of the global thread pool until unblock() or destruction,
+// so work started on the pool in between stays pending.
+class GlobalThreadPoolBlocker
+{
+public:
+    GlobalThreadPoolBlocker() = default;
+    Q_DISABLE_COPY_MOVE(GlobalThreadPoolBlocker)
+
+    ~GlobalThreadPoolBlocker()
+    {
+        unblock();
+    }
+
+    void block()
+    {
+        const auto pool = QThreadPool::globalInstance();
+        _blockedThreads = pool->maxThreadCount();
+        for (auto i = 0; i < _blockedThreads; ++i) {
+            pool->start([this] {
+                _started.release();
+                _release.acquire();
+            });
+        }
+        _started.acquire(_blockedThreads);
+    }
+
+    void unblock()
+    {
+        _release.release(_blockedThreads);
+        _blockedThreads = 0;
+    }
+
+private:
+    QSemaphore _started;
+    QSemaphore _release;
+    int _blockedThreads = 0;
 };
 
 bool itemSuccessful(const ItemCompletedSpy &spy, const QString &path, const SyncInstructions instr)
@@ -327,6 +368,106 @@ private Q_SLOTS:
         QCOMPARE(nDELETE, 5);
         QCOMPARE(fakeFolder.currentLocalState(), remoteInfo);
         QCOMPARE(printDbData(fakeFolder.dbState()), printDbData(remoteInfo));
+    }
+
+    // The content checksum that confirms a local move is computed in a worker thread:
+    // the event loop keeps running and discovery goes on with the next entries meanwhile.
+    void testLocalMoveChecksumDoesNotBlockEventLoop()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        OperationCounter counter;
+        fakeFolder.setServerOverride(counter.functor());
+
+        // An uploaded file has a content checksum in the database
+        fakeFolder.localModifier().insert("A/a0");
+        QVERIFY(fakeFolder.syncOnce());
+        SyncJournalFileRecord record;
+        QVERIFY(fakeFolder.syncJournal().getFileRecord(QByteArrayLiteral("A/a0"), &record));
+        QVERIFY(!record._checksumHeader.isEmpty());
+        counter.reset();
+
+        // Discovery handles "A/a0", "A/a0m" and "A/a1" in this order. The checksum of "A/a0m"
+        // can only be computed once the timer started for "A/a1" fired and unblocked the pool.
+        fakeFolder.localModifier().rename("A/a0", "A/a0m");
+        GlobalThreadPoolBlocker poolBlocker;
+        auto timerFired = false;
+        auto timerFiredBeforeMoveDiscovered = false;
+        connect(&fakeFolder.syncEngine(), &SyncEngine::itemDiscovered, this, [&](const SyncFileItemPtr &item) {
+            if (item->_file == QStringLiteral("A/a0") && item->_instruction == CSYNC_INSTRUCTION_REMOVE) {
+                poolBlocker.block();
+            } else if (item->_file == QStringLiteral("A/a1")) {
+                QTimer::singleShot(0, this, [&] {
+                    timerFired = true;
+                    poolBlocker.unblock();
+                });
+            } else if (item->_instruction == CSYNC_INSTRUCTION_RENAME) {
+                timerFiredBeforeMoveDiscovered = timerFired;
+            }
+        });
+
+        ItemCompletedSpy completeSpy(fakeFolder);
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(timerFiredBeforeMoveDiscovered);
+        QVERIFY(itemSuccessfulMove(completeSpy, "A/a0m"));
+        QCOMPARE(counter.nMOVE, 1);
+        QCOMPARE(counter.nPUT, 0);
+        QCOMPARE(counter.nDELETE, 0);
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+        QVERIFY(fakeFolder.syncJournal().getFileRecord(QByteArrayLiteral("A/a0m"), &record));
+        QVERIFY(!record._checksumHeader.isEmpty());
+    }
+
+    // Aborting the sync while the checksum of a move candidate is pending must not crash,
+    // and the late checksum result must not be applied.
+    void testAbortWhileLocalMoveChecksumIsPending()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        OperationCounter counter;
+        fakeFolder.setServerOverride(counter.functor());
+
+        fakeFolder.localModifier().insert("A/a0");
+        QVERIFY(fakeFolder.syncOnce());
+        counter.reset();
+
+        fakeFolder.localModifier().rename("A/a0", "A/a0m");
+        GlobalThreadPoolBlocker poolBlocker;
+        auto moveDiscovered = false;
+        auto moveDiscoveredBeforeAbort = false;
+        const auto connection = connect(&fakeFolder.syncEngine(), &SyncEngine::itemDiscovered, this, [&](const SyncFileItemPtr &item) {
+            if (item->_file == QStringLiteral("A/a0") && item->_instruction == CSYNC_INSTRUCTION_REMOVE) {
+                poolBlocker.block();
+            } else if (item->_file == QStringLiteral("A/a1")) {
+                moveDiscoveredBeforeAbort = moveDiscovered;
+                fakeFolder.syncEngine().abort();
+            } else if (item->_instruction == CSYNC_INSTRUCTION_RENAME) {
+                moveDiscovered = true;
+            }
+        });
+
+        QVERIFY(!fakeFolder.syncOnce());
+        QVERIFY(!moveDiscoveredBeforeAbort);
+
+        // Destroy the aborted discovery before its checksum gets computed, then let the computation finish
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        poolBlocker.unblock();
+        QThreadPool::globalInstance()->waitForDone();
+        QCoreApplication::processEvents();
+
+        QVERIFY(!moveDiscovered);
+        QCOMPARE(counter.nMOVE, 0);
+        QCOMPARE(counter.nPUT, 0);
+        QCOMPARE(counter.nDELETE, 0);
+        QVERIFY(fakeFolder.remoteModifier().find("A/a0"));
+        QVERIFY(!fakeFolder.remoteModifier().find("A/a0m"));
+
+        // The next sync detects the move
+        disconnect(connection);
+        ItemCompletedSpy completeSpy(fakeFolder);
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(itemSuccessfulMove(completeSpy, "A/a0m"));
+        QCOMPARE(counter.nMOVE, 1);
+        QCOMPARE(counter.nPUT, 0);
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
     void testLocalExternalStorageRenameDetection()
