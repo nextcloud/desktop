@@ -136,29 +136,57 @@ private Q_SLOTS:
     }
 
 #ifndef Q_OS_WIN
-    void testCompleteResumeNeedsSuccessfulFlush()
+    void testCompleteResume_data()
     {
-        using namespace Qt::StringLiterals;
-        FakeFolder fakeFolder{FileInfo{}};
-        fakeFolder.syncEngine().setIgnoreHiddenFiles(true);
-        const auto name = u"file"_s;
+        QTest::addColumn<bool>("cancel");
+        QTest::newRow("flush fails then succeeds") << false;
+        QTest::newRow("cancel before publication") << true;
+    }
+
+    void testCompleteResume()
+    {
+        QFETCH(bool, cancel);
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        auto &engine = fakeFolder.syncEngine();
+        engine.setIgnoreHiddenFiles(true);
+        const auto name = u"A/file"_s;
         fakeFolder.remoteModifier().insert(name, 1);
 
         SyncJournalDb::DownloadInfo info;
-        info._tmpfile = u".file.~resume"_s;
+        info._tmpfile = u"A/.file.~resume"_s;
         info._etag = fakeFolder.currentRemoteState().find(name)->etag;
         info._valid = true;
         QFile temp(fakeFolder.localPath() + info._tmpfile);
         QVERIFY(temp.open(QIODevice::WriteOnly));
         QCOMPARE(temp.write("W"), 1);
         temp.close();
+        fakeFolder.syncJournal().setDownloadInfo(name, info);
+        fakeFolder.syncJournal().commit("seed complete download");
+
+        if (cancel) {
+            const auto parent = QFileInfo(temp).absolutePath();
+            const auto permissions = FileSystem::FilePermissionsRestore{parent, FileSystem::FolderPermissions::ReadOnly};
+            const auto parentPath = FileSystem::toFilesystemPath(parent);
+            QVERIFY(FileSystem::isFolderReadOnly(parentPath));
+            auto cancelQueued = false;
+            const auto connection = connect(&engine, &SyncEngine::transmissionProgress, &engine, [&](const ProgressInfo &progress) {
+                if (!cancelQueued && progress.status() == ProgressInfo::Propagation && progress._currentItems.contains(name)) {
+                    cancelQueued = QMetaObject::invokeMethod(&engine, &SyncEngine::abort, Qt::QueuedConnection);
+                }
+            });
+            const auto success = fakeFolder.syncOnce();
+            disconnect(connection);
+            QVERIFY(cancelQueued);
+            QVERIFY(!success);
+            QVERIFY(FileSystem::isFolderReadOnly(parentPath));
+            QVERIFY(!QFile::exists(fakeFolder.localPath() + name));
+            return;
+        }
+
         QVERIFY(temp.setPermissions(QFile::WriteOwner));
         if (temp.open(QIODevice::ReadOnly)) {
             QSKIP("The current user can read a write-only file.");
         }
-        fakeFolder.syncJournal().setDownloadInfo(name, info);
-        fakeFolder.syncJournal().commit("seed complete download");
-
         ItemCompletedSpy completed(fakeFolder);
         QVERIFY(!fakeFolder.syncOnce());
         const auto item = completed.findItem(name);
