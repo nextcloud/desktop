@@ -94,7 +94,6 @@ bool isPushNotificationsWebSocketUrlAllowed(const QUrl &accountUrl, const QUrl &
 
 namespace OCC {
 Q_LOGGING_CATEGORY(lcAccount, "nextcloud.sync.account", QtInfoMsg)
-const char app_password[] = "_app-password";
 
 Account::Account(QObject *parent)
     : QObject(parent)
@@ -782,9 +781,6 @@ void Account::handleInvalidCredentials()
     if (remoteWipeCleanupComplete()) {
         return;
     }
-    // Retrieving password will trigger remote wipe check job
-    retrieveAppPassword();
-
     Q_EMIT invalidCredentials();
 }
 
@@ -929,6 +925,11 @@ void Account::setServerVersion(const QString &version)
     Q_EMIT serverVersionChanged(sharedFromThis(), oldServerVersion, version);
 }
 
+QString Account::appPasswordKeychainKey(const QString &user) const
+{
+    return AbstractCredentials::keychainKey(url().toString(), user + u"_app-password"_s, id());
+}
+
 void Account::writeAppPasswordOnce(const QString &appPassword)
 {
     if (_wroteAppPassword) { 
@@ -944,11 +945,7 @@ void Account::writeAppPasswordOnce(const QString &appPassword)
         return;
     }
 
-    const auto keychainKey = AbstractCredentials::keychainKey(
-                url().toString(),
-                davUser() + app_password,
-                id()
-    );
+    const auto keychainKey = appPasswordKeychainKey(davUser());
 
     auto job = new WritePasswordJob(Theme::instance()->appName());
     job->setInsecureFallback(false);
@@ -968,38 +965,9 @@ void Account::writeAppPasswordOnce(const QString &appPassword)
     job->start();
 }
 
-void Account::retrieveAppPassword()
-{
-    const auto key = QString(credentials()->user() + app_password);
-    const auto keychainKey = AbstractCredentials::keychainKey(
-                url().toString(),
-                key,
-                id()
-    );
-
-    auto job = new ReadPasswordJob(Theme::instance()->appName());
-    job->setInsecureFallback(false);
-    job->setKey(keychainKey);
-    connect(job, &ReadPasswordJob::finished, this, [this](Job *incoming) {
-        auto readJob = dynamic_cast<ReadPasswordJob *>(incoming);
-        const auto password = readJob->binaryData();
-        // Error or no valid public key error out
-        if (readJob->error() == NoError && password.length() > 0) {
-            qCDebug(lcAccount) << "Found appPassword";
-        }
-
-        Q_EMIT appPasswordRetrieved(password);
-    });
-    job->start();
-}
-
 void Account::deleteAppPassword(std::function<void(bool)> completion)
 {
-    const auto keychainKey = AbstractCredentials::keychainKey(
-                url().toString(),
-                credentials()->user() + app_password,
-                id()
-    );
+    const auto keychainKey = appPasswordKeychainKey(credentials()->user());
 
     if (keychainKey.isEmpty()) {
         qCDebug(lcAccount) << "appPassword is empty";

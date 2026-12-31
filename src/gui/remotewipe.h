@@ -8,6 +8,7 @@
 
 #include "accountmanager.h"
 #include <QNetworkAccessManager>
+#include <QPointer>
 #include <QTimer>
 #include <functional>
 
@@ -21,6 +22,7 @@ class RemoteWipe : public QObject
     Q_OBJECT
 public:
     explicit RemoteWipe(AccountPtr account, QObject *parent = nullptr);
+    void retrieveAppPassword();
 
 Q_SIGNALS:
     /**
@@ -69,6 +71,7 @@ private:
     static bool awaitingAuthentication(const AccountState *state);
     static bool wipeFileProvider(AccountState *state);
     std::function<bool(AccountState *)> _wipeFileProvider = wipeFileProvider;
+    QPointer<QTimer> _passwordLookup;
     QTimer _cleanupTimer;
     QTimer _retryTimer;
     quint64 _generation = 0;

@@ -516,6 +516,7 @@ void AccountState::slotConnectionValidatorResult(ConnectionValidator::Status sta
 
 void AccountState::slotHandleRemoteWipeCheck()
 {
+    _remoteWipe->retrieveAppPassword();
     if (isSignedOut()) {
         return;
     }

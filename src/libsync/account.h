@@ -46,12 +46,6 @@ class QNetworkReply;
 class QUrl;
 class QNetworkAccessManager;
 
-namespace QKeychain {
-class Job;
-class WritePasswordJob;
-class ReadPasswordJob;
-}
-
 namespace OCC {
 
 class AbstractCredentials;
@@ -333,8 +327,7 @@ public:
 
     ClientSideEncryption* e2e();
 
-    /// Used in RemoteWipe
-    void retrieveAppPassword();
+    [[nodiscard]] QString appPasswordKeychainKey(const QString &user) const;
     void writeAppPasswordOnce(const QString &appPassword);
     void deleteAppPassword(std::function<void(bool)> completion = {});
 
@@ -535,9 +528,6 @@ Q_SIGNALS:
     void askUserForMnemonicChanged();
     void enforceUseHardwareTokenEncryptionChanged();
     void encryptionHardwareTokenDriverPathChanged();
-
-    /// Used in RemoteWipe
-    void appPasswordRetrieved(QString);
 
     void pushNotificationsReady(const OCC::AccountPtr &account);
     void pushNotificationsDisabled(const OCC::AccountPtr &account);
