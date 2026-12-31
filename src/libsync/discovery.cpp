@@ -1217,6 +1217,14 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(const SyncFileItemPtr &it
 
 void ProcessDirectoryJob::reserveUploadQuota(const SyncFileItemPtr &item)
 {
+    // New folders have no DAV listing. Charge their uploads to the nearest existing folder.
+    if (_queryServer == ParentDontExist) {
+        if (auto *parentJob = qobject_cast<ProcessDirectoryJob *>(parent())) {
+            parentJob->reserveUploadQuota(item);
+        }
+        return;
+    }
+
     if (item->_direction != SyncFileItem::Up || item->isDirectory() || item->_size <= 0 || _folderQuota.bytesAvailable < 0) {
         return;
     }
