@@ -1170,8 +1170,7 @@ void PropagateDownloadFile::flushDownloadToDisk()
         },
         Qt::SingleShotConnection);
     _flushWatcher.setFuture(QtConcurrent::run([fileName = _tmpFile.fileName()]() -> Result<void, QString> {
-        QString errorString;
-        if (!FileSystem::flushFileToDisk(fileName, &errorString)) {
+        if (QString errorString; !FileSystem::flushFileToDisk(fileName, &errorString)) {
             return errorString;
         }
         return {};

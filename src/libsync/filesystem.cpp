@@ -891,7 +891,7 @@ bool FileSystem::uncheckedRenameReplace(const QString &originFileName, const QSt
 #ifndef Q_OS_WIN
 namespace
 {
-bool syncPathToDisk(const QString &path, QString *errorString)
+bool syncPathToDisk(const QString &path, QString *const errorString)
 {
     const auto fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_CLOEXEC);
     if (fd == -1) {
@@ -908,7 +908,7 @@ bool syncPathToDisk(const QString &path, QString *errorString)
 }
 #endif
 
-bool FileSystem::flushFileToDisk(const QString &fileName, QString *errorString)
+bool FileSystem::flushFileToDisk(const QString &fileName, QString *const errorString)
 {
 #ifdef Q_OS_WIN
     // FlushFileBuffers needs a handle with write access.
@@ -930,7 +930,7 @@ bool FileSystem::flushFileToDisk(const QString &fileName, QString *errorString)
 #endif
 }
 
-bool FileSystem::flushFolderToDisk(const QString &folderPath, QString *errorString)
+bool FileSystem::flushFolderToDisk(const QString &folderPath, QString *const errorString)
 {
 #ifdef Q_OS_WIN
     Q_UNUSED(folderPath)
