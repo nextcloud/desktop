@@ -50,6 +50,32 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void testRemoteRemovalKeepsExcludedDirectoryDuringIncrementalDiscovery()
+    {
+        using namespace Qt::StringLiterals;
+
+        auto folder = FakeFolder{FileInfo::A12_B12_C12_S12()};
+        folder.syncEngine().excludedFiles().addManualExclude(u".git"_s);
+        folder.localModifier().mkdir(u"A/.git"_s);
+        folder.localModifier().insert(u"A/.git/config"_s);
+        folder.localModifier().insert(u"A/.git/HEAD"_s);
+        QVERIFY(folder.syncOnce());
+
+        const auto local = QDir(folder.localPath());
+        QVERIFY(local.exists(u"A/.git/config"_s));
+        QVERIFY(local.exists(u"A/.git/HEAD"_s));
+        QVERIFY(!folder.currentRemoteState().find(u"A/.git"_s));
+
+        folder.syncEngine().setLocalDiscoveryOptions(LocalDiscoveryStyle::DatabaseAndFilesystem, {});
+        folder.remoteModifier().remove(u"A"_s);
+        QVERIFY(folder.syncOnce());
+
+        QVERIFY(!local.exists(u"A/a1"_s));
+        QVERIFY(local.exists(u"A/.git/config"_s));
+        QVERIFY(local.exists(u"A/.git/HEAD"_s));
+        QVERIFY(!folder.currentRemoteState().find(u"A"_s));
+    }
+
     void testDeleteDirectoryWithNewFile()
     {
         FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
