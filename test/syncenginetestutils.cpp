@@ -574,13 +574,14 @@ FileInfo *FakePutReply::perform(FileInfo &remoteRootFileInfo, const QNetworkRequ
 {
     QString fileName = getFilePathFromUrl(request.url());
     Q_ASSERT(!fileName.isEmpty());
+    // Fake files are filled with a single repeated character.
+    const auto contentChar = putPayload.isEmpty() ? ' ' : putPayload.at(0);
     FileInfo *fileInfo = remoteRootFileInfo.find(fileName);
     if (fileInfo) {
         fileInfo->size = putPayload.size();
-        fileInfo->contentChar = putPayload.isEmpty() ? ' ' : putPayload.at(0);
+        fileInfo->contentChar = contentChar;
     } else {
-        // Assume that the file is filled with the same character
-        fileInfo = remoteRootFileInfo.create(fileName, putPayload.size(), putPayload.isEmpty() ? ' ' : putPayload.at(0));
+        fileInfo = remoteRootFileInfo.create(fileName, putPayload.size(), contentChar);
         if (!fileInfo) {
             return fileInfo;
         }
