@@ -305,7 +305,7 @@ private:
 
     FolderQuota _folderQuota;
 
-    [[nodiscard]] int64_t folderBytesAvailable(const SyncFileItemPtr &item, const FolderQuota::ServerEntry serverEntry) const;
+    void reserveUploadQuota(const SyncFileItemPtr &item);
 
 Q_SIGNALS:
     void finished();

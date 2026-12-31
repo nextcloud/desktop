@@ -33,7 +33,6 @@ namespace
 constexpr const char *editorNamesForDelayedUpload[] = {"PowerPDF"};
 constexpr const char *fileExtensionsToCheckIfOpenForSigning[] = {".pdf"};
 constexpr auto delayIntervalForSyncRetryForOpenedForSigningFilesSeconds = 60;
-constexpr auto delayIntervalForSyncRetryForFilesExceedQuotaSeconds = 60;
 
 constexpr bool isVirtualFileType(CSyncEnums::ItemType type)
 {
@@ -97,6 +96,10 @@ void ProcessDirectoryJob::start()
     if (_queryServer == NormalQuery) {
         _serverJob = startAsyncServerQuery();
     } else {
+        // An unchanged ETag skips the child listing, but the parent can still report a new quota.
+        if (_dirItem && _queryServer == ParentNotChanged) {
+            _folderQuota.bytesAvailable = _dirItem->_folderQuota.bytesAvailable;
+        }
         _serverQueryDone = true;
     }
 
@@ -1212,49 +1215,31 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(const SyncFileItemPtr &it
     processFileAnalyzeLocalInfo(item, path, localEntry, serverEntry, dbEntry, _queryServer);
 }
 
-int64_t ProcessDirectoryJob::folderBytesAvailable(const SyncFileItemPtr &item, const FolderQuota::ServerEntry serverEntry) const
+void ProcessDirectoryJob::reserveUploadQuota(const SyncFileItemPtr &item)
 {
-    const auto unlimitedFreeSpace = -3;
-    const auto isTypeChange = item->_instruction == CSYNC_INSTRUCTION_TYPE_CHANGE;
-    const auto isUpdateMetadataOrRename = item->_instruction != CSYNC_INSTRUCTION_SYNC && item->_instruction != CSYNC_INSTRUCTION_NEW;
-    const auto isFileDownloadOrDirectory = item->_direction != SyncFileItem::Up || item->isDirectory();
-
-    qCDebug(lcDisco) << "Checking quota for item:" << item->_file
-                     << "isTypeChange?" << isTypeChange
-                     << "isUpdateMetadataOrRename?" << isUpdateMetadataOrRename
-                     << "isFileDownloadOrDirectory?" << isFileDownloadOrDirectory
-                     << "_dirItem?" << _dirItem
-                     << "_dirParentItem?" << _dirParentItem
-                     << "item->_size:" << item->_size
-                     << "_folderQuota.bytesAvailable:" << _folderQuota.bytesAvailable
-                     << "_folderQuota.bytesUsed:" << _folderQuota.bytesUsed;
-
-    if (item->_size == 0 || isTypeChange || isFileDownloadOrDirectory || isUpdateMetadataOrRename) {
-        qCDebug(lcDisco) << "Returning unlimited free space (-3) for item quota.";
-        return unlimitedFreeSpace;
+    if (item->_direction != SyncFileItem::Up || item->isDirectory() || item->_size <= 0 || _folderQuota.bytesAvailable < 0) {
+        return;
+    }
+    if (item->_instruction != CSYNC_INSTRUCTION_NEW && item->_instruction != CSYNC_INSTRUCTION_SYNC) {
+        return;
     }
 
-    if (serverEntry == FolderQuota::ServerEntry::Valid) {
-        qCDebug(lcDisco) << "Returning cached _folderQuota.bytesAvailable for item quota.";
-        return _folderQuota.bytesAvailable;
+    if (item->_size <= _folderQuota.bytesAvailable) {
+        _folderQuota.bytesAvailable -= item->_size;
+        return;
     }
 
-    if (!_dirItem) {
-        qCDebug(lcDisco) << "Returning unlimited free space (-3) for item quota with no _dirItem.";
-        return unlimitedFreeSpace;
+    item->_instruction = CSYNC_INSTRUCTION_ERROR;
+    item->_status = SyncFileItem::DetailError;
+    const auto size = Utility::octetsToString(item->_size);
+    const auto available = Utility::octetsToString(_folderQuota.bytesAvailable);
+    if (_currentFolder._server.isEmpty()) {
+        //: %1 is the upload size and %2 is the available personal storage.
+        item->_errorString = tr("Upload of %1 exceeds %2 of space left in personal files.").arg(size, available);
+    } else {
+        //: %1 is the upload size, %2 is the available storage and %3 is the remote folder path.
+        item->_errorString = tr("Upload of %1 exceeds %2 of space left in folder %3.").arg(size, available, _currentFolder._server);
     }
-
-    qCDebug(lcDisco) << "_dirItem->_folderQuota.bytesAvailable:" << _dirItem->_folderQuota.bytesAvailable;
-
-    SyncJournalFileRecord dirItemDbRecord;
-    if (_discoveryData->_statedb->getFileRecord(_dirItem->_file, &dirItemDbRecord) && dirItemDbRecord.isValid()) {
-        const auto dirDbBytesAvailable = dirItemDbRecord._folderQuota.bytesAvailable;
-        qCDebug(lcDisco) << "Returning for item quota db value dirItemDbRecord._folderQuota.bytesAvailable" << dirDbBytesAvailable;
-        return dirDbBytesAvailable;
-    }
-
-    qCDebug(lcDisco) << "Returning _dirItem->_folderQuota.bytesAvailable for item quota.";
-    return _dirItem->_folderQuota.bytesAvailable;
 }
 
 void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
@@ -1290,9 +1275,9 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
     if (serverEntry.isValid()) {
         item->_folderQuota.bytesUsed = serverEntry.folderQuota.bytesUsed;
         item->_folderQuota.bytesAvailable = serverEntry.folderQuota.bytesAvailable;
-    } else {
-        item->_folderQuota.bytesUsed = -1;
-        item->_folderQuota.bytesAvailable = -1;
+    } else if (_queryServer == ParentNotChanged && dbEntry.isValid()) {
+        item->_folderQuota.bytesUsed = dbEntry._folderQuota.bytesUsed;
+        item->_folderQuota.bytesAvailable = dbEntry._folderQuota.bytesAvailable;
     }
 
     // Decay server modifications to UPDATE_METADATA if the local virtual exists
@@ -1339,31 +1324,6 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
             item->_status = SyncFileItem::Status::NormalError;
         }
 
-        if (const auto folderQuota = folderBytesAvailable(item,
-                                                          serverEntry.isValid() ? FolderQuota::ServerEntry::Valid
-                                                                                : FolderQuota::ServerEntry::Invalid);
-            item->_size > folderQuota
-            && folderQuota > -1) {
-
-            qCInfo(lcDisco) << "Quota exceeded for item:" << item->_file
-                             << "- item bytes used:" << item->_size
-                             << "- folder bytes available: " << folderQuota;
-
-            item->_instruction = CSYNC_INSTRUCTION_ERROR;
-            if (_currentFolder._server.isEmpty()) {
-                item->_errorString = tr("Upload of %1 exceeds %2 of space left in personal files.").arg(Utility::octetsToString(item->_size),
-                                                                                                        Utility::octetsToString(folderQuota));
-            } else {
-                item->_errorString = tr("Upload of %1 exceeds %2 of space left in folder %3.").arg(Utility::octetsToString(item->_size),
-                                                                                                   Utility::octetsToString(folderQuota),
-                                                                                                   _currentFolder._server);
-            }
-
-            item->_status = SyncFileItem::Status::NormalError;
-            _discoveryData->_anotherSyncNeeded = true;
-            _discoveryData->_filesNeedingScheduledSync.insert(path._original, delayIntervalForSyncRetryForFilesExceedQuotaSeconds);
-        }
-
         if (item->_type != CSyncEnums::ItemTypeVirtualFile) {
             const auto foundEditorsKeepingFileBusy = queryEditorsKeepingFileBusy(item, path);
             if (!foundEditorsKeepingFileBusy.isEmpty()) {
@@ -1399,6 +1359,7 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         if (item->isDirectory() && serverEntry.isValid() && dbEntry.isValid() && serverEntry.etag == dbEntry._etag && serverEntry.remotePerm == dbEntry._remotePerm) {
             recurseQueryServer = ParentNotChanged;
         }
+        reserveUploadQuota(item);
         processFileFinalize(item, path, recurse, recurseQueryLocal, recurseQueryServer);
     };
 
