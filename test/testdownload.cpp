@@ -54,16 +54,15 @@ public:
                              QObject *parent,
                              const QByteArray &content,
                              qsizetype start,
-                             qsizetype end,
-                             bool disconnect)
+                             qsizetype end)
         : FakeGetReply(remote, operation, request, parent, false)
         , _body(content.mid(start, end - start))
     {
         QMetaObject::invokeMethod(
             this,
-            [this, start, end, total = content.size(), disconnect] {
+            [this, start, end, total = content.size()] {
                 if (!aborted && end > start) {
-                    setHeader(QNetworkRequest::ContentLengthHeader, start == 0 ? total : total - start);
+                    setHeader(QNetworkRequest::ContentLengthHeader, total - start);
                     setAttribute(QNetworkRequest::HttpStatusCodeAttribute, start == 0 ? 200 : 206);
                     setRawHeader("ETag", fileInfo->etag);
                     if (start != 0) {
@@ -75,7 +74,7 @@ public:
                         Q_EMIT readyRead();
                     }
                 }
-                if (disconnect && !aborted) {
+                if (end < total && !aborted) {
                     setError(RemoteHostClosedError, QStringLiteral("Remote host closed connection"));
                     Q_EMIT errorOccurred(error());
                 }
@@ -193,79 +192,11 @@ private Q_SLOTS:
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
-    void testRetryAfterRemoteHostClosed_data()
+    void testRetryBeforeHeaders()
     {
-        QTest::addColumn<bool>("afterBody");
-        QTest::newRow("before headers") << false;
-        QTest::newRow("after partial body") << true;
-    }
-
-    void testRetryAfterRemoteHostClosed()
-    {
-        QFETCH(bool, afterBody);
-        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
-        fakeFolder.syncEngine().setIgnoreHiddenFiles(true);
-        const auto path = QStringLiteral("A/interrupted");
-        const QByteArray content("the initial bytes | then the different remainder");
-        const auto prefixSize = qsizetype{17};
-        fakeFolder.remoteModifier().insert(path, content.size());
-
-        QList<QByteArray> requestedRanges;
-        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
-            if (op != QNetworkAccessManager::GetOperation || getFilePathFromUrl(request.url()) != path) {
-                return nullptr;
-            }
-            requestedRanges.append(request.rawHeader("Range"));
-            if (requestedRanges.size() == 1) {
-                return new InterruptedDownloadReply(fakeFolder.remoteModifier(), op, request, this, content, 0, afterBody ? prefixSize : 0, true);
-            }
-            const auto start = requestedRanges.last().isEmpty() ? 0 : prefixSize;
-            return new InterruptedDownloadReply(fakeFolder.remoteModifier(), op, request, this, content, start, content.size(), false);
-        });
-
-        QVERIFY(syncFinishesInTime(fakeFolder));
-        if (afterBody) {
-            // Unlike a close before headers, the partial reply must not be replayed in this sync.
-            QCOMPARE(requestedRanges, (QList<QByteArray>{QByteArray()}));
-            QVERIFY(!QFile::exists(QDir(fakeFolder.localPath()).filePath(path)));
-            const auto info = fakeFolder.syncJournal().getDownloadInfo(path);
-            QVERIFY(info._valid);
-            QFile partial(QDir(fakeFolder.localPath()).filePath(info._tmpfile));
-            QVERIFY(partial.open(QIODevice::ReadOnly));
-            QCOMPARE(partial.readAll(), content.first(prefixSize));
-            partial.close();
-
-            // Simulate the user immediately retrying, rather than waiting out any error backoff.
-            fakeFolder.syncJournal().wipeErrorBlacklistEntry(path);
-            QVERIFY(syncFinishesInTime(fakeFolder));
-            QCOMPARE(requestedRanges, (QList<QByteArray>{QByteArray(), "bytes=" + QByteArray::number(prefixSize) + '-'}));
-        } else {
-            QCOMPARE(requestedRanges, (QList<QByteArray>{QByteArray(), QByteArray()}));
-        }
-
-        QFile downloaded(QDir(fakeFolder.localPath()).filePath(path));
-        QVERIFY(downloaded.open(QIODevice::ReadOnly));
-        QCOMPARE(downloaded.readAll(), content);
-    }
-
-    void testInterruptedResume_data()
-    {
-        QTest::addColumn<bool>("badGateway");
-        QTest::newRow("second disconnect") << false;
-        QTest::newRow("502 error page") << true;
-    }
-
-    void testInterruptedResume()
-    {
-        using namespace Qt::StringLiterals;
-        QFETCH(bool, badGateway);
         auto folder = FakeFolder{FileInfo::A12_B12_C12_S12()};
-        folder.syncEngine().setIgnoreHiddenFiles(true);
         const auto path = u"A/interrupted"_s;
-        const auto prefix = "first part"_ba;
-        const auto resumed = " resumed bytes"_ba;
-        const auto content = QByteArray(prefix + resumed + " final bytes"_ba);
-        const auto savedSize = badGateway ? prefix.size() : prefix.size() + resumed.size();
+        const auto content = "retry the complete request"_ba;
         folder.remoteModifier().insert(path, content.size());
 
         QList<QByteArray> ranges;
@@ -274,22 +205,61 @@ private Q_SLOTS:
                 return nullptr;
             }
             ranges.append(request.rawHeader("Range"));
-            if (ranges.size() == 1) {
-                return new InterruptedDownloadReply(folder.remoteModifier(), op, request, this, content, 0, prefix.size(), true);
+            const auto end = ranges.size() == 1 ? 0 : content.size();
+            return new InterruptedDownloadReply(folder.remoteModifier(), op, request, this, content, 0, end);
+        });
+
+        QVERIFY(syncFinishesInTime(folder));
+        QCOMPARE(ranges, (QList<QByteArray>{QByteArray(), QByteArray()}));
+        QFile downloaded(QDir(folder.localPath()).filePath(path));
+        QVERIFY(downloaded.open(QIODevice::ReadOnly));
+        QCOMPARE(downloaded.readAll(), content);
+    }
+
+    void testInterruptedResume_data()
+    {
+        QTest::addColumn<QNetworkReply::NetworkError>("resumeError");
+        QTest::newRow("after partial body") << QNetworkReply::NoError;
+        QTest::newRow("second disconnect") << QNetworkReply::RemoteHostClosedError;
+        QTest::newRow("502 error page") << QNetworkReply::InternalServerError;
+    }
+
+    void testInterruptedResume()
+    {
+        QFETCH(QNetworkReply::NetworkError, resumeError);
+        auto folder = FakeFolder{FileInfo::A12_B12_C12_S12()};
+        folder.syncEngine().setIgnoreHiddenFiles(true);
+        const auto path = u"A/interrupted"_s;
+        const auto prefix = "first part"_ba;
+        const auto resumed = " resumed bytes"_ba;
+        const auto content = QByteArray(prefix + resumed + " final bytes"_ba);
+        auto savedSizes = QList<qsizetype>{prefix.size()};
+        if (resumeError == QNetworkReply::RemoteHostClosedError) {
+            savedSizes.append(prefix.size() + resumed.size());
+        } else if (resumeError == QNetworkReply::InternalServerError) {
+            savedSizes.append(prefix.size());
+        }
+        folder.remoteModifier().insert(path, content.size());
+
+        QList<QByteArray> ranges;
+        folder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (op != QNetworkAccessManager::GetOperation || getFilePathFromUrl(request.url()) != path) {
+                return nullptr;
             }
-            if (ranges.size() == 2) {
-                if (badGateway) {
-                    constexpr auto badGatewayStatus = 502;
-                    return new FakeErrorReply(op, request, this, badGatewayStatus, "<html>Bad Gateway</html>"_ba);
-                }
-                return new InterruptedDownloadReply(folder.remoteModifier(), op, request, this, content, prefix.size(), savedSize, true);
+            ranges.append(request.rawHeader("Range"));
+            const auto index = ranges.size() - 1;
+            if (index == 1 && resumeError == QNetworkReply::InternalServerError) {
+                constexpr auto badGatewayStatus = 502;
+                return new FakeErrorReply(op, request, this, badGatewayStatus, "<html>Bad Gateway</html>"_ba);
             }
-            return new InterruptedDownloadReply(folder.remoteModifier(), op, request, this, content, savedSize, content.size(), false);
+            const auto start = savedSizes.value(index - 1);
+            const auto end = savedSizes.value(index, content.size());
+            return new InterruptedDownloadReply(folder.remoteModifier(), op, request, this, content, start, end);
         });
 
         const auto local = QDir(folder.localPath());
         auto expectedRanges = QList<QByteArray>{QByteArray{}};
-        for (const auto size : {prefix.size(), savedSize}) {
+        for (const auto size : std::as_const(savedSizes)) {
             QVERIFY(syncFinishesInTime(folder));
             QCOMPARE(ranges, expectedRanges);
             QVERIFY(!local.exists(path));
