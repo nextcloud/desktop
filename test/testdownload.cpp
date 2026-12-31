@@ -135,6 +135,43 @@ private Q_SLOTS:
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
+#ifndef Q_OS_WIN
+    void testCompleteResumeNeedsSuccessfulFlush()
+    {
+        using namespace Qt::StringLiterals;
+        FakeFolder fakeFolder{FileInfo{}};
+        fakeFolder.syncEngine().setIgnoreHiddenFiles(true);
+        const auto name = u"file"_s;
+        fakeFolder.remoteModifier().insert(name, 1);
+
+        SyncJournalDb::DownloadInfo info;
+        info._tmpfile = u".file.~resume"_s;
+        info._etag = fakeFolder.currentRemoteState().find(name)->etag;
+        info._valid = true;
+        QFile temp(fakeFolder.localPath() + info._tmpfile);
+        QVERIFY(temp.open(QIODevice::WriteOnly));
+        QCOMPARE(temp.write("W"), 1);
+        temp.close();
+        QVERIFY(temp.setPermissions(QFile::WriteOwner));
+        if (temp.open(QIODevice::ReadOnly)) {
+            QSKIP("The current user can read a write-only file.");
+        }
+        fakeFolder.syncJournal().setDownloadInfo(name, info);
+        fakeFolder.syncJournal().commit("seed complete download");
+
+        ItemCompletedSpy completed(fakeFolder);
+        QVERIFY(!fakeFolder.syncOnce());
+        const auto item = completed.findItem(name);
+        QVERIFY(item);
+        QCOMPARE(item->_status, SyncFileItem::SoftError);
+        QVERIFY(!QFile::exists(fakeFolder.localPath() + name));
+
+        QVERIFY(temp.setPermissions(QFile::ReadOwner | QFile::WriteOwner));
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+    }
+#endif
+
     void testErrorMessage () {
         // This test's main goal is to test that the error string from the server is shown in the UI
 
