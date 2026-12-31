@@ -233,20 +233,20 @@ private Q_SLOTS:
         QFETCH(int, metadataHttpCode);
         QFETCH(bool, folderSkipped);
 
-        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        auto fakeFolder = FakeFolder{FileInfo::A12_B12_C12_S12()};
         fakeFolder.account()->setCapabilities(QVariantMap{
             {u"end-to-end-encryption"_s, QVariantMap{{u"enabled"_s, true}, {u"api-version"_s, u"2.0"_s}}},
         });
-        // Encrypted folders are only synced once end-to-end encryption is set up.
-        QVERIFY(QMetaObject::invokeMethod(fakeFolder.account()->e2e(), "setMnemonic", Q_ARG(QString, u"fake mnemonic"_s)));
-
-        fakeFolder.remoteModifier().setE2EE(u"B"_s, true);
-        fakeFolder.remoteModifier().insert(u"B/z2"_s);
+        fakeFolder.remoteModifier().mkdir(u"B/z2"_s);
         fakeFolder.remoteModifier().insert(u"A/z2"_s);
         const auto oldLocalB = fakeFolder.currentLocalState().children[u"B"_s];
 
         auto metadataRequests = 0;
         fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            // The folder becomes encrypted between the parent listing and its own PROPFIND.
+            if (req.attribute(QNetworkRequest::CustomVerbAttribute).toString() == u"PROPFIND"_s && getFilePathFromUrl(req.url()) == u"B"_s) {
+                fakeFolder.remoteModifier().setE2EE(u"B"_s, true);
+            }
             if (op == QNetworkAccessManager::GetOperation && req.url().path().contains(u"/end_to_end_encryption/api/v2/meta-data/"_s)) {
                 ++metadataRequests;
                 return new FakeErrorReply(op, req, this, metadataHttpCode);
@@ -265,6 +265,7 @@ private Q_SLOTS:
             QCOMPARE(fakeFolder.currentLocalState().children[u"B"_s], oldLocalB);
         } else {
             QVERIFY(folderItem->_errorString.isEmpty());
+            QVERIFY(fakeFolder.currentLocalState().find(u"B/z2"_s));
         }
 
         // The rest of the sync is not affected.
