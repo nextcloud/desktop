@@ -831,6 +831,26 @@ private Q_SLOTS:
         QCOMPARE(folder.currentLocalState(), folder.currentRemoteState());
     }
 
+    void testQuotaIncreaseWithoutEtagChange()
+    {
+        const auto directory = u"A/nested"_s;
+        const auto path = u"A/nested/upload"_s;
+        auto remote = FileInfo::A12_B12_C12_S12();
+        remote.mkdir(directory);
+        remote.setFolderQuota(directory, {0, 0});
+        auto folder = FakeFolder{remote};
+        constexpr auto uploadSize = 700;
+        folder.localModifier().insert(path, uploadSize);
+
+        QVERIFY(!folder.syncOnce());
+        QVERIFY(!folder.currentRemoteState().find(path));
+        QCOMPARE(folder.syncEngine().isAnotherSyncNeeded(), NoFollowUpSync);
+
+        folder.remoteModifier().setFolderQuota(directory, {0, uploadSize});
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.currentLocalState(), folder.currentRemoteState());
+    }
+
     void testCombinedUploadQuota()
     {
         auto folder = FakeFolder{FileInfo::A12_B12_C12_S12()};
