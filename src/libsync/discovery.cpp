@@ -1575,6 +1575,13 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
                    localEntry.inode > 0) {
             item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
             item->_direction = SyncFileItem::Down;
+        } else if (!noServerEntry && dbEntry._type == ItemTypeFile && localEntry.size == 0 && dbEntry._fileSize > 0 && dbEntry._modtime == localEntry.modtime
+                   && dbEntry._inode == localEntry.inode) {
+            // A crash can leave an empty file with its original mtime and inode. Preserve the server copy.
+            qCWarning(lcDisco) << "File" << item->_file << "is empty but kept its modification time, downloading it again";
+            item->_instruction = CSYNC_INSTRUCTION_SYNC;
+            item->_direction = SyncFileItem::Down;
+            item->_previousSize = localEntry.size;
         } else {
             // Local file was changed
             item->_instruction = CSYNC_INSTRUCTION_SYNC;
