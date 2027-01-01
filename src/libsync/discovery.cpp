@@ -1246,10 +1246,10 @@ void ProcessDirectoryJob::reserveUploadQuota(const SyncFileItemPtr &item)
     const auto available = Utility::octetsToString(_folderQuota.bytesAvailable);
     if (_currentFolder._server.isEmpty()) {
         //: %1 is the upload size and %2 is the available personal storage.
-        item->_errorString = tr("Upload of %1 exceeds %2 of space left in personal files.").arg(size, available);
+        item->_errorString = tr("The upload of %1 exceeds your remaining storage quota of %2.").arg(size, available);
     } else {
         //: %1 is the upload size, %2 is the available storage and %3 is the remote folder path.
-        item->_errorString = tr("Upload of %1 exceeds %2 of space left in folder %3.").arg(size, available, _currentFolder._server);
+        item->_errorString = tr("The upload of %1 exceeds the remaining storage quota of %2 for folder %3.").arg(size, available, _currentFolder._server);
     }
 }
 

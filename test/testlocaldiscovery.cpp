@@ -1049,7 +1049,7 @@ private Q_SLOTS:
         QVERIFY(folder.syncJournal().getFileRecord(u"A"_s, &record));
         QCOMPARE(record._folderQuota.bytesAvailable, initialQuota);
 
-        // A parent listing can report a quota change without a new child ETag.
+        // Case 1: The fresh PROPFIND quota overrides the cached value even when the child ETag is unchanged.
         const auto blocked = u"A/blocked"_s;
         folder.remoteModifier().setFolderQuota(u"A"_s, {0, 0});
         folder.localModifier().insert(blocked);
@@ -1058,6 +1058,7 @@ private Q_SLOTS:
         QVERIFY(item);
         QCOMPARE(item->_status, SyncFileItem::DetailError);
 
+        // Case 2: Zero quota still allows downloads and empty uploads.
         const auto download = u"A/download"_s;
         const auto empty = u"A/empty"_s;
         folder.remoteModifier().insert(download);
@@ -1067,6 +1068,7 @@ private Q_SLOTS:
         QVERIFY(folder.currentRemoteState().find(empty));
         QVERIFY(!folder.currentRemoteState().find(blocked));
 
+        // Case 3: Increasing the quota allows the blocked upload to finish.
         folder.remoteModifier().setFolderQuota(u"A"_s, {0, increasedQuota}, FileInfo::Invalidate);
         QVERIFY(folder.syncOnce());
         QVERIFY(folder.currentRemoteState().find(blocked));
@@ -1074,6 +1076,7 @@ private Q_SLOTS:
         QVERIFY(folder.syncJournal().getFileRecord(u"A"_s, &record));
         QCOMPARE(record._folderQuota.bytesAvailable, increasedQuota);
 
+        // Case 4: An oversized file does not block a smaller upload that fits.
         folder.localModifier().insert(u"A/large"_s, increasedQuota + 1);
         folder.localModifier().insert(u"A/small"_s);
         QVERIFY(!folder.syncOnce());
