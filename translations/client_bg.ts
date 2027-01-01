@@ -2268,32 +2268,32 @@ This action will abort any currently running synchronization.</source>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="398"/>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="734"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="732"/>
         <source>Local file changed during sync.</source>
         <translation>Локален файл е променен по време на синхронизирането.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="508"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="506"/>
         <source>Network error: %1</source>
         <translation>Мрежова грешка: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="554"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="552"/>
         <source>Error updating metadata: %1</source>
         <translation>Грешка при актуализиране на метаданни: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="557"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="555"/>
         <source>The file %1 is currently in use</source>
         <translation>Файлът %1 в момента се използва</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="716"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="714"/>
         <source>The local file was removed during sync.</source>
         <translation>Локален файл е премахнат по време на синхронизирането.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="764"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="765"/>
         <source>Restoration failed: %1</source>
         <translation> Възстановяването е неуспешно: %1</translation>
     </message>
@@ -3232,7 +3232,7 @@ This means that the synchronization client might not upload local changes immedi
         <translation>Изтеглянето на виртуалния файл е неуспешно с код &quot;%1&quot;, състояние &quot;%2&quot; и съобщение за грешка &quot;%3&quot;</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1820"/>
+        <location filename="../src/gui/folder.cpp" line="1823"/>
         <source>A large number of files in the server have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by uploading from &apos;%1&apos; folder to the server.</source>
@@ -3241,7 +3241,7 @@ Alternatively, you can restore all deleted files by uploading from &apos;%1&apos
 Като алтернатива можете да възстановите всички изтрити файлове, като ги качите от папката &apos;%1&apos; на сървъра.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1821"/>
+        <location filename="../src/gui/folder.cpp" line="1824"/>
         <source>A large number of files in your local '%1' folder have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by downloading them from the server.</source>
@@ -3250,22 +3250,22 @@ Alternatively, you can restore all deleted files by downloading them from the se
 Като алтернатива можете да възстановите всички изтрити файлове, като ги изтеглите от сървъра.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1822"/>
+        <location filename="../src/gui/folder.cpp" line="1825"/>
         <source>Remove all files?</source>
         <translation>Да се премахнат ли всички файлове?</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1826"/>
+        <location filename="../src/gui/folder.cpp" line="1829"/>
         <source>Proceed with Deletion</source>
         <translation>Продължаване с изтриването</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files to Server</source>
         <translation>Възстановяване на файловете на сървъра</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files from Server</source>
         <translation>Възстановяване на файловете от сървъра</translation>
     </message>
@@ -3646,7 +3646,7 @@ For advanced users: this issue might be related to multiple sync database files 
 <context>
     <name>OCC::FolderWatcher</name>
     <message>
-        <location filename="../src/gui/folderwatcher.cpp" line="176"/>
+        <location filename="../src/gui/folderwatcher.cpp" line="186"/>
         <source>The watcher did not receive a test notification.</source>
         <translation>Наблюдателят не получи известие за тест.</translation>
     </message>
@@ -3654,7 +3654,7 @@ For advanced users: this issue might be related to multiple sync database files 
 <context>
     <name>OCC::FolderWatcherPrivate</name>
     <message>
-        <location filename="../src/gui/folderwatcher_linux.cpp" line="81"/>
+        <location filename="../src/gui/folderwatcher_linux.cpp" line="85"/>
         <source>This problem usually happens when the inotify watches are exhausted. Check the FAQ for details.</source>
         <translation>Този проблем обикновено се случва, когато часовниците за инотифициране са изчерпани. Проверете често задаваните въпроси за подробности.</translation>
     </message>
@@ -5442,60 +5442,60 @@ Downgrading versions is not possible immediately: changing from stable to enterp
 <context>
     <name>OCC::PropagateUploadFileCommon</name>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="289"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="288"/>
         <source>File %1 cannot be uploaded because another file with the same name, differing only in case, exists</source>
         <translation>Файл% 1 не може да бъде качен, тъй като съществува друг файл със същото име, само че е в  различено дело</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="344"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="420"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="433"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="343"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="419"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="432"/>
         <source>File %1 has invalid modification time. Do not upload to the server.</source>
         <translation>Файл %1 има невалиден час на модификация. Да не се качва на сървъра.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="443"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="442"/>
         <source>Local file changed during syncing. It will be resumed.</source>
         <translation>Локален файл е променен по време на синхронизирането. Ще бъде възобновен</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="470"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="469"/>
         <source>Local file changed during sync.</source>
         <translation>Локален файл е променен по време на синхронизирането.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="480"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="484"/>
         <source>Failed to unlock encrypted folder.</source>
         <translation>Неуспешно отключване на криптирана папка.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="768"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="772"/>
         <source>Unable to upload an item with invalid characters</source>
         <translation>Не може да бъде качен елемент с невалидни знаци</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="862"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="866"/>
         <source>Error updating metadata: %1</source>
         <translation>Грешка при актуализиране на метаданни: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="865"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="869"/>
         <source>The file %1 is currently in use</source>
         <translation>Файлът %1 в момента се използва</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="300"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="762"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="299"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="766"/>
         <source>Upload of %1 exceeds the quota for the folder</source>
         <translation>Качването на% 1 надвишава квотата за папката</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="254"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="253"/>
         <source>Failed to upload encrypted file.</source>
         <translation> Неуспешно качване на криптиран файл.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="417"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="416"/>
         <source>File Removed (start upload) %1</source>
         <translation>Файлът е премахнат (стартиране на качване) %1</translation>
     </message>
@@ -5534,13 +5534,13 @@ Downgrading versions is not possible immediately: changing from stable to enterp
         <translation>Липсващ Идентификатор на Файл от сървъра</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="553"/>
         <source>Folder is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>Папката не е достъпна на сървъра.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="555"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
         <source>File is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>Файлът не е достъпен на сървъра.</translation>
