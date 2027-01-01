@@ -411,6 +411,13 @@ public final class FilesDatabaseManager: Sendable {
         itemMetadata(ocId: identifier.rawValue)
     }
 
+    /// Whether there is no row for the identifier. A failed read is not taken as an absent row.
+    func isItemUnknown(_ identifier: NSFileProviderItemIdentifier) -> Bool {
+        read("Could not check whether an item is stored.", [.item: identifier]) { db in
+            try ItemMetadataRecord.filter(key: identifier.rawValue).isEmpty(db)
+        } ?? false
+    }
+
     /// Look up metadata for a server operation, skipping deleted items and pending conflict copies.
     func itemMetadataForRemoteAction(_ identifier: NSFileProviderItemIdentifier) -> SendableItemMetadata? {
         guard let metadata = itemMetadata(identifier), metadata.allowsRemoteActions else { return nil }

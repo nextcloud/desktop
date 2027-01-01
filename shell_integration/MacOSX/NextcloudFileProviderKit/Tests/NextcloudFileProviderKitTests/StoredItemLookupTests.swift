@@ -60,6 +60,27 @@ struct StoredItemLookupTests {
     }
 }
 
+/// Routes the requests of the given instance to `MockHTTPURLProtocol`.
+private func interceptRequests(of remote: NextcloudKit, for account: Account) {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [MockHTTPURLProtocol.self]
+    let session = NKSession(
+        nkCommonInstance: remote.nkCommonInstance,
+        urlBase: account.serverUrl,
+        user: account.username,
+        userId: account.id,
+        password: account.password,
+        account: account.ncKitAccount,
+        userAgent: "FileProvider-test",
+        groupIdentifier: "",
+        httpMaximumConnectionsPerHost: 1,
+        httpMaximumConnectionsPerHostInDownload: 1,
+        httpMaximumConnectionsPerHostInUpload: 1,
+        sessionDataOverride: Alamofire.Session(configuration: configuration)
+    )
+    remote.nkCommonInstance.nksessions = SynchronizedNKSessionArray([session])
+}
+
 /// The mutation callbacks read the same process-wide blockSync setting as the tests in this serialized suite.
 extension BlockSyncTests {
     enum StoredItemMutation {
@@ -119,24 +140,7 @@ extension BlockSyncTests {
             MockHTTPURLProtocol.removeResponse(for: childURL)
         }
 
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockHTTPURLProtocol.self]
-        let common = remote.nkCommonInstance
-        let session = NKSession(
-            nkCommonInstance: common,
-            urlBase: account.serverUrl,
-            user: account.username,
-            userId: account.id,
-            password: account.password,
-            account: account.ncKitAccount,
-            userAgent: "FileProvider-test",
-            groupIdentifier: "",
-            httpMaximumConnectionsPerHost: 1,
-            httpMaximumConnectionsPerHostInDownload: 1,
-            httpMaximumConnectionsPerHostInUpload: 1,
-            sessionDataOverride: Alamofire.Session(configuration: configuration)
-        )
-        remote.nkCommonInstance.nksessions = SynchronizedNKSessionArray([session])
+        interceptRequests(of: remote, for: account)
 
         let error: (any Error)? = await withCheckedContinuation { continuation in
             switch mutation {
@@ -179,6 +183,75 @@ extension BlockSyncTests {
             #expect(reportedError.code == NSFileProviderError.noSuchItem.rawValue)
             #expect(MockHTTPURLProtocol.requests(for: parentURL).isEmpty)
             #expect(manager.itemMetadata(identifier) == nil)
+        }
+    }
+}
+
+extension BlockSyncTests {
+    enum ItemRow: CaseIterable {
+        case absent, missingTable, unreadable
+    }
+
+    @Test(arguments: ItemRow.allCases)
+    func deletionSucceedsOnlyForAnUnknownItem(row: ItemRow) async throws {
+        let host = "\(UUID().uuidString.lowercased()).example.invalid"
+        let account = Account(user: "login", id: "user-id", serverUrl: "https://" + host, password: "test")
+        let domain = NSFileProviderDomain(identifier: .init(UUID().uuidString), displayName: "Deletion test")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let manager = try FilesDatabaseManager(
+            account: account,
+            databaseDirectory: directory,
+            fileProviderDomainIdentifier: domain.identifier,
+            log: FileProviderLogMock()
+        )
+        let remote = NextcloudKit()
+        let provider = FileProviderExtension(domain: domain, ncKit: remote)
+        defer { provider.invalidate() }
+        provider.ncAccount = account
+        provider.dbManager = manager
+        provider.ignoredFiles = IgnoredFilesMatcher(ignoreList: [], log: FileProviderLogMock())
+        let proxy = SyncStatusCapturingAppProxy()
+        provider.app = proxy
+
+        let identifier = NSFileProviderItemIdentifier("item")
+        let item = DatabaseTestSuites.makeFile(ocId: identifier.rawValue, fileName: "report.pdf", account: account)
+        switch row {
+            case .absent:
+                break
+            case .missingTable:
+                try manager.insertForTesting(item)
+                try manager.breakTableForTesting("itemMetadata")
+            case .unreadable:
+                try manager.insertForTesting(item)
+                try manager.failItemMetadataReadsForTesting(ocId: identifier.rawValue)
+        }
+
+        let itemURL = try #require(URL(string: item.remotePath()))
+        MockHTTPURLProtocol.setResponse(for: itemURL, statusCode: 204, body: Data())
+        defer { MockHTTPURLProtocol.removeResponse(for: itemURL) }
+        interceptRequests(of: remote, for: account)
+
+        var progress: Progress?
+        let error: (any Error)? = await withCheckedContinuation { continuation in
+            progress = provider.deleteItem(
+                identifier: identifier,
+                baseVersion: NSFileProviderItemVersion(),
+                request: NSFileProviderRequest()
+            ) { error in
+                continuation.resume(returning: error)
+            }
+        }
+
+        #expect(MockHTTPURLProtocol.requests(for: itemURL).isEmpty)
+        if row == .absent {
+            #expect(error == nil)
+            #expect(proxy.reportedSyncStatuses == ["SYNC_STARTED", "SYNC_FINISHED"])
+            #expect(progress?.completedUnitCount == 1)
+        } else {
+            #expect((error as? NSFileProviderError)?.code == .noSuchItem)
+            #expect(proxy.reportedSyncStatuses == ["SYNC_STARTED", "SYNC_FAILED"])
         }
     }
 }
