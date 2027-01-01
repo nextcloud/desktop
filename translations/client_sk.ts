@@ -211,17 +211,17 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="62"/>
         <source>The Assistant wants to perform sensitive actions on your behalf.</source>
-        <translation type="unfinished"/>
+        <translation>Assistant chce vo vašom mene vykonať citlivé akcie.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="86"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>Zrušiť</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="92"/>
         <source>Confirm actions</source>
-        <translation type="unfinished"/>
+        <translation>Potvrdiť akcie</translation>
     </message>
 </context>
 <context>
@@ -229,38 +229,38 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="30"/>
         <source>Action details are unavailable.</source>
-        <translation type="unfinished"/>
+        <translation>Podrobnosti o akcii nie sú k dispozícii.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="42"/>
         <source>%1: %2</source>
         <extracomment>%1 is an action parameter name, %2 is its value, which may contain formatted JSON.</extracomment>
-        <translation type="unfinished"/>
+        <translation>%1: %2</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="53"/>
         <source>These actions only affect you.</source>
-        <translation type="unfinished"/>
+        <translation>Tieto akcie sa týkajú iba vás.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="54"/>
         <source>These actions affect specific other people.</source>
-        <translation type="unfinished"/>
+        <translation>Tieto akcie sa týkajú konkrétnych ďalších osôb.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="55"/>
         <source>These actions affect a group or team of people.</source>
-        <translation type="unfinished"/>
+        <translation>Tieto akcie sa týkajú skupiny alebo tímu ľudí.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="56"/>
         <source>These actions may affect people or services outside this Nextcloud instance.</source>
-        <translation type="unfinished"/>
+        <translation>Tieto akcie môžu ovplyvniť ľudí alebo služby mimo tejto inštancie Nextcloudu.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="65"/>
         <source>Some content may be lost.</source>
-        <translation type="unfinished"/>
+        <translation>Časť obsahu sa môže stratiť.</translation>
     </message>
 </context>
 <context>
@@ -268,32 +268,32 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="49"/>
         <source>Attachment</source>
-        <translation type="unfinished"/>
+        <translation>Príloha</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="67"/>
         <source>Attachment preview</source>
-        <translation type="unfinished"/>
+        <translation>Ukážka prílohy</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="81"/>
         <source>Preview unavailable</source>
-        <translation type="unfinished"/>
+        <translation>Ukážka nie je k dispozícii</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="94"/>
         <source>Open in Nextcloud</source>
-        <translation type="unfinished"/>
+        <translation>Otvoriť v Nextcloude</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="101"/>
         <source>Download</source>
-        <translation type="unfinished"/>
+        <translation>Stiahnuť</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="108"/>
         <source>Retry preview</source>
-        <translation type="unfinished"/>
+        <translation>Skúsiť znova zobraziť ukážku</translation>
     </message>
 </context>
 <context>
@@ -325,12 +325,12 @@
         <location filename="../src/gui/assistant/qml/AssistantConversationDelegate.qml" line="60"/>
         <source>Delete conversation &quot;%1&quot;</source>
         <extracomment>%1 is the title of the conversation to delete.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Odstrániť konverzáciu „%1“</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantConversationDelegate.qml" line="85"/>
         <source>Delete conversation</source>
-        <translation type="unfinished"/>
+        <translation>Odstrániť konverzáciu</translation>
     </message>
 </context>
 <context>
@@ -352,22 +352,22 @@
         <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="41"/>
         <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="44"/>
         <source>Delete conversation?</source>
-        <translation type="unfinished"/>
+        <translation>Odstrániť konverzáciu?</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="74"/>
         <source>This permanently deletes the conversation and its messages from the server, including in the web interface.</source>
-        <translation type="unfinished"/>
+        <translation>Táto akcia natrvalo odstráni konverzáciu aj jej správy zo servera, takže nebudú dostupné ani vo webovom rozhraní.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="92"/>
         <source>Cancel</source>
-        <translation type="unfinished"/>
+        <translation>Zrušiť</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="98"/>
         <source>Delete</source>
-        <translation type="unfinished"/>
+        <translation>Odstrániť</translation>
     </message>
 </context>
 <context>
@@ -2072,7 +2072,7 @@ Táto akcia preruší každú aktuálne prebiehajúcu synchronizáciu.</translat
         <location filename="../src/gui/assistant/assistantattachment.cpp" line="38"/>
         <source>File %1</source>
         <extracomment>%1 is the numeric identifier of a chat attachment whose filename is not available.</extracomment>
-        <translation type="unfinished"/>
+        <translation>Súbor %1</translation>
     </message>
 </context>
 <context>
@@ -2097,7 +2097,7 @@ Táto akcia preruší každú aktuálne prebiehajúcu synchronizáciu.</translat
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="672"/>
         <source>The action result is not available yet. Reload the conversation to check its status.</source>
-        <translation type="unfinished"/>
+        <translation>Výsledok akcie zatiaľ nie je k dispozícii. Obnovte konverzáciu a skontrolujte stav výsledku akcie.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="480"/>
@@ -2112,12 +2112,12 @@ Táto akcia preruší každú aktuálne prebiehajúcu synchronizáciu.</translat
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1023"/>
         <source>The requested actions are no longer pending.</source>
-        <translation type="unfinished"/>
+        <translation>Požadované akcie už nie sú čakajúce.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1024"/>
         <source>The requested actions have changed. Review them before deciding.</source>
-        <translation type="unfinished"/>
+        <translation>Požadované akcie sa zmenili. Pred rozhodnutím ich skontrolujte.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="770"/>
@@ -2133,7 +2133,7 @@ Táto akcia preruší každú aktuálne prebiehajúcu synchronizáciu.</translat
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1137"/>
         <source>The action result could not be retrieved. Reload the conversation to check its status.</source>
-        <translation type="unfinished"/>
+        <translation>Výsledok akcie sa nepodarilo získať. Obnovte konverzáciu a skontrolujte stav výsledku akcie.</translation>
     </message>
 </context>
 <context>
@@ -2268,32 +2268,32 @@ Táto akcia preruší každú aktuálne prebiehajúcu synchronizáciu.</translat
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="398"/>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="734"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="732"/>
         <source>Local file changed during sync.</source>
         <translation>Lokálny súbor bol zmenený počas synchronizácie.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="508"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="506"/>
         <source>Network error: %1</source>
         <translation>Chyba siete: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="554"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="552"/>
         <source>Error updating metadata: %1</source>
         <translation>Chyba pri aktualizácii metadát: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="557"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="555"/>
         <source>The file %1 is currently in use</source>
         <translation>Súbor %1 sa v súčasnosti používa</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="716"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="714"/>
         <source>The local file was removed during sync.</source>
         <translation>Lokálny súbor bol odstránený počas synchronizácie.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="764"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="765"/>
         <source>Restoration failed: %1</source>
         <translation>Obnovenie zlyhalo: %1</translation>
     </message>
@@ -3232,7 +3232,7 @@ To znamená, že synchronizačný klient nemusí okamžite nahrať miestne zmeny
         <translation>Virtuálny súbor sa nepodarilo stiahnuť s kódom &quot;%1&quot;, stavom &quot;%2&quot; a chybovou správou &quot;%3&quot;</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1820"/>
+        <location filename="../src/gui/folder.cpp" line="1823"/>
         <source>A large number of files in the server have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by uploading from &apos;%1&apos; folder to the server.</source>
@@ -3241,7 +3241,7 @@ Potvrďte, či chcete pokračovať v tomto odstraňovaní.
 Prípadne môžete obnoviť všetky vymazané súbory ich nahraním z adresára &apos;%1&apos; na server.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1821"/>
+        <location filename="../src/gui/folder.cpp" line="1824"/>
         <source>A large number of files in your local '%1' folder have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by downloading them from the server.</source>
@@ -3250,22 +3250,22 @@ Potvrďte, či chcete pokračovať v tomto odstraňovaní.
 Prípadne môžete obnoviť všetky odstránené súbory ich stiahnutím zo servera.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1822"/>
+        <location filename="../src/gui/folder.cpp" line="1825"/>
         <source>Remove all files?</source>
         <translation>Odstrániť všetky súbory?</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1826"/>
+        <location filename="../src/gui/folder.cpp" line="1829"/>
         <source>Proceed with Deletion</source>
         <translation>Pokračovať v odstraňovaní</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files to Server</source>
         <translation>Obnoviť súbory na server</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files from Server</source>
         <translation>Obnoviť súbory zo servera</translation>
     </message>
@@ -3646,7 +3646,7 @@ Pre pokročilých používateľov: tento problém môže súvisieť s viacerými
 <context>
     <name>OCC::FolderWatcher</name>
     <message>
-        <location filename="../src/gui/folderwatcher.cpp" line="176"/>
+        <location filename="../src/gui/folderwatcher.cpp" line="186"/>
         <source>The watcher did not receive a test notification.</source>
         <translation>Pozorovateľ neprijal testovaciu notifikáciu.</translation>
     </message>
@@ -3654,7 +3654,7 @@ Pre pokročilých používateľov: tento problém môže súvisieť s viacerými
 <context>
     <name>OCC::FolderWatcherPrivate</name>
     <message>
-        <location filename="../src/gui/folderwatcher_linux.cpp" line="81"/>
+        <location filename="../src/gui/folderwatcher_linux.cpp" line="85"/>
         <source>This problem usually happens when the inotify watches are exhausted. Check the FAQ for details.</source>
         <translation>Tento problém zvyčajne nastane, keď sa vyčerpá limit sledovaní inotify. Podrobnosti nájdete v FAQ.</translation>
     </message>
@@ -5446,60 +5446,60 @@ Nie je možné okamžite prejsť na nižšiu verziu: zmena zo stabilnej na enter
 <context>
     <name>OCC::PropagateUploadFileCommon</name>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="289"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="288"/>
         <source>File %1 cannot be uploaded because another file with the same name, differing only in case, exists</source>
         <translation>Súbor %1 nie je možné nahrať, pretože existuje iný súbor s rovnakým názvom, ktorý sa líši len veľkostou písmen</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="344"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="420"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="433"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="343"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="419"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="432"/>
         <source>File %1 has invalid modification time. Do not upload to the server.</source>
         <translation>Súbor %1 má neplatný čas poslednej zmeny. Nenahrávajte ho na server.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="443"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="442"/>
         <source>Local file changed during syncing. It will be resumed.</source>
         <translation>Lokálny súbor sa počas synchronizácie zmenil. Synchronizácia bude pokračovať.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="470"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="469"/>
         <source>Local file changed during sync.</source>
         <translation>Lokálny súbor bol zmenený počas synchronizácie.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="480"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="484"/>
         <source>Failed to unlock encrypted folder.</source>
         <translation>Nepodarilo sa odomknúť zašifrovaný priečinok.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="768"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="772"/>
         <source>Unable to upload an item with invalid characters</source>
         <translation>Nemožno nahrať položku s neplatnými znakmi.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="862"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="866"/>
         <source>Error updating metadata: %1</source>
         <translation>Chyba pri aktualizácii metadát: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="865"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="869"/>
         <source>The file %1 is currently in use</source>
         <translation>Súbor %1 sa v súčasnosti používa</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="300"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="762"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="299"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="766"/>
         <source>Upload of %1 exceeds the quota for the folder</source>
         <translation>Nahranie %1 prekračuje kvótu, ktorá je pre priečinok nastavená</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="254"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="253"/>
         <source>Failed to upload encrypted file.</source>
         <translation>Zlyhalo nahrávanie šifrovaného súboru.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="417"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="416"/>
         <source>File Removed (start upload) %1</source>
         <translation>Súbor odstránený (spustenie nahrávania) %1</translation>
     </message>
@@ -5538,13 +5538,13 @@ Nie je možné okamžite prejsť na nižšiu verziu: zmena zo stabilnej na enter
         <translation>Chýba ID (identifikátor) súboru zo servera</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="553"/>
         <source>Folder is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>Priečinok nie je prístupný na serveri.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="555"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
         <source>File is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>Súbor nie je prístupný na serveri.</translation>
