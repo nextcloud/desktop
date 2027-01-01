@@ -269,7 +269,7 @@ void EncryptedFolderMetadataHandler::unlockFolder(const UnlockFolderWithResult r
         _isUnlockRunning = false;
         Q_EMIT folderUnlocked(folderId, HttpErrorCodeSuccess);
     });
-    connect(unlockJob, &UnlockEncryptFolderApiJob::error, this, [this](const QByteArray &folderId, int httpStatus) {
+    connect(unlockJob, &UnlockEncryptFolderApiJob::error, this, [this](const QByteArray &folderId, const int httpStatus) {
         qDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Unlock Error";
         Q_EMIT folderUnlocked(folderId, httpStatus);
         _isUnlockRunning = false;
@@ -309,7 +309,7 @@ void EncryptedFolderMetadataHandler::slotUploadMetadataSuccess(const QByteArray 
         Q_EMIT uploadFinished(HttpErrorCodeSuccess);
         return;
     }
-    const auto reportUnlock = [this](const QByteArray &, int status) {
+    const auto reportUnlock = [this](const QByteArray &, const int status) {
         Q_EMIT uploadFinished(status, status == HttpErrorCodeSuccess ? QString{} : tr("Failed to unlock encrypted folder."));
     };
     connect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, reportUnlock, Qt::SingleShotConnection);

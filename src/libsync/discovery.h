@@ -221,11 +221,10 @@ private:
     /** Convenience to detect suffix-vfs modes */
     [[nodiscard]] bool isVfsWithSuffix() const;
 
-    /** Start a remote discovery network job
-     *
-     * It fills _serverNormalQueryEntries and sets _serverQueryDone when done.
-     */
+    /** Start a remote discovery network job to fill _serverNormalQueryEntries. */
     DiscoverySingleDirectoryJob *startAsyncServerQuery();
+    void updateFolderMetadata(const DiscoverySingleDirectoryJob &serverJob);
+    void handleServerQueryError(const HttpError &error, bool retryOnNextSync);
 
     /** Discover the local directory
       *
@@ -265,11 +264,13 @@ private:
     QVector<RemoteInfo> _serverNormalQueryEntries;
     QVector<LocalInfo> _localNormalQueryEntries;
 
-    // Whether the local/remote directory item queries are done. Will be set
-    // even even for do-nothing (!= NormalQuery) queries.
-    bool _serverQueryDone = false;
+    enum class ServerQueryState {
+        Pending,
+        Ready,
+        Skipped,
+    };
+    ServerQueryState _serverQueryState = ServerQueryState::Pending;
     bool _localQueryDone = false;
-    bool _waitingForLocalScanAfterMetadataError = false;
 
     RemotePermissions _rootPermissions;
     QPointer<DiscoverySingleDirectoryJob> _serverJob;

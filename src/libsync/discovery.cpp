@@ -97,7 +97,7 @@ void ProcessDirectoryJob::start()
         if (_dirItem && _queryServer == ParentNotChanged) {
             _folderQuota.bytesAvailable = _dirItem->_folderQuota.bytesAvailable;
         }
-        _serverQueryDone = true;
+        _serverQueryState = ServerQueryState::Ready;
     }
 
     // Check whether a normal local query is even necessary
@@ -116,14 +116,14 @@ void ProcessDirectoryJob::start()
         _localQueryDone = true;
     }
 
-    if (_localQueryDone && _serverQueryDone) {
+    if (_localQueryDone && _serverQueryState == ServerQueryState::Ready) {
         process();
     }
 }
 
 void ProcessDirectoryJob::process()
 {
-    ASSERT(_localQueryDone && _serverQueryDone);
+    ASSERT(_localQueryDone && _serverQueryState == ServerQueryState::Ready);
 
     // Build lookup tables for local, remote and db entries.
     // For suffix-virtual files, the key will normally be the base file name
@@ -2472,73 +2472,73 @@ DiscoverySingleDirectoryJob *ProcessDirectoryJob::startAsyncServerQuery()
     connect(serverJob, &DiscoverySingleDirectoryJob::setfolderQuota, this, &ProcessDirectoryJob::setFolderQuota);
     _discoveryData->_currentlyActiveJobs++;
     _pendingAsyncJobs++;
-    connect(serverJob, &DiscoverySingleDirectoryJob::finished, this, [this, serverJob](const auto &results, bool retryOnNextSync) {
+    connect(serverJob, &DiscoverySingleDirectoryJob::finished, this, [this, serverJob](const auto &results, const bool retryOnNextSync) {
         if (_dirItem && !retryOnNextSync) {
-            if (_dirItem->isEncrypted()) {
-                _dirItem->_isFileDropDetected = serverJob->isFileDropDetected();
-
-                SyncJournalFileRecord record;
-                const auto alreadyDownloaded = _discoveryData->_statedb->getFileRecord(_dirItem->_file, &record) && record.isValid();
-                // we need to make sure we first download all e2ee files/folders before migrating
-                _dirItem->_isEncryptedMetadataNeedUpdate = alreadyDownloaded && serverJob->encryptedMetadataNeedUpdate();
-                _dirItem->_e2eEncryptionStatus = serverJob->currentEncryptionStatus();
-                _dirItem->_e2eEncryptionStatusRemote = serverJob->currentEncryptionStatus();
-                _dirItem->_e2eEncryptionServerCapability = serverJob->requiredEncryptionStatus();
-                qCDebug(lcDisco()) << _dirItem->_e2eEncryptionStatus << _dirItem->_e2eEncryptionServerCapability;
-                Q_ASSERT(_dirItem->_e2eEncryptionStatus != SyncFileItem::EncryptionStatus::Encrypted);
-                Q_ASSERT(_dirItem->_e2eEncryptionStatus != SyncFileItem::EncryptionStatus::NotEncrypted);
-                _discoveryData->_anotherSyncNeeded = !alreadyDownloaded && serverJob->encryptedMetadataNeedUpdate();
-            }
-            qCDebug(lcDisco) << "serverJob has finished for folder:" << _dirItem->_file << " and it has _isFileDropDetected:" << _dirItem->_isFileDropDetected
-                             << "with quota bytesUsed:" << _dirItem->_folderQuota.bytesUsed
-                             << "bytesAvailable:" << _dirItem->_folderQuota.bytesAvailable;
+            updateFolderMetadata(*serverJob);
         }
         _discoveryData->_currentlyActiveJobs--;
         _pendingAsyncJobs--;
-        if (results) {
-            _serverNormalQueryEntries = *results;
-            _serverQueryDone = true;
-            if (!serverJob->_dataFingerprint.isEmpty() && _discoveryData->_dataFingerprint.isEmpty()) {
-                _discoveryData->_dataFingerprint = serverJob->_dataFingerprint;
-            }
-
-            if (_localQueryDone) {
-                this->process();
-            }
-        } else {
-            auto code = results.error().code;
-            qCWarning(lcDisco) << "Server error in directory" << _currentFolder._server << code;
-            if (_dirItem && code >= 403) {
-                // In case of an HTTP error, we ignore that directory
-                // 403 Forbidden can be sent by the server if the file firewall is active.
-                // A file or directory should be ignored and sync must continue. See #3490
-                // The server usually replies with the custom "503 Storage not available"
-                // if some path is temporarily unavailable. But in some cases a standard 503
-                // is returned too. Thus we can't distinguish the two and will treat any
-                // 503 as request to ignore the folder. See #3113 #2884.
-                // Similarly, the server might also return 404 or 50x in case of bugs. #7199 #7586
-                _dirItem->_instruction = CSYNC_INSTRUCTION_IGNORE;
-                _dirItem->_errorString = results.error().message;
-                if (retryOnNextSync) {
-                    // An ignored child otherwise lets its parent store the new ETag.
-                    _discoveryData->_statedb->schedulePathForRemoteDiscovery(_dirItem->_file);
-                    if (!_localQueryDone) {
-                        _waitingForLocalScanAfterMetadataError = true;
-                        return;
-                    }
-                }
-                Q_EMIT this->finished();
-            } else {
-                qCWarning(lcDisco) << "Error:" << results.error().message;
-                // Fatal for the root job since it has no SyncFileItem, or for the network errors
-                Q_EMIT _discoveryData->fatalError(results.error().message, ErrorCategory::NetworkError);
-            }
+        if (!results) {
+            handleServerQueryError(results.error(), retryOnNextSync);
+            return;
+        }
+        _serverNormalQueryEntries = *results;
+        _serverQueryState = ServerQueryState::Ready;
+        if (!serverJob->_dataFingerprint.isEmpty() && _discoveryData->_dataFingerprint.isEmpty()) {
+            _discoveryData->_dataFingerprint = serverJob->_dataFingerprint;
+        }
+        if (_localQueryDone) {
+            process();
         }
     });
     connect(serverJob, &DiscoverySingleDirectoryJob::firstDirectoryPermissions, this,
         [this](const RemotePermissions &perms) { _rootPermissions = perms; });
     serverJob->start();
     return serverJob;
+}
+
+void ProcessDirectoryJob::updateFolderMetadata(const DiscoverySingleDirectoryJob &serverJob)
+{
+    if (_dirItem->isEncrypted()) {
+        _dirItem->_isFileDropDetected = serverJob.isFileDropDetected();
+
+        SyncJournalFileRecord record;
+        const auto alreadyDownloaded = _discoveryData->_statedb->getFileRecord(_dirItem->_file, &record) && record.isValid();
+        // All encrypted contents must be downloaded before migration.
+        _dirItem->_isEncryptedMetadataNeedUpdate = alreadyDownloaded && serverJob.encryptedMetadataNeedUpdate();
+        _dirItem->_e2eEncryptionStatus = serverJob.currentEncryptionStatus();
+        _dirItem->_e2eEncryptionStatusRemote = serverJob.currentEncryptionStatus();
+        _dirItem->_e2eEncryptionServerCapability = serverJob.requiredEncryptionStatus();
+        qCDebug(lcDisco()) << _dirItem->_e2eEncryptionStatus << _dirItem->_e2eEncryptionServerCapability;
+        Q_ASSERT(_dirItem->_e2eEncryptionStatus != SyncFileItem::EncryptionStatus::Encrypted);
+        Q_ASSERT(_dirItem->_e2eEncryptionStatus != SyncFileItem::EncryptionStatus::NotEncrypted);
+        _discoveryData->_anotherSyncNeeded = !alreadyDownloaded && serverJob.encryptedMetadataNeedUpdate();
+    }
+    qCDebug(lcDisco) << "serverJob has finished for folder:" << _dirItem->_file << " and it has _isFileDropDetected:" << _dirItem->_isFileDropDetected
+                     << "with quota bytesUsed:" << _dirItem->_folderQuota.bytesUsed << "bytesAvailable:" << _dirItem->_folderQuota.bytesAvailable;
+}
+
+void ProcessDirectoryJob::handleServerQueryError(const HttpError &error, const bool retryOnNextSync)
+{
+    qCWarning(lcDisco) << "Server error in directory" << _currentFolder._server << error.code;
+    if (!_dirItem || error.code < 403) {
+        qCWarning(lcDisco) << "Error:" << error.message;
+        Q_EMIT _discoveryData->fatalError(error.message, ErrorCategory::NetworkError);
+        return;
+    }
+
+    // Keep syncing siblings on firewall denials or unavailable storage (#3490, #3113, #2884, #7199, #7586).
+    _dirItem->_instruction = CSYNC_INSTRUCTION_IGNORE;
+    _dirItem->_errorString = error.message;
+    if (retryOnNextSync) {
+        // An ignored child otherwise lets its parent store the new ETag.
+        _discoveryData->_statedb->schedulePathForRemoteDiscovery(_dirItem->_file);
+        if (!_localQueryDone) {
+            _serverQueryState = ServerQueryState::Skipped;
+            return;
+        }
+    }
+    Q_EMIT finished();
 }
 
 void ProcessDirectoryJob::setFolderQuota(const FolderQuota &folderQuota)
@@ -2598,9 +2598,9 @@ void ProcessDirectoryJob::startAsyncLocalQuery()
         _localNormalQueryEntries = results;
         _localQueryDone = true;
 
-        if (_serverQueryDone) {
+        if (_serverQueryState == ServerQueryState::Ready) {
             this->process();
-        } else if (_waitingForLocalScanAfterMetadataError) {
+        } else if (_serverQueryState == ServerQueryState::Skipped) {
             Q_EMIT finished();
         }
     });

@@ -75,7 +75,7 @@ void UpdateE2eeFolderMetadataJob::slotFetchMetadataJobFinished(int httpReturnCod
     _encryptedFolderMetadataHandler->uploadMetadata();
 }
 
-void UpdateE2eeFolderMetadataJob::finishMetadataUpdate(int httpReturnCode, const QString &message)
+void UpdateE2eeFolderMetadataJob::finishMetadataUpdate(const int httpReturnCode, const QString &message)
 {
     if (httpReturnCode != HttpErrorCodeSuccess) {
         qCWarning(lcUpdateFileDropMetadataJob) << "Metadata update failed for" << _encryptedRemotePath << httpReturnCode << message;
