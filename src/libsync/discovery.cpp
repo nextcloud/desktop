@@ -110,6 +110,13 @@ void ProcessDirectoryJob::start()
         }
     }
 
+    // Incremental discovery can miss local-only children that must survive a remote deletion.
+    const auto removingLocalFolder = _dirItem && _dirItem->_instruction == CSYNC_INSTRUCTION_REMOVE && _dirItem->_direction == SyncFileItem::Down;
+    if (_queryLocal == ParentNotChanged && removingLocalFolder && FileSystem::isDir(_discoveryData->_localDir + _currentFolder._local)) {
+        _queryLocal = NormalQuery;
+        qCDebug(lcDisco) << "reading folder to remove from disk" << _currentFolder._local;
+    }
+
     if (_queryLocal == NormalQuery) {
         startAsyncLocalQuery();
     } else {
@@ -1548,11 +1555,10 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
             item->_previousSize = localEntry.size;
         } else {
             // Local file was changed
-            item->_instruction = CSYNC_INSTRUCTION_SYNC;
-            if (noServerEntry) {
-                // Special case! deleted on server, modified on client, the instruction is then NEW
-                item->_instruction = CSYNC_INSTRUCTION_NEW;
+            if (noServerEntry && keepItemInDeletedFolder(item)) {
+                return;
             }
+            item->_instruction = noServerEntry ? CSYNC_INSTRUCTION_NEW : CSYNC_INSTRUCTION_SYNC;
             item->_direction = SyncFileItem::Up;
             item->_checksumHeader.clear();
             item->_size = localEntry.size;
@@ -1597,7 +1603,7 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         return;
     }
 
-    if (checkNewDeleteConflict(item)) {
+    if (keepItemInDeletedFolder(item)) {
         return;
     }
 
@@ -2388,9 +2394,7 @@ int ProcessDirectoryJob::processSubJobs(int nbJobs)
                 }
             }
             if (_childIgnored && _dirItem->_instruction == CSYNC_INSTRUCTION_REMOVE) {
-                // Do not remove a directory that has ignored files
-                qCInfo(lcDisco) << "Child ignored for a folder to remove" << _dirItem->_file << "direction" << _dirItem->_direction;
-                _dirItem->_instruction = CSYNC_INSTRUCTION_NONE;
+                _discoveryData->cancelFolderRemoval(*_dirItem, _currentFolder._original);
             }
         }
         Q_EMIT finished();
@@ -2686,6 +2690,23 @@ bool ProcessDirectoryJob::maybeRenameForWindowsCompatibility(const QString &abso
     }
     }
     return result;
+}
+
+bool ProcessDirectoryJob::keepItemInDeletedFolder(const SyncFileItemPtr &item)
+{
+    if (!_discoveryData->recursiveCheckForDeletedParents(item->_file)) {
+        return false;
+    }
+
+    qCInfo(lcDisco) << "Keeping local item inside a remotely deleted folder" << item->_file;
+    item->_instruction = CSYNC_INSTRUCTION_IGNORE;
+    item->_direction = SyncFileItem::None;
+    item->_status = SyncFileItem::FileIgnored;
+    item->_errorString = tr("The folder of this item was removed from the server. The local copy is kept and not synchronized.");
+    item->_keptAfterRemoteRemoval = true;
+    _childIgnored = true;
+    Q_EMIT _discoveryData->itemDiscovered(item);
+    return true;
 }
 
 bool ProcessDirectoryJob::checkNewDeleteConflict(const SyncFileItemPtr &item) const

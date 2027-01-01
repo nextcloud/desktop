@@ -281,6 +281,9 @@ class DiscoveryPhase : public QObject
 
     [[nodiscard]] bool recursiveCheckForDeletedParents(const QString &itemPath) const;
 
+    /// Keep a folder with ignored children and any ancestors pending local removal.
+    void cancelFolderRemoval(SyncFileItem &folder, QString path) const;
+
     /// contains files/folder names that are requested to be deleted permanently
     QSet<QString> _permanentDeletionRequests;
 

@@ -247,6 +247,28 @@ bool DiscoveryPhase::recursiveCheckForDeletedParents(const QString &itemPath) co
     return result;
 }
 
+void DiscoveryPhase::cancelFolderRemoval(SyncFileItem &folder, QString path) const
+{
+    qCInfo(lcDiscovery) << "Keeping folder with ignored children" << path << "direction" << folder._direction;
+    folder._instruction = CSYNC_INSTRUCTION_NONE;
+    if (folder._direction != SyncFileItem::Down) {
+        return;
+    }
+
+    // Separate discovery jobs for ancestors never see this folder's ignored children.
+    while (true) {
+        const auto separator = path.lastIndexOf('/');
+        if (separator <= 0) {
+            return;
+        }
+        path.truncate(separator);
+        if (const auto parent = _deletedItem.value(path);
+            parent && parent->isDirectory() && parent->_instruction == CSYNC_INSTRUCTION_REMOVE && parent->_direction == SyncFileItem::Down) {
+            parent->_instruction = CSYNC_INSTRUCTION_NONE;
+        }
+    }
+}
+
 void DiscoveryPhase::markPermanentDeletionRequests()
 {
     // since we don't know in advance which files/directories need to be permanently deleted,

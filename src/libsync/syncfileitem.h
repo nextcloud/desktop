@@ -284,6 +284,7 @@ public:
     bool _isRestoration BITFIELD(1); // The original operation was forbidden, and this is a restoration
     bool _isSelectiveSync BITFIELD(1); // The file is removed or ignored because it is in the selective sync list
     bool _isUploadForbiddenItemKept BITFIELD(1); // The upload was ignored, and the local-only data was kept on disk (new item in a read-only folder)
+    bool _keptAfterRemoteRemoval BITFIELD(1) = false;
     EncryptionStatus _e2eEncryptionStatus = EncryptionStatus::NotEncrypted; // The file is E2EE or the content of the directory should be E2EE
     EncryptionStatus _e2eEncryptionServerCapability = EncryptionStatus::NotEncrypted;
     EncryptionStatus _e2eEncryptionStatusRemote = EncryptionStatus::NotEncrypted;

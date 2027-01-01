@@ -258,6 +258,9 @@ private:
 
     [[nodiscard]] bool checkNewDeleteConflict(const SyncFileItemPtr &item) const;
 
+    /// Keep unsynced changes local without recreating the deleted folder on the server.
+    [[nodiscard]] bool keepItemInDeletedFolder(const SyncFileItemPtr &item);
+
     QueryMode _queryServer = QueryMode::NormalQuery;
     QueryMode _queryLocal = QueryMode::NormalQuery;
 
