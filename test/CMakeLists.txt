@@ -354,6 +354,14 @@ if(MSVC AND BUILD_SHELL_INTEGRATION)
     endforeach()
 endif()
 
+if(UNIX AND NOT APPLE)
+    nextcloud_add_test(CloudClientApi)
+    set_source_files_properties(${CLOUD_CLIENT_API_DBUS_XML} PROPERTIES CLASSNAME CloudClientApiInterface)
+    qt_add_dbus_interface(cloud_client_api_interface_SRCS ${CLOUD_CLIENT_API_DBUS_XML} cloudclientapiinterface)
+    target_sources(CloudClientApiTest PRIVATE ${cloud_client_api_interface_SRCS})
+    target_include_directories(CloudClientApiTest PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+endif()
+
 nextcloud_add_test(FolderWizard)
 # folderwizard.h includes the ui_*.h headers generated for nextcloudCore.
 target_include_directories(FolderWizardTest PRIVATE "$<TARGET_PROPERTY:nextcloudCore,BINARY_DIR>/nextcloudCore_autogen/include")

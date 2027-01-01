@@ -7,10 +7,10 @@
 #ifndef SOCKETAPI_H
 #define SOCKETAPI_H
 
+#include "accountfwd.h"
 #include "common/syncfilestatus.h"
 #include "common/syncjournalfilerecord.h"
 #include "syncfileitem.h"
-#include "accountfwd.h"
 
 #include "config.h"
 
@@ -29,8 +29,9 @@ class DirectEditor;
 class SocketApiJob;
 class SocketApiJobV2;
 
-namespace Mac {
-    class FinderSyncService;
+namespace Mac
+{
+class FinderSyncService;
 }
 
 Q_DECLARE_LOGGING_CATEGORY(lcSocketApi)
@@ -51,22 +52,48 @@ class SocketApi : public QObject
 
     enum SharingContextItemEncryptedFlag {
         EncryptedItem,
-        NotEncryptedItem
+        NotEncryptedItem,
     };
 
     enum SharingContextItemRootEncryptedFolderFlag {
         RootEncryptedFolder,
-        NonRootEncryptedFolder
+        NonRootEncryptedFolder,
     };
 
     // Allow FinderSyncService to access FileData for XPC communication
     friend class Mac::FinderSyncService;
 
 public:
+    /** @brief Separates the paths in the argument of commands that accept several files. */
+    static constexpr auto RecordSeparator = QChar{u'\x1e'};
+
     explicit SocketApi(QObject *parent = nullptr);
     ~SocketApi() override;
 
     [[nodiscard]] QString socketPath() const;
+
+    /**
+     * @brief Runs a command that a file manager or openVFS sent, whatever transport it used.
+     *
+     * Some commands finish later. They keep @p listener until they have sent their reply.
+     */
+    void dispatchCommand(const QByteArray &command, const QString &rawArgument, const QSharedPointer<SocketListener> &listener);
+
+    /** @brief Also sends all broadcast messages to a listener without a socket. There can only be one. */
+    void addListener(const QSharedPointer<SocketListener> &listener);
+
+    /** @brief Returns the local paths of all folders that can currently sync, without a trailing slash. */
+    [[nodiscard]] static QStringList syncedFolderPaths();
+
+    /** @brief Returns the translated and branded strings by name, or only the string called @p name. */
+    [[nodiscard]] QMap<QString, QString> strings(const QString &name = {});
+
+    /**
+     * @brief Returns the context menu entries for the selected @p files.
+     *
+     * Each entry has a "command", "flags" and a "text". An entry with the flag "d" is disabled.
+     */
+    [[nodiscard]] QList<QMap<QString, QString>> menuItems(const QStringList &files);
 
 public Q_SLOTS:
     void slotUpdateFolderView(OCC::Folder *f);
@@ -93,8 +120,7 @@ private:
     // Helper structure for getting information on a file
     // based on its local path - used for nearly all remote
     // actions.
-    struct FileData
-    {
+    struct FileData {
         static FileData get(const QString &localFile);
         [[nodiscard]] SyncFileStatus syncFileStatus() const;
         [[nodiscard]] SyncJournalFileRecord journalRecord() const;
@@ -164,22 +190,23 @@ private:
     Q_INVOKABLE void command_GET_STRINGS(const QString &argument, OCC::SocketListener *listener);
 
     // Sends the context menu options relating to sharing to listener
-    void sendSharingContextMenuOptions(const FileData &fileData, SocketListener *listener, SharingContextItemEncryptedFlag itemEncryptionFlag, SharingContextItemRootEncryptedFolderFlag rootE2eeFolderFlag);
+    void sendSharingContextMenuOptions(const FileData &fileData,
+                                       SocketListener *listener,
+                                       SharingContextItemEncryptedFlag itemEncryptionFlag,
+                                       SharingContextItemRootEncryptedFolderFlag rootE2eeFolderFlag);
     void sendFileActionsContextMenuOptions(const FileData &fileData, SocketListener *listener);
     void sendEncryptFolderCommandMenuEntries(const QFileInfo &fileInfo,
                                              const FileData &fileData,
                                              const bool isE2eEncryptedPath,
-                                             const OCC::SocketListener* const listener) const;
+                                             const OCC::SocketListener *const listener) const;
 
-    void sendLockFileCommandMenuEntries(const QFileInfo &fileInfo,
-                                        Folder *const syncFolder,
-                                        const FileData &fileData,
-                                        const SocketListener *const listener) const;
+    void
+    sendLockFileCommandMenuEntries(const QFileInfo &fileInfo, Folder *const syncFolder, const FileData &fileData, const SocketListener *const listener) const;
 
     void sendLockFileInfoMenuEntries(const QFileInfo &fileInfo,
-                                     Folder* const syncFolder,
+                                     Folder *const syncFolder,
                                      const FileData &fileData,
-                                     const SocketListener* const listener,
+                                     const SocketListener *const listener,
                                      const SyncJournalFileRecord &record) const;
 
     void sendFilesGovernanceLabelsMenuOptions(const QFileInfo &fileInfo, const FileData &fileData, SocketListener *listener);
@@ -195,7 +222,7 @@ private:
 
     /// Direct Editing
     Q_INVOKABLE void command_EDIT(const QString &localFile, OCC::SocketListener *listener);
-    DirectEditor* getDirectEditorForLocalFile(const QString &localFile);
+    DirectEditor *getDirectEditorForLocalFile(const QString &localFile);
 
 #if GUI_TESTING
     Q_INVOKABLE void command_ASYNC_ASSERT_ICON_IS_EQUAL(const QSharedPointer<SocketApiJob> &job);
@@ -208,6 +235,8 @@ private:
 #endif
 
     QString buildRegisterPathMessage(const QString &path);
+    void dispatchAsyncCommand(int indexOfMethod, const QByteArray &command, const QString &argument, const QSharedPointer<SocketListener> &listener);
+    void dispatchV2Command(int indexOfMethod, const QByteArray &command, const QString &argument, const QSharedPointer<SocketListener> &listener);
 
     QSet<QString> _registeredAliases;
     QMap<QIODevice *, QSharedPointer<SocketListener>> _listeners;

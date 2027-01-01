@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+  SPDX-License-Identifier: GPL-2.0-or-later
+-->
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node>
+  <!--
+    com.nextcloud.desktopclient.CloudClientApi1:
+    @short_description: Integrates file managers and virtual file systems with the desktop client.
+
+    The client exports this interface on the session bus at the path
+    /com/nextcloud/desktopclient/CloudClientApi. The bus name depends on the brand.
+    It is com.nextcloud.desktopclient.nextcloud for the Nextcloud client.
+
+    All paths are absolute local paths. Folder paths in replies and signals have no trailing slash.
+
+    To follow the state of the client, connect to the signals first and then call RegisteredPaths.
+    Call it again when the bus name gets a new owner, because the client was restarted.
+
+    A method that fails returns the error org.freedesktop.DBus.Error.Failed with a description.
+
+    New methods, signals, commands and keys can be added to this version of the interface. Ignore
+    those that you do not know.
+  -->
+  <interface name="com.nextcloud.desktopclient.CloudClientApi1">
+
+    <!--
+      Version:
+      @client: Version of the desktop client, for example 35.0.0.
+      @api: Version of the commands, for example 1.1.
+
+      Returns the versions of the client and of its commands.
+    -->
+    <method name="Version">
+      <arg name="client" type="s" direction="out"/>
+      <arg name="api" type="s" direction="out"/>
+    </method>
+
+    <!--
+      RegisteredPaths:
+      @paths: Paths of the folders.
+
+      Returns the root folders that the client can sync at the moment. Folders that are paused or
+      whose account is offline are not included.
+    -->
+    <method name="RegisteredPaths">
+      <arg name="paths" type="as" direction="out"/>
+    </method>
+
+    <!--
+      GetStrings:
+      @name: Name of the only string to return, or an empty string to return all of them.
+      @strings: The strings by name.
+
+      Returns translated and branded strings for a file manager. CONTEXT_MENU_TITLE is the title of
+      the menu for the entries of GetMenuItems, and CONTEXT_MENU_ICON is the name of its icon.
+    -->
+    <method name="GetStrings">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="strings" type="a{ss}" direction="out"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QMap&lt;QString,QString&gt;"/>
+    </method>
+
+    <!--
+      GetMenuItems:
+      @files: Paths of the selected files and folders.
+      @items: The menu entries, in the order to show them.
+
+      Returns the context menu entries for a selection. Each entry has these keys:
+      "command" is the command for ExecuteCommand, "text" is the translated label,
+      and "flags" contains the letter d if the entry is disabled.
+    -->
+    <method name="GetMenuItems">
+      <arg name="files" type="as" direction="in"/>
+      <arg name="items" type="aa{ss}" direction="out"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QList&lt;QMap&lt;QString,QString&gt;&gt;"/>
+    </method>
+
+    <!--
+      ExecuteCommand:
+      @command: A command from GetMenuItems, for example SHARE.
+      @files: Paths of the selected files and folders.
+      @result: Result of SHARE, or an empty string for commands without a result.
+
+      Runs a command of the context menu. MAKE_AVAILABLE_LOCALLY and MAKE_ONLINE_ONLY accept several
+      files, all other commands accept one.
+
+      The result of SHARE is OK, NOP if the file cannot be shared, NOTCONNECTED if the account is
+      offline, NOTSYNCED if the file is not on the server yet, or CANNOTSHAREROOT.
+
+      Some commands ask the user for confirmation before they reply, so call this method
+      asynchronously. An unknown command is an error.
+    -->
+    <method name="ExecuteCommand">
+      <arg name="command" type="s" direction="in"/>
+      <arg name="files" type="as" direction="in"/>
+      <arg name="result" type="s" direction="out"/>
+    </method>
+
+    <!--
+      RetrieveFileStatus:
+      @path: Path of the file.
+      @status: The sync status.
+
+      Returns the sync status of a file and starts StatusChanged signals for its parent folder.
+
+      The status is OK, SYNC, IGNORE, ERROR, or NOP if the client does not sync the file.
+      All values except NOP end in +SWM if the file is shared.
+    -->
+    <method name="RetrieveFileStatus">
+      <arg name="path" type="s" direction="in"/>
+      <arg name="status" type="s" direction="out"/>
+    </method>
+
+    <!--
+      RetrieveFolderStatus:
+      @path: Path of the folder.
+      @status: The sync status.
+
+      Returns the sync status of a folder, with the same values and effect as RetrieveFileStatus.
+    -->
+    <method name="RetrieveFolderStatus">
+      <arg name="path" type="s" direction="in"/>
+      <arg name="status" type="s" direction="out"/>
+    </method>
+
+    <!--
+      ShareMenuTitle:
+      @title: The branded name of the client.
+
+      Returns the title for a menu that only contains sharing entries.
+    -->
+    <method name="ShareMenuTitle">
+      <arg name="title" type="s" direction="out"/>
+    </method>
+
+    <!--
+      HydrateFile:
+      @file: Path of the virtual file.
+      @fileId: File ID that is stored in the placeholder.
+      @status: Always OK.
+
+      Downloads the contents of a virtual file and replies once they are available. This can take
+      longer than the default timeout of D-Bus libraries, so call this method with a longer one.
+
+      It fails if the file is not in a synced folder, if the client cannot download it on demand, or
+      if a download of the same file is already running.
+    -->
+    <method name="HydrateFile">
+      <arg name="file" type="s" direction="in"/>
+      <arg name="fileId" type="s" direction="in"/>
+      <arg name="status" type="s" direction="out"/>
+    </method>
+
+    <!--
+      PathRegistered:
+      @path: Path of the root folder.
+
+      The client can sync a folder that is new, or that was paused or offline before.
+    -->
+    <signal name="PathRegistered">
+      <arg name="path" type="s"/>
+    </signal>
+
+    <!--
+      PathUnregistered:
+      @path: Path of the root folder.
+
+      The client can no longer sync a folder, because it was removed or paused, or is offline.
+    -->
+    <signal name="PathUnregistered">
+      <arg name="path" type="s"/>
+    </signal>
+
+    <!--
+      StatusChanged:
+      @path: Path of the file or folder.
+      @status: The new sync status, with the same values as RetrieveFileStatus.
+
+      The sync status of a file or folder changed. The client sends this for folders in which any
+      caller retrieved a status before, so ignore paths that you do not show.
+    -->
+    <signal name="StatusChanged">
+      <arg name="path" type="s"/>
+      <arg name="status" type="s"/>
+    </signal>
+
+    <!--
+      ViewUpdated:
+      @path: Path of the root folder.
+
+      A sync run of a folder started or ended. Retrieve the status of all shown files in it again.
+    -->
+    <signal name="ViewUpdated">
+      <arg name="path" type="s"/>
+    </signal>
+  </interface>
+</node>

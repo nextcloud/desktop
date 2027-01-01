@@ -5,56 +5,52 @@
  */
 
 #pragma once
-#include <QObject>
-#include <QBasicTimer>
-#include <QLocalSocket>
-#include <QRegularExpression>
-#include "ownclouddolphinpluginhelper_export.h"
 #include "config.h"
+#include "ownclouddolphinpluginhelper_export.h"
+#include <QMap>
+#include <QObject>
+#include <QStringList>
 
-class OWNCLOUDDOLPHINPLUGINHELPER_EXPORT OwncloudDolphinPluginHelper : public QObject {
+class CloudClientApiInterface;
+
+/** @brief Connects the plugins to the desktop client over D-Bus. */
+class OWNCLOUDDOLPHINPLUGINHELPER_EXPORT OwncloudDolphinPluginHelper : public QObject
+{
     Q_OBJECT
 public:
     static OwncloudDolphinPluginHelper *instance();
 
     [[nodiscard]] bool isConnected() const;
-    void sendCommand(const char *data);
-    [[nodiscard]] QVector<QString> paths() const { return _paths; }
+    [[nodiscard]] QStringList paths() const
+    {
+        return _paths;
+    }
 
     [[nodiscard]] QString contextMenuTitle() const
     {
         return _strings.value(QStringLiteral("CONTEXT_MENU_TITLE"), QStringLiteral(APPLICATION_NAME));
-    }
-    [[nodiscard]] QString shareActionTitle() const
-    {
-        return _strings.value(QStringLiteral("SHARE_MENU_TITLE"), QStringLiteral("Share …"));
     }
     [[nodiscard]] QString contextMenuIconName() const
     {
         return _strings.value(QStringLiteral("CONTEXT_MENU_ICON"), QStringLiteral(APPLICATION_ICON_NAME));
     }
 
-    [[nodiscard]] QString copyPrivateLinkTitle() const { return _strings[QStringLiteral("COPY_PRIVATE_LINK_MENU_TITLE")]; }
-    [[nodiscard]] QString emailPrivateLinkTitle() const { return _strings[QStringLiteral("EMAIL_PRIVATE_LINK_MENU_TITLE")]; }
+    /** @brief Returns the entries of the context menu, or none if the client takes too long to reply. */
+    [[nodiscard]] QList<QMap<QString, QString>> menuItems(const QStringList &files);
 
-    QByteArray version() { return _version; }
+    void executeCommand(const QString &command, const QStringList &files);
+
+    /** @brief Requests the status of a file. statusChanged() delivers it. */
+    void retrieveFileStatus(const QString &path);
 
 Q_SIGNALS:
-    void commandRecieved(const QByteArray &cmd);
-
-protected:
-    void timerEvent(QTimerEvent*) override;
+    void statusChanged(const QString &path, const QString &status);
 
 private:
     OwncloudDolphinPluginHelper();
-    void slotConnected();
-    void slotReadyRead();
-    void tryConnect();
-    QLocalSocket _socket;
-    QByteArray _line;
-    QVector<QString> _paths;
-    QBasicTimer _connectTimer;
+    void slotClientStarted();
 
+    CloudClientApiInterface *_api;
+    QStringList _paths;
     QMap<QString, QString> _strings;
-    QByteArray _version;
 };

@@ -9,16 +9,17 @@
 
 #include <QBitArray>
 #include <QIODevice>
-#include <QPointer>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QTimer>
 #include <QLoggingCategory>
+#include <QPointer>
+#include <QTimer>
 
 #include <functional>
 #include <memory>
 
-namespace OCC {
+namespace OCC
+{
 
 class BloomFilter
 {
@@ -77,13 +78,42 @@ public:
         }
     }
 
-    void registerMonitoredDirectory(uint systemDirectoryHash)
+    virtual void registerMonitoredDirectory(uint systemDirectoryHash)
     {
         _monitoredDirectoriesBloomFilter.storeHash(systemDirectoryHash);
     }
 
 private:
     BloomFilter _monitoredDirectoriesBloomFilter;
+};
+
+/** @brief Keeps the messages of a command, for transports that return them as one reply. */
+class ReplyCollector : public SocketListener
+{
+public:
+    mutable QStringList messages;
+
+    /** @param subscriber Receives the status changes that a command subscribes to, because this listener only exists for one command. */
+    explicit ReplyCollector(SocketListener *subscriber = nullptr)
+        : SocketListener(nullptr)
+        , _subscriber(subscriber)
+    {
+    }
+
+    void sendMessage(const QString &message, bool = false) const override
+    {
+        messages.append(message);
+    }
+
+    void registerMonitoredDirectory(uint systemDirectoryHash) override
+    {
+        if (_subscriber) {
+            _subscriber->registerMonitoredDirectory(systemDirectoryHash);
+        }
+    }
+
+private:
+    SocketListener *_subscriber;
 };
 
 class ListenerClosure : public QObject
@@ -122,7 +152,10 @@ public:
 
     void resolve(const QJsonObject &response);
 
-    const QJsonObject &arguments() { return _arguments; }
+    const QJsonObject &arguments()
+    {
+        return _arguments;
+    }
 
     void reject(const QString &response);
 

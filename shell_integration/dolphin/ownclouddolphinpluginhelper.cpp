@@ -4,104 +4,99 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#include <QtNetwork/QLocalSocket>
-#include <qcoreevent.h>
-#include <QStandardPaths>
-#include <QFile>
 #include "ownclouddolphinpluginhelper.h"
+#include "cloudclientapiinterface.h"
+#include <QDBusConnection>
+#include <QDBusMetaType>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusServiceWatcher>
 
-OwncloudDolphinPluginHelper* OwncloudDolphinPluginHelper::instance()
+namespace
+{
+constexpr auto DefaultTimeout = -1;
+constexpr auto MenuTimeoutMs = 100;
+
+template<typename T, typename Handler>
+void handleReply(const QDBusPendingReply<T> &reply, QObject *context, Handler handler)
+{
+    const auto watcher = new QDBusPendingCallWatcher(reply, context);
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, context, [handler, watcher] {
+        const QDBusPendingReply<T> finishedReply = *watcher;
+        if (finishedReply.isValid()) {
+            handler(finishedReply.value());
+        }
+        watcher->deleteLater();
+    });
+}
+}
+
+OwncloudDolphinPluginHelper *OwncloudDolphinPluginHelper::instance()
 {
     static OwncloudDolphinPluginHelper self;
     return &self;
 }
 
 OwncloudDolphinPluginHelper::OwncloudDolphinPluginHelper()
+    : _api(new CloudClientApiInterface(QStringLiteral(CLOUD_CLIENT_API_DBUS_SERVICE),
+                                       QStringLiteral(CLOUD_CLIENT_API_DBUS_PATH),
+                                       QDBusConnection::sessionBus(),
+                                       this))
 {
-    connect(&_socket, &QLocalSocket::connected, this, &OwncloudDolphinPluginHelper::slotConnected);
-    connect(&_socket, &QLocalSocket::readyRead, this, &OwncloudDolphinPluginHelper::slotReadyRead);
-    _connectTimer.start(45 * 1000, Qt::VeryCoarseTimer, this);
-    tryConnect();
-}
+    qDBusRegisterMetaType<QMap<QString, QString>>();
+    qDBusRegisterMetaType<QList<QMap<QString, QString>>>();
 
-void OwncloudDolphinPluginHelper::timerEvent(QTimerEvent *e)
-{
-    if (e->timerId() == _connectTimer.timerId()) {
-        tryConnect();
-        return;
+    connect(_api, &CloudClientApiInterface::StatusChanged, this, &OwncloudDolphinPluginHelper::statusChanged);
+    connect(_api, &CloudClientApiInterface::PathRegistered, this, [this](const QString &path) {
+        _paths.append(path);
+    });
+    connect(_api, &CloudClientApiInterface::PathUnregistered, this, [this](const QString &path) {
+        _paths.removeAll(path);
+    });
+
+    const auto watcher = new QDBusServiceWatcher(_api->service(), _api->connection(), QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(watcher, &QDBusServiceWatcher::serviceRegistered, this, &OwncloudDolphinPluginHelper::slotClientStarted);
+    connect(watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+        _paths.clear();
+    });
+    if (isConnected()) {
+        slotClientStarted();
     }
-    QObject::timerEvent(e);
 }
 
 bool OwncloudDolphinPluginHelper::isConnected() const
 {
-    return _socket.state() == QLocalSocket::ConnectedState;
+    return _api->isValid();
 }
 
-void OwncloudDolphinPluginHelper::sendCommand(const char* data)
+void OwncloudDolphinPluginHelper::slotClientStarted()
 {
-    _socket.write(data);
-    _socket.flush();
+    handleReply<QMap<QString, QString>>(_api->GetStrings(QString()), this, [this](const QMap<QString, QString> &strings) {
+        _strings = strings;
+    });
+    handleReply<QStringList>(_api->RegisteredPaths(), this, [this](const QStringList &paths) {
+        _paths = paths;
+    });
 }
 
-void OwncloudDolphinPluginHelper::slotConnected()
+QList<QMap<QString, QString>> OwncloudDolphinPluginHelper::menuItems(const QStringList &files)
 {
-    sendCommand("VERSION:\n");
-    sendCommand("GET_STRINGS:\n");
+    // The file manager is blocked until the reply arrives.
+    _api->setTimeout(MenuTimeoutMs);
+    auto reply = _api->GetMenuItems(files);
+    _api->setTimeout(DefaultTimeout);
+    reply.waitForFinished();
+    return reply.value();
 }
 
-void OwncloudDolphinPluginHelper::tryConnect()
+void OwncloudDolphinPluginHelper::executeCommand(const QString &command, const QStringList &files)
 {
-    if (_socket.state() != QLocalSocket::UnconnectedState) {
-        return;
-    }
-    
-    QString socketPath = QStandardPaths::locate(QStandardPaths::RuntimeLocation,
-                                                QStringLiteral(APPLICATION_SHORTNAME),
-                                                QStandardPaths::LocateDirectory);
-    if (socketPath.isEmpty()) {
-        return;
-    }
-
-    _socket.connectToServer(socketPath + QLatin1String("/socket"));
+    _api->ExecuteCommand(command, files);
 }
 
-void OwncloudDolphinPluginHelper::slotReadyRead()
+void OwncloudDolphinPluginHelper::retrieveFileStatus(const QString &path)
 {
-    while (_socket.bytesAvailable()) {
-        _line += _socket.readLine();
-        if (!_line.endsWith("\n")) {
-            continue;
-        }
-        QByteArray line;
-        qSwap(line, _line);
-        line.chop(1);
-        if (line.isEmpty()) {
-            continue;
-        }
-
-        if (line.startsWith("REGISTER_PATH:")) {
-            auto col = line.indexOf(':');
-            QString file = QString::fromUtf8(line.constData() + col + 1, line.size() - col - 1);
-            _paths.append(file);
-            continue;
-        } else if (line.startsWith("STRING:")) {
-            auto args = QString::fromUtf8(line).split(QLatin1Char(':'));
-            if (args.size() >= 3) {
-                _strings[args[1]] = args.mid(2).join(QLatin1Char(':'));
-            }
-            continue;
-        } else if (line.startsWith("VERSION:")) {
-            auto args = line.split(':');
-            auto version = args.value(2);
-            _version = version;
-            if (!version.startsWith("1.")) {
-                // Incompatible version, disconnect forever
-                _connectTimer.stop();
-                _socket.disconnectFromServer();
-                return;
-            }
-        }
-        Q_EMIT commandRecieved(line);
-    }
+    handleReply<QString>(_api->RetrieveFileStatus(path), this, [this, path](const QString &status) {
+        Q_EMIT statusChanged(path, status);
+    });
 }

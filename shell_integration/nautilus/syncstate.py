@@ -13,15 +13,20 @@ import os
 import urllib
 if python3:
     import urllib.parse
-import socket
-import tempfile
-import time
 
-from gi.repository import GObject, Nautilus
+from gi.repository import Gio, GLib, GObject, Nautilus
 
 # Note: setappname.sh will search and replace 'Nextcloud' on this file to update this line and other
 # occurrences of the name
 appname = 'Nextcloud'
+
+# CMake fills in the D-Bus name and path of the client.
+service_name = '@CLOUD_CLIENT_API_DBUS_SERVICE@'
+object_path = '@CLOUD_CLIENT_API_DBUS_PATH@'
+interface_name = 'com.nextcloud.desktopclient.CloudClientApi1'
+
+# The file manager is blocked until the client replies.
+menu_timeout_ms = 100
 
 print("Initializing "+appname+"-client-nautilus extension")
 print("Using python version {}".format(sys.version_info))
@@ -32,156 +37,95 @@ def get_local_path(url):
     unquote = urllib.parse.unquote if python3 else urllib.unquote
     return unquote(url)
 
-def get_runtime_dir():
-    """Returns the value of $XDG_RUNTIME_DIR, a directory path.
 
-    If the value is not set, returns the same default as in Qt5
-    """
-    try:
-        return os.environ['XDG_RUNTIME_DIR']
-    except KeyError:
-        fallback = os.path.join(tempfile.gettempdir(), 'runtime-' + os.environ['USER'])
-        return fallback
+class CloudClient(GObject.GObject):
+    """Calls the D-Bus API of the desktop client and keeps the state that the extensions share."""
 
-
-class SocketConnect(GObject.GObject):
     def __init__(self):
         GObject.GObject.__init__(self)
-        self.connected = False
         self.registered_paths = {}
-        self._watch_id = 0
-        self._sock = None
-        self._listeners = [self._update_registered_paths, self._get_version]
-        self._remainder = ''.encode() if python3 else ''
-        self.protocolVersion = '1.0'
+        self.strings = {}
         self.nautilusVFSFile_table = {}  # not needed in this object actually but shared
                                          # all over the other objects.
+        self._listeners = [self._update_registered_paths]
 
-        # returns true when one should try again!
-        if self._connectToSocketServer():
-            GObject.timeout_add(5000, self._connectToSocketServer)
-
-    def reconnect(self):
-        self._sock.close()
-        self.connected = False
-        GObject.source_remove(self._watch_id)
-        GObject.timeout_add(5000, self._connectToSocketServer)
-
-    def sendCommand(self, cmd):
-        # print("Server command: " + cmd)
-        if self.connected:
-            try:
-                self._sock.send(cmd.encode() if python3 else cmd)
-            except:
-                print("Sending failed.")
-                self.reconnect()
-        else:
-            print("Cannot send, not connected!")
+        self._proxy = Gio.DBusProxy.new_for_bus_sync(
+            Gio.BusType.SESSION, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None,
+            service_name, object_path, interface_name, None)
+        self._proxy.connect('g-signal', self._handle_signal)
+        self._proxy.connect('notify::g-name-owner', self._handle_owner_change)
+        self._handle_owner_change()
 
     def addListener(self, listener):
         self._listeners.append(listener)
 
-    def _connectToSocketServer(self):
-        try:
-            self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            sock_file = os.path.join(get_runtime_dir(), appname, "socket")
+    def call(self, method, parameters=None, callback=None):
+        """Calls a method without waiting. The callback receives the result if the call succeeds."""
+        def finish(proxy, result):
             try:
-                self._sock.connect(sock_file) # fails if sock_file doesn't exist
-                self.connected = True
-                self._watch_id = GObject.io_add_watch(self._sock, GObject.IO_IN, self._handle_notify)
+                reply = proxy.call_finish(result)
+            except GLib.Error as e:
+                print("{} failed: {}".format(method, e.message))
+                return
+            if callback:
+                callback(*reply.unpack())
 
-                self.sendCommand('VERSION:\n')
-                self.sendCommand('GET_STRINGS:\n')
+        self._proxy.call(method, parameters, Gio.DBusCallFlags.NO_AUTO_START, -1, None, finish)
 
-                return False  # Don't run again
-            except Exception as e:
-                print("Could not connect to unix socket " + sock_file + ". " + str(e))
-        except Exception as e:  # Bad habit
-            print("Connect could not be established, try again later.")
-            self._sock.close()
+    def retrieve_status(self, method, path):
+        self.call(method, GLib.Variant('(s)', (path,)),
+                  lambda status: self._notify_listeners('StatusChanged', path, status))
 
-        return True  # Run again, if enabled via timeout_add()
-
-    # Reads data that becomes available.
-    # New responses can be accessed with get_available_responses().
-    # Returns false if no data was received within timeout
-    def read_socket_data_with_timeout(self, timeout):
-        self._sock.settimeout(timeout)
+    def get_menu_items(self, files):
+        """Returns the menu entries, or None if the client does not reply in time."""
         try:
-            self._remainder += self._sock.recv(1024)
-        except socket.timeout:
-            return False
-        else:
-            return True
-        finally:
-            self._sock.settimeout(None)
+            reply = self._proxy.call_sync('GetMenuItems', GLib.Variant('(as)', (files,)),
+                                          Gio.DBusCallFlags.NO_AUTO_START, menu_timeout_ms, None)
+        except GLib.Error as e:
+            print("GetMenuItems failed: " + e.message)
+            return None
+        return reply.unpack()[0]
 
-    # Parses response lines out of collected data, returns list of strings
-    def get_available_responses(self):
-        end = self._remainder.rfind(b'\n')
-        if end == -1:
-            return []
-        data = self._remainder[:end]
-        self._remainder = self._remainder[end+1:]
-        data = data.decode() if python3 else data
-        return data.split('\n')
-
-    # Notify is the raw answer from the socket
-    def _handle_notify(self, source, condition):
-        # Blocking is ok since we're notified of available data
-        self._remainder += self._sock.recv(1024)
-
-        if len(self._remainder) == 0:
-            return False
-
-        for line in self.get_available_responses():
-            self.handle_server_response(line)
-
-        return True  # Run again
-
-    def handle_server_response(self, line):
-        # print("Server response: " + line)
-        parts = line.split(':')
-        action = parts[0]
-        args = parts[1:]
-
+    def _notify_listeners(self, signal, *args):
         for listener in self._listeners:
-            listener(action, args)
+            listener(signal, args)
 
-    def _update_registered_paths(self, action, args):
-        if action == 'REGISTER_PATH':
+    def _handle_signal(self, proxy, sender, signal, parameters):
+        self._notify_listeners(signal, *parameters.unpack())
+
+    def _handle_owner_change(self, *args):
+        if self._proxy.get_name_owner():
+            self.call('GetStrings', GLib.Variant('(s)', ('',)), self._set_strings)
+            self.call('RegisteredPaths', None, self._add_registered_paths)
+        else:
+            for path in list(self.registered_paths):
+                self._notify_listeners('PathUnregistered', path)
+
+    def _set_strings(self, strings):
+        self.strings = strings
+
+    def _add_registered_paths(self, paths):
+        for path in paths:
+            self._notify_listeners('PathRegistered', path)
+
+    def _update_registered_paths(self, signal, args):
+        if signal == 'PathRegistered':
             self.registered_paths[args[0]] = 1
-        elif action == 'UNREGISTER_PATH':
-            del self.registered_paths[args[0]]
+        elif signal == 'PathUnregistered':
+            self.registered_paths.pop(args[0], None)
 
-            # Check if there are no paths left. If so, its usual
-            # that mirall went away. Try reconnecting.
-            if not self.registered_paths:
-                self.reconnect()
-
-    def _get_version(self, action, args):
-        if action == 'VERSION':
-            self.protocolVersion = args[1]
-
-socketConnect = SocketConnect()
+cloudClient = CloudClient()
 
 
 class MenuExtension_Nextcloud(GObject.GObject, Nautilus.MenuProvider):
     def __init__(self):
         GObject.GObject.__init__(self)
 
-        self.strings = {}
-        socketConnect.addListener(self.handle_commands)
-
-    def handle_commands(self, action, args):
-        if action == 'STRING':
-            self.strings[args[0]] = ':'.join(args[1:])
-
     def check_registered_paths(self, filename):
         topLevelFolder = False
         internalFile = False
         absfilename = os.path.realpath(filename)
-        for reg_path in socketConnect.registered_paths:
+        for reg_path in cloudClient.registered_paths:
             if absfilename == reg_path:
                 topLevelFolder = True
                 break
@@ -221,41 +165,11 @@ class MenuExtension_Nextcloud(GObject.GObject, Nautilus.MenuProvider):
         if not all_internal_files:
             return []
 
-        if socketConnect.protocolVersion >= '1.1':  # lexicographic!
-            return self.ask_for_menu_items(files)
-        else:
-            return self.legacy_menu_items(files)
+        return self.ask_for_menu_items(files)
 
     def ask_for_menu_items(self, files):
-        record_separator = '\x1e'
-        filesstring = record_separator.join(files)
-        socketConnect.sendCommand(u'GET_MENU_ITEMS:{}\n'.format(filesstring))
-
-        done = False
-        start = time.time()
-        timeout = 0.1 # 100ms
-        menu_items = []
-        while not done:
-            dt = time.time() - start
-            if dt >= timeout:
-                break
-            if not socketConnect.read_socket_data_with_timeout(timeout - dt):
-                break
-            for line in socketConnect.get_available_responses():
-                # Process lines we don't care about
-                if done or not (line.startswith('GET_MENU_ITEMS:') or line.startswith('MENU_ITEM:')):
-                    socketConnect.handle_server_response(line)
-                    continue
-                if line == 'GET_MENU_ITEMS:END':
-                    done = True
-                    # don't break - we'd discard other responses
-                if line.startswith('MENU_ITEM:'):
-                    args = line.split(':')
-                    if len(args) < 4:
-                        continue
-                    menu_items.append([args[1], 'd' not in args[2], ':'.join(args[3:])])
-
-        if not done:
+        menu_items = cloudClient.get_menu_items(files)
+        if menu_items is None:
             return self.legacy_menu_items(files)
 
         if len(menu_items) == 0:
@@ -263,13 +177,14 @@ class MenuExtension_Nextcloud(GObject.GObject, Nautilus.MenuProvider):
 
         # Set up the 'Nextcloud...' submenu
         item_nextcloud = Nautilus.MenuItem(
-            name='IntegrationMenu', label=self.strings.get('CONTEXT_MENU_TITLE', appname))
+            name='IntegrationMenu', label=cloudClient.strings.get('CONTEXT_MENU_TITLE', appname))
         menu = Nautilus.Menu()
         item_nextcloud.set_submenu(menu)
 
-        for action, enabled, label in menu_items:
-            item = Nautilus.MenuItem(name=action, label=label, sensitive=enabled)
-            item.connect("activate", self.context_menu_action, action, filesstring)
+        for menu_item in menu_items:
+            action = menu_item['command']
+            item = Nautilus.MenuItem(name=action, label=menu_item['text'], sensitive='d' not in menu_item['flags'])
+            item.connect("activate", self.context_menu_action, action, files)
             menu.append_item(item)
 
         return [item_nextcloud]
@@ -281,7 +196,7 @@ class MenuExtension_Nextcloud(GObject.GObject, Nautilus.MenuProvider):
             return []
         filename = files[0]
 
-        entry = socketConnect.nautilusVFSFile_table.get(filename)
+        entry = cloudClient.nautilusVFSFile_table.get(filename)
         if not entry:
             return []
 
@@ -296,7 +211,7 @@ class MenuExtension_Nextcloud(GObject.GObject, Nautilus.MenuProvider):
             shareable = True
         elif state_sync and isDir:
             # some file below is OK or SYNC
-            for key, value in socketConnect.nautilusVFSFile_table.items():
+            for key, value in cloudClient.nautilusVFSFile_table.items():
                 if key != filename and key.startswith(filename):
                     state = value['state']
                     if state.startswith('OK') or state.startswith('SYNC'):
@@ -308,80 +223,76 @@ class MenuExtension_Nextcloud(GObject.GObject, Nautilus.MenuProvider):
 
         # Set up the 'Nextcloud...' submenu
         item_nextcloud = Nautilus.MenuItem(
-            name='IntegrationMenu', label=self.strings.get('CONTEXT_MENU_TITLE', appname))
+            name='IntegrationMenu', label=cloudClient.strings.get('CONTEXT_MENU_TITLE', appname))
         menu = Nautilus.Menu()
         item_nextcloud.set_submenu(menu)
 
         # Add share menu option
         item = Nautilus.MenuItem(
             name='NautilusPython::ShareItem',
-            label=self.strings.get('SHARE_MENU_TITLE', 'Share...'))
-        item.connect("activate", self.context_menu_action, 'SHARE', filename)
+            label=cloudClient.strings.get('SHARE_MENU_TITLE', 'Share...'))
+        item.connect("activate", self.context_menu_action, 'SHARE', files)
         menu.append_item(item)
 
         # Add permalink menu options, but hide these options for older clients
         # that don't have these actions.
-        if 'COPY_PRIVATE_LINK_MENU_TITLE' in self.strings:
+        if 'COPY_PRIVATE_LINK_MENU_TITLE' in cloudClient.strings:
             item_copyprivatelink = Nautilus.MenuItem(
-                name='CopyPrivateLink', label=self.strings.get('COPY_PRIVATE_LINK_MENU_TITLE', 'Copy private link to clipboard'))
-            item_copyprivatelink.connect("activate", self.context_menu_action, 'COPY_PRIVATE_LINK', filename)
+                name='CopyPrivateLink', label=cloudClient.strings.get('COPY_PRIVATE_LINK_MENU_TITLE', 'Copy private link to clipboard'))
+            item_copyprivatelink.connect("activate", self.context_menu_action, 'COPY_PRIVATE_LINK', files)
             menu.append_item(item_copyprivatelink)
 
-        if 'EMAIL_PRIVATE_LINK_MENU_TITLE' in self.strings:
+        if 'EMAIL_PRIVATE_LINK_MENU_TITLE' in cloudClient.strings:
             item_emailprivatelink = Nautilus.MenuItem(
-                name='EmailPrivateLink', label=self.strings.get('EMAIL_PRIVATE_LINK_MENU_TITLE', 'Send private link by email...'))
-            item_emailprivatelink.connect("activate", self.context_menu_action, 'EMAIL_PRIVATE_LINK', filename)
+                name='EmailPrivateLink', label=cloudClient.strings.get('EMAIL_PRIVATE_LINK_MENU_TITLE', 'Send private link by email...'))
+            item_emailprivatelink.connect("activate", self.context_menu_action, 'EMAIL_PRIVATE_LINK', files)
             menu.append_item(item_emailprivatelink)
 
         return [item_nextcloud]
 
 
-    def context_menu_action(self, menu, action, filename):
-        # print("Context menu: " + action + ' ' + filename)
-        socketConnect.sendCommand(action + ":" + filename + "\n")
+    def context_menu_action(self, menu, action, files):
+        cloudClient.call('ExecuteCommand', GLib.Variant('(sas)', (action, files)))
 
 
 class SyncStateExtension_Nextcloud(GObject.GObject, Nautilus.InfoProvider):
     def __init__(self):
         GObject.GObject.__init__(self)
 
-        socketConnect.nautilusVFSFile_table = {}
-        socketConnect.addListener(self.handle_commands)
+        cloudClient.nautilusVFSFile_table = {}
+        cloudClient.addListener(self.handle_signals)
 
     def find_item_for_file(self, path):
-        if path in socketConnect.nautilusVFSFile_table:
-            return socketConnect.nautilusVFSFile_table[path]
+        if path in cloudClient.nautilusVFSFile_table:
+            return cloudClient.nautilusVFSFile_table[path]
         else:
             return None
 
     def askForOverlay(self, file):
         # print("Asking for overlay for "+file)  # For debug only
         if os.path.isdir(file):
-            folderStatus = socketConnect.sendCommand("RETRIEVE_FOLDER_STATUS:"+file+"\n");
+            cloudClient.retrieve_status('RetrieveFolderStatus', file)
 
         if os.path.isfile(file):
-            fileStatus = socketConnect.sendCommand("RETRIEVE_FILE_STATUS:"+file+"\n");
+            cloudClient.retrieve_status('RetrieveFileStatus', file)
 
     def invalidate_items_underneath(self, path):
         update_items = []
-        if not socketConnect.nautilusVFSFile_table:
+        if not cloudClient.nautilusVFSFile_table:
             self.askForOverlay(path)
         else:
-            for p in socketConnect.nautilusVFSFile_table:
+            for p in cloudClient.nautilusVFSFile_table:
                 if p == path or p.startswith(path):
-                    item = socketConnect.nautilusVFSFile_table[p]['item']
+                    item = cloudClient.nautilusVFSFile_table[p]['item']
                     update_items.append(p)
 
             for path1 in update_items:
-                socketConnect.nautilusVFSFile_table[path1]['item'].invalidate_extension_info()
+                cloudClient.nautilusVFSFile_table[path1]['item'].invalidate_extension_info()
 
-    # Handles a single line of server response and sets the emblem
-    def handle_commands(self, action, args):
-        # file = args[0]  # For debug only
-        # print("Action for " + file + ": " + args[0])  # For debug only
-        if action == 'STATUS':
-            newState = args[0]
-            filename = ':'.join(args[1:])
+    # Handles a signal of the client and sets the emblem
+    def handle_signals(self, signal, args):
+        if signal == 'StatusChanged':
+            filename, newState = args
 
             itemStore = self.find_item_for_file(filename)
             if itemStore:
@@ -403,19 +314,19 @@ class SyncStateExtension_Nextcloud(GObject.GObject, Nautilus.InfoProvider):
                         item.invalidate_extension_info()
                     self.set_emblem(item, newState)
 
-                    socketConnect.nautilusVFSFile_table[filename] = {
+                    cloudClient.nautilusVFSFile_table[filename] = {
                         'item': item,
                         'state': newState,
                         'skipNextUpdate': invalidate }
 
-        elif action == 'UPDATE_VIEW':
+        elif signal == 'ViewUpdated':
             # Search all items underneath this path and invalidate them
-            if args[0] in socketConnect.registered_paths:
+            if args[0] in cloudClient.registered_paths:
                 self.invalidate_items_underneath(args[0])
 
-        elif action == 'REGISTER_PATH':
+        elif signal == 'PathRegistered':
             self.invalidate_items_underneath(args[0])
-        elif action == 'UNREGISTER_PATH':
+        elif signal == 'PathUnregistered':
             self.invalidate_items_underneath(args[0])
 
     def set_emblem(self, item, state):
@@ -447,7 +358,7 @@ class SyncStateExtension_Nextcloud(GObject.GObject, Nautilus.InfoProvider):
             filename += os.sep
 
         inScope = False
-        for reg_path in socketConnect.registered_paths:
+        for reg_path in cloudClient.registered_paths:
             if filename.startswith(reg_path):
                 inScope = True
                 break
@@ -464,7 +375,7 @@ class SyncStateExtension_Nextcloud(GObject.GObject, Nautilus.InfoProvider):
             itemStore['item'] = item
             self.set_emblem(item, itemStore['state'])
         else:
-            socketConnect.nautilusVFSFile_table[filename] = {
+            cloudClient.nautilusVFSFile_table[filename] = {
                 'item': item,
                 'state': None,
                 'skipNextUpdate': False }

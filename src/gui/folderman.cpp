@@ -31,6 +31,10 @@
 #endif
 #endif
 
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+#include "dbus/cloudclientapi.h"
+#endif
+
 #include <QMessageBox>
 #include <QtCore>
 #include <QMutableSetIterator>
@@ -63,6 +67,9 @@ FolderMan::FolderMan(QObject *parent)
 #endif
 {
     _socketApi.reset(new SocketApi);
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+    _socketApi->addListener(QSharedPointer<CloudClientApi>::create(_socketApi.data()));
+#endif
     // folder watcher
     connect(this, &FolderMan::folderSyncStateChange, _socketApi.data(), &SocketApi::slotUpdateFolderView);
 

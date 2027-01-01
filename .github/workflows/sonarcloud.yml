@@ -31,6 +31,10 @@ jobs:
         with:
           fetch-depth: 0 # Shallow clones should be disabled for a better relevancy of analysis
 
+      - name: Install the D-Bus daemon
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends dbus-daemon
       - name: Run build-wrapper
         run: |
           mkdir build

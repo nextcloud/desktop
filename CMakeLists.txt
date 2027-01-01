@@ -297,6 +297,13 @@ if (LINUX)
     find_package(KF6DBusAddons)
 endif()
 
+if (UNIX AND NOT APPLE)
+    # KDBusService registers the same service name.
+    set(CLOUD_CLIENT_API_DBUS_SERVICE "${APPLICATION_REV_DOMAIN}.${APPLICATION_EXECUTABLE}")
+    set(CLOUD_CLIENT_API_DBUS_PATH "/com/nextcloud/desktopclient/CloudClientApi")
+    set(CLOUD_CLIENT_API_DBUS_XML "${CMAKE_SOURCE_DIR}/src/gui/dbus/com.nextcloud.desktopclient.CloudClientApi1.xml")
+endif()
+
 if (NOT DEFINED APPLICATION_ICON_NAME)
     set(APPLICATION_ICON_NAME ${APPLICATION_SHORTNAME})
 endif()
