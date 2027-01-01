@@ -97,7 +97,7 @@ void ProcessDirectoryJob::start()
         if (_dirItem && _queryServer == ParentNotChanged) {
             _folderQuota.bytesAvailable = _dirItem->_folderQuota.bytesAvailable;
         }
-        _serverQueryState = ServerQueryState::Ready;
+        _serverQueryDone = true;
     }
 
     // Check whether a normal local query is even necessary
@@ -116,14 +116,14 @@ void ProcessDirectoryJob::start()
         _localQueryDone = true;
     }
 
-    if (_localQueryDone && _serverQueryState == ServerQueryState::Ready) {
+    if (_localQueryDone && _serverQueryDone) {
         process();
     }
 }
 
 void ProcessDirectoryJob::process()
 {
-    ASSERT(_localQueryDone && _serverQueryState == ServerQueryState::Ready);
+    ASSERT(_localQueryDone && _serverQueryDone);
 
     // Build lookup tables for local, remote and db entries.
     // For suffix-virtual files, the key will normally be the base file name
@@ -2483,7 +2483,7 @@ DiscoverySingleDirectoryJob *ProcessDirectoryJob::startAsyncServerQuery()
             return;
         }
         _serverNormalQueryEntries = *results;
-        _serverQueryState = ServerQueryState::Ready;
+        _serverQueryDone = true;
         if (!serverJob->_dataFingerprint.isEmpty() && _discoveryData->_dataFingerprint.isEmpty()) {
             _discoveryData->_dataFingerprint = serverJob->_dataFingerprint;
         }
@@ -2534,7 +2534,7 @@ void ProcessDirectoryJob::handleServerQueryError(const HttpError &error, const b
         // An ignored child otherwise lets its parent store the new ETag.
         _discoveryData->_statedb->schedulePathForRemoteDiscovery(_dirItem->_file);
         if (!_localQueryDone) {
-            _serverQueryState = ServerQueryState::Skipped;
+            _queryServer = MetadataUnavailable;
             return;
         }
     }
@@ -2598,9 +2598,9 @@ void ProcessDirectoryJob::startAsyncLocalQuery()
         _localNormalQueryEntries = results;
         _localQueryDone = true;
 
-        if (_serverQueryState == ServerQueryState::Ready) {
+        if (_serverQueryDone) {
             this->process();
-        } else if (_serverQueryState == ServerQueryState::Skipped) {
+        } else if (_queryServer == MetadataUnavailable) {
             Q_EMIT finished();
         }
     });

@@ -86,7 +86,8 @@ public:
         NormalQuery,
         ParentDontExist, // Do not query this folder because it does not exist
         ParentNotChanged, // No need to query this folder because it has not changed from what is in the DB
-        InBlackList // Do not query this folder because it is in the blacklist (remote entries only)
+        InBlackList, // Do not query this folder because it is in the blacklist (remote entries only)
+        MetadataUnavailable, // Skip the encrypted listing until the next sync
     };
     Q_ENUM(QueryMode)
 
@@ -221,7 +222,10 @@ private:
     /** Convenience to detect suffix-vfs modes */
     [[nodiscard]] bool isVfsWithSuffix() const;
 
-    /** Start a remote discovery network job to fill _serverNormalQueryEntries. */
+    /** Start a remote discovery network job
+     *
+     * It fills _serverNormalQueryEntries and sets _serverQueryDone when done.
+     */
     DiscoverySingleDirectoryJob *startAsyncServerQuery();
     void updateFolderMetadata(const DiscoverySingleDirectoryJob &serverJob);
     void handleServerQueryError(const HttpError &error, bool retryOnNextSync);
@@ -264,12 +268,9 @@ private:
     QVector<RemoteInfo> _serverNormalQueryEntries;
     QVector<LocalInfo> _localNormalQueryEntries;
 
-    enum class ServerQueryState {
-        Pending,
-        Ready,
-        Skipped,
-    };
-    ServerQueryState _serverQueryState = ServerQueryState::Pending;
+    // Whether the local/remote directory item queries are done. Will be set
+    // even even for do-nothing (!= NormalQuery) queries.
+    bool _serverQueryDone = false;
     bool _localQueryDone = false;
 
     RemotePermissions _rootPermissions;
