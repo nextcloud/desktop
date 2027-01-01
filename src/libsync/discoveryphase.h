@@ -133,7 +133,7 @@ public:
 Q_SIGNALS:
     void firstDirectoryPermissions(OCC::RemotePermissions);
     void etag(const QByteArray &, const QDateTime &time);
-    void finished(const OCC::HttpResult<QVector<OCC::RemoteInfo>> &result);
+    void finished(const OCC::HttpResult<QVector<OCC::RemoteInfo>> &result, bool retryOnNextSync = false);
     void setfolderQuota(const OCC::FolderQuota &folderQuota);
     void firstDirectoryFileId(qint64 fileId, const QByteArray &instanceId);
 

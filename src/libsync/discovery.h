@@ -269,6 +269,7 @@ private:
     // even even for do-nothing (!= NormalQuery) queries.
     bool _serverQueryDone = false;
     bool _localQueryDone = false;
+    bool _waitingForLocalScanAfterMetadataError = false;
 
     RemotePermissions _rootPermissions;
     QPointer<DiscoverySingleDirectoryJob> _serverJob;

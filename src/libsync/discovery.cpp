@@ -2469,8 +2469,8 @@ DiscoverySingleDirectoryJob *ProcessDirectoryJob::startAsyncServerQuery()
     connect(serverJob, &DiscoverySingleDirectoryJob::setfolderQuota, this, &ProcessDirectoryJob::setFolderQuota);
     _discoveryData->_currentlyActiveJobs++;
     _pendingAsyncJobs++;
-    connect(serverJob, &DiscoverySingleDirectoryJob::finished, this, [this, serverJob](const auto &results) {
-        if (_dirItem) {
+    connect(serverJob, &DiscoverySingleDirectoryJob::finished, this, [this, serverJob](const auto &results, bool retryOnNextSync) {
+        if (_dirItem && !retryOnNextSync) {
             if (_dirItem->isEncrypted()) {
                 _dirItem->_isFileDropDetected = serverJob->isFileDropDetected();
 
@@ -2516,6 +2516,14 @@ DiscoverySingleDirectoryJob *ProcessDirectoryJob::startAsyncServerQuery()
                 // Similarly, the server might also return 404 or 50x in case of bugs. #7199 #7586
                 _dirItem->_instruction = CSYNC_INSTRUCTION_IGNORE;
                 _dirItem->_errorString = results.error().message;
+                if (retryOnNextSync) {
+                    // An ignored child otherwise lets its parent store the new ETag.
+                    _discoveryData->_statedb->schedulePathForRemoteDiscovery(_dirItem->_file);
+                    if (!_localQueryDone) {
+                        _waitingForLocalScanAfterMetadataError = true;
+                        return;
+                    }
+                }
                 Q_EMIT this->finished();
             } else {
                 qCWarning(lcDisco) << "Error:" << results.error().message;
@@ -2589,6 +2597,8 @@ void ProcessDirectoryJob::startAsyncLocalQuery()
 
         if (_serverQueryDone) {
             this->process();
+        } else if (_waitingForLocalScanAfterMetadataError) {
+            Q_EMIT finished();
         }
     });
 
