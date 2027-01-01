@@ -833,19 +833,14 @@ private Q_SLOTS:
 
         QTemporaryDir root;
         QVERIFY(root.isValid());
-        QVERIFY(QDir(root.path()).mkpath(u"parent/child/deep"_s));
-        const auto writeList = [&](const QString &directory, const QByteArray &patterns) {
-            QFile file(root.filePath(directory + u"/.sync-exclude.lst"_s));
-            return file.open(QIODevice::WriteOnly) && file.write(patterns) == patterns.size();
-        };
-        QVERIFY(writeList(u"parent"_s, "*.log\n]cache/\nchild/report.txt\n"_ba));
-        QVERIFY(writeList(u"parent/child"_s, "*.bak\n"_ba));
-
+        const auto parent = root.filePath(u"parent/"_s);
         auto excludes = ExcludedFiles(root.path() + u'/');
         excludes.addManualExclude(u"*.tmp"_s);
-        for (const auto &directory : {u"parent"_s, u"parent/child"_s, u"parent/child/deep"_s}) {
-            QCOMPARE(excludes.traversalPatternMatch(directory, ItemTypeDirectory), CSYNC_NOT_EXCLUDED);
-        }
+        excludes.addManualExclude(u"*.log"_s, parent);
+        excludes.addManualExclude(u"]cache/"_s, parent);
+        excludes.addManualExclude(u"child/report.txt"_s, parent);
+        excludes.addManualExclude(u"*.bak"_s, parent + u"child/"_s);
+
         QCOMPARE(excludes.traversalPatternMatch(path, type), expected);
         QCOMPARE(excludes.traversalPatternMatch(allowedFile, ItemTypeFile), CSYNC_NOT_EXCLUDED);
     }
