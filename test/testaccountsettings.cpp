@@ -478,8 +478,12 @@ private Q_SLOTS:
         const auto firstPanel = editor.findChild<QFrame *>(u"globalIgnoreSettingsPanel"_s);
         QVERIFY(firstPanel);
         const auto descriptionLabel = firstPanel->findChild<QLabel *>(u"ignorePatternsDescription"_s);
-        QVERIFY(descriptionLabel && descriptionLabel->isVisibleTo(&editor));
+        QVERIFY(descriptionLabel);
+        QVERIFY(descriptionLabel->isVisibleTo(&editor));
         QVERIFY(descriptionLabel->text().contains(QFileInfo(temporaryFolder.path()).fileName().toHtmlEscaped()));
+        const auto description = QTextDocumentFragment::fromHtml(descriptionLabel->text()).toPlainText();
+        QVERIFY(description.contains(u"and its subfolders"_s));
+        QVERIFY(description.contains(u"patterns from parent folders"_s));
         const auto controls = firstPanel->findChild<QWidget *>(u"globalIgnoreSettingsPanelContents"_s);
         QVERIFY(controls && controls->isHidden());
         const auto buttons = editor.findChild<QDialogButtonBox *>();

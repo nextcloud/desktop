@@ -475,62 +475,43 @@ CSYNC_EXCLUDE_TYPE ExcludedFiles::traversalPatternMatch(const QString &path, Ite
         }
     }
 
-    // Check the bname part of the path to see whether the full
-    // regex should be run.
-    QStringView bnameStr(path);
-    int lastSlash = path.lastIndexOf(QLatin1Char('/'));
-    if (lastSlash >= 0) {
-        bnameStr = bnameStr.mid(lastSlash + 1);
+    if (filetype != ItemTypeFile && filetype != ItemTypeDirectory) {
+        return CSYNC_NOT_EXCLUDED;
     }
 
-    QString basePath(_localPath + path);
-    while (basePath.size() > _localPath.size()) {
-        basePath = leftIncludeLast(basePath, QLatin1Char('/'));
-        QRegularExpressionMatch m;
-        if (filetype == ItemTypeDirectory
-            && _bnameTraversalRegexDir.contains(basePath)) {
-            m = _bnameTraversalRegexDir[basePath].matchView(bnameStr);
-        } else if (filetype == ItemTypeFile
-            && _bnameTraversalRegexFile.contains(basePath)) {
-            m = _bnameTraversalRegexFile[basePath].matchView(bnameStr);
-        } else {
-            continue;
-        }
-
-        if (!m.hasMatch()) {
-            return CSYNC_NOT_EXCLUDED;
-        }
-        if (m.capturedStart(QStringLiteral("exclude")) != -1) {
-            return CSYNC_FILE_EXCLUDE_LIST;
-        } else if (m.capturedStart(QStringLiteral("excluderemove")) != -1) {
-            return CSYNC_FILE_EXCLUDE_AND_REMOVE;
-        }
-    }
-
-    // third capture: full path matching is triggered
-    basePath = _localPath + path;
-    while (basePath.size() > _localPath.size()) {
-        basePath = leftIncludeLast(basePath, QLatin1Char('/'));
-        QRegularExpressionMatch m;
-        if (filetype == ItemTypeDirectory
-            && _fullTraversalRegexDir.contains(basePath)) {
-            m = _fullTraversalRegexDir[basePath].match(path);
-        } else if (filetype == ItemTypeFile
-            && _fullTraversalRegexFile.contains(basePath)) {
-            m = _fullTraversalRegexFile[basePath].match(path);
-        } else {
-            continue;
-        }
-
-        if (m.hasMatch()) {
-            if (m.capturedStart(QStringLiteral("exclude")) != -1) {
+    using namespace Qt::StringLiterals;
+    auto checkFullPath = false;
+    const auto matchPatterns = [&](const auto &patterns, QStringView subject) {
+        auto basePath = QString(_localPath + path);
+        while (basePath.size() > _localPath.size()) {
+            basePath = leftIncludeLast(basePath, u'/');
+            const auto pattern = patterns.constFind(basePath);
+            if (pattern == patterns.cend()) {
+                continue;
+            }
+            const auto result = pattern->matchView(subject);
+            if (!result.hasMatch()) {
+                continue;
+            }
+            if (result.capturedStart(u"exclude"_s) != -1) {
                 return CSYNC_FILE_EXCLUDE_LIST;
-            } else if (m.capturedStart(QStringLiteral("excluderemove")) != -1) {
+            } else if (result.capturedStart(u"excluderemove"_s) != -1) {
                 return CSYNC_FILE_EXCLUDE_AND_REMOVE;
             }
+            checkFullPath = true;
         }
+        return CSYNC_NOT_EXCLUDED;
+    };
+
+    // Only a basename trigger needs a second pass over full-path patterns.
+    const auto basename = QStringView(path).mid(path.lastIndexOf(u'/') + 1);
+    const auto &namePatterns = filetype == ItemTypeDirectory ? _bnameTraversalRegexDir : _bnameTraversalRegexFile;
+    const auto nameMatch = matchPatterns(namePatterns, basename);
+    if (nameMatch != CSYNC_NOT_EXCLUDED || !checkFullPath) {
+        return nameMatch;
     }
-    return CSYNC_NOT_EXCLUDED;
+    const auto &pathPatterns = filetype == ItemTypeDirectory ? _fullTraversalRegexDir : _fullTraversalRegexFile;
+    return matchPatterns(pathPatterns, path);
 }
 
 CSYNC_EXCLUDE_TYPE ExcludedFiles::fullPatternMatch(const QString &p, ItemType filetype) const

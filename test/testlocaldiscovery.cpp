@@ -52,6 +52,29 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void testChildExcludeListKeepsGlobalDirectoryRule()
+    {
+        auto folder = FakeFolder{FileInfo{}};
+        folder.syncEngine().excludedFiles().addManualExclude(u"]cache/"_s);
+        folder.localModifier().mkdir(u"project"_s);
+        QFile rules(QDir(folder.localPath()).filePath(u"project/.sync-exclude.lst"_s));
+        QVERIFY(rules.open(QIODevice::WriteOnly));
+        const auto pattern = "*.local\n"_ba;
+        QCOMPARE(rules.write(pattern), pattern.size());
+        rules.close();
+
+        folder.localModifier().mkdir(u"project/cache"_s);
+        folder.localModifier().insert(u"project/cache/data"_s);
+        folder.localModifier().insert(u"project/config.local"_s);
+        folder.localModifier().insert(u"project/readme"_s);
+        QVERIFY(folder.syncOnce());
+
+        auto remote = folder.currentRemoteState();
+        QVERIFY(remote.find(u"project/readme"_s));
+        QVERIFY(!remote.find(u"project/config.local"_s));
+        QVERIFY(!remote.find(u"project/cache"_s));
+    }
+
     void testFileOpenedAsDirectoryCompletesDiscoveryJob()
     {
         QTemporaryDir temporaryDirectory;
