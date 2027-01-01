@@ -104,6 +104,14 @@ SyncEngine::SyncEngine(AccountPtr account,
     _clearTouchedFilesTimer.setSingleShot(true);
     _clearTouchedFilesTimer.setInterval(30 * 1000);
     connect(&_clearTouchedFilesTimer, &QTimer::timeout, this, &SyncEngine::slotClearTouchedFiles);
+
+    _deferredUploads.setSingleShot(true);
+    _deferredUploads.setTimerType(Qt::PreciseTimer);
+    connect(&_deferredUploads, &QTimer::timeout, this, [this] {
+        if (!isSyncRunning()) {
+            Q_EMIT deferredUploadsReady();
+        }
+    });
 }
 
 SyncEngine::~SyncEngine()
@@ -713,10 +721,12 @@ void SyncEngine::startSync()
         _syncFileStatusTracker.data(), &SyncFileStatusTracker::slotAddSilentlyExcluded);
     connect(_discoveryPhase.get(), &DiscoveryPhase::remnantReadOnlyFolderDiscovered, this, &SyncEngine::remnantReadOnlyFolderDiscovered);
     connect(_discoveryPhase.get(), &DiscoveryPhase::seenLockedFile, this, &SyncEngine::seenLockedFile);
+    connect(_discoveryPhase.get(), &DiscoveryPhase::uploadDeferred, this, &SyncEngine::deferUpload);
 
     ProcessDirectoryJob *discoveryJob = nullptr;
 
     if (singleItemDiscoveryOptions().isValid()) {
+        _discoveryPhase->_syncOptions._deferTemporaryUploads = false;
         _discoveryPhase->_listExclusiveFiles.clear();
         _discoveryPhase->_listExclusiveFiles.push_back(singleItemDiscoveryOptions().filePathRelative);
     }
@@ -946,6 +956,10 @@ void SyncEngine::slotPropagationFinished(OCC::SyncFileItem::Status status)
 
 void SyncEngine::finalize(bool success)
 {
+    // The delay can expire during another sync, including a single-item run.
+    if (_anotherSyncNeeded == NoFollowUpSync && !_deferredUploads.files.isEmpty() && !_deferredUploads.isActive()) {
+        _anotherSyncNeeded = ImmediateFollowUp;
+    }
     setSingleItemDiscoveryOptions({});
 
     qCInfo(lcEngine) << "Sync run took " << _stopWatch.addLapTime(QLatin1String("Sync Finished")) << "ms";
@@ -1300,6 +1314,10 @@ bool SyncEngine::wasFileTouched(const QString &fn) const
 
 void SyncEngine::setLocalDiscoveryOptions(LocalDiscoveryStyle style, std::set<QString> paths)
 {
+    if (!singleItemDiscoveryOptions().isValid() && !_deferredUploads.isActive()) {
+        paths.insert(_deferredUploads.files.cbegin(), _deferredUploads.files.cend());
+        _deferredUploads.files.clear();
+    }
     _localDiscoveryStyle = style;
     _localDiscoveryPaths = std::move(paths);
 
@@ -1498,6 +1516,15 @@ void SyncEngine::slotInsufficientRemoteStorage()
 
     _uniqueErrors.insert(msg);
     Q_EMIT syncError(msg, ErrorCategory::InsufficientRemoteStorage);
+}
+
+void SyncEngine::deferUpload(const QString &relativePath, const int seconds)
+{
+    _deferredUploads.files.insert(relativePath);
+    const auto delay = std::chrono::seconds(seconds);
+    if (!_deferredUploads.isActive() || _deferredUploads.remainingTimeAsDuration() > delay) {
+        _deferredUploads.start(delay);
+    }
 }
 
 void SyncEngine::slotScheduleFilesDelayedSync()

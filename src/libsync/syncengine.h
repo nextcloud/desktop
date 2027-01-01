@@ -195,6 +195,7 @@ Q_SIGNALS:
      * Forwarded from OwncloudPropagator::seenLockedFile.
      */
     void seenLockedFile(const QString &fileName);
+    void deferredUploadsReady();
 
     void lockFileDetected(const QString &lockFile);
 
@@ -279,6 +280,7 @@ private:
         QSet<QString> files;
     };
 
+    void deferUpload(const QString &relativePath, int seconds);
     bool checkErrorBlacklisting(SyncFileItem &item);
 
     // Cleans up unnecessary downloadinfo entries in the journal as well
@@ -416,6 +418,7 @@ private:
 
     // A vector of all the (unique) scheduled sync timers
     QVector<QSharedPointer<ScheduledSyncTimer>> _scheduledSyncTimers;
+    ScheduledSyncTimer _deferredUploads;
 
     SingleItemDiscoveryOptions _singleItemDiscoveryOptions;
 

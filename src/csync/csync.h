@@ -201,17 +201,19 @@ using csync_file_stat_t = struct csync_file_stat_s;
 
 struct OCSYNC_EXPORT csync_file_stat_s {
   time_t modtime = 0;
+  time_t creationTime = 0;
   int64_t size = 0;
   uint64_t inode = 0;
 
   OCC::RemotePermissions remotePerm;
-  ItemType type BITFIELD(4);
-  bool child_modified BITFIELD(1);
-  bool has_ignored_files BITFIELD(1); // Specify that a directory, or child directory contains ignored files.
-  bool is_hidden BITFIELD(1); // Not saved in the DB, only used during discovery for local files.
-  bool isE2eEncrypted BITFIELD(1);
-  bool is_metadata_missing BITFIELD(1); // Indicates the file has missing metadata, f.ex. the file is not a placeholder in case of vfs.
-  bool isPermissionsInvalid BITFIELD(1);
+  ItemType type BITFIELD(4) = ItemTypeSkip;
+  bool child_modified BITFIELD(1) = false;
+  bool has_ignored_files BITFIELD(1) = false; // Specify that a directory, or child directory contains ignored files.
+  bool is_hidden BITFIELD(1) = false; // Not saved in the DB, only used during discovery for local files.
+  bool isE2eEncrypted BITFIELD(1) = false;
+  bool isTemporary BITFIELD(1) = false;
+  bool is_metadata_missing BITFIELD(1) = false; // Indicates the file has missing metadata, f.ex. the file is not a placeholder in case of vfs.
+  bool isPermissionsInvalid BITFIELD(1) = false;
 
   QByteArray path;
   QByteArray rename_path;
@@ -232,15 +234,7 @@ struct OCSYNC_EXPORT csync_file_stat_s {
 
   SyncInstructions instruction = CSYNC_INSTRUCTION_NONE; /* u32 */
 
-  csync_file_stat_s()
-    : type(ItemTypeSkip)
-    , child_modified(false)
-    , has_ignored_files(false)
-    , is_hidden(false)
-    , isE2eEncrypted(false)
-    , is_metadata_missing(false)
-    , isPermissionsInvalid(false)
-  { }
+  csync_file_stat_s() = default;
 };
 
 /**

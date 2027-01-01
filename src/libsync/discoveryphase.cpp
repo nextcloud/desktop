@@ -401,6 +401,8 @@ void DiscoverySingleLocalDirectoryJob::run() {
             continue;
         }
         i.modtime = dirent->modtime;
+        i.creationTime = dirent->creationTime;
+        i.isTemporary = dirent->isTemporary;
         i.size = dirent->size;
         i.inode = dirent->inode;
         i.isDirectory = dirent->type == ItemTypeDirectory || dirent->type == ItemTypeVirtualDirectory;

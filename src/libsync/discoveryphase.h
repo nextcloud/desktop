@@ -55,6 +55,9 @@ struct LocalInfo
     QString name;
     QString caseClashConflictingName;
     time_t modtime = 0;
+    time_t creationTime = 0;
+    bool isTemporary = false;
+    int uploadDelaySeconds = 0;
     int64_t size = 0;
     uint64_t inode = 0;
     ItemType type = ItemTypeSkip;
@@ -66,6 +69,10 @@ struct LocalInfo
     bool isPermissionsInvalid = false;
     bool isLocked = false;
     [[nodiscard]] bool isValid() const { return !name.isNull(); }
+    [[nodiscard]] bool isFile() const
+    {
+        return type == ItemTypeFile || type == ItemTypeVirtualFileDehydration;
+    }
 };
 
 /**
@@ -349,6 +356,7 @@ Q_SIGNALS:
 
     /** Emitted when propagation would have problems with a locked file. */
     void seenLockedFile(const QString &fileName);
+    void uploadDeferred(const QString &relativePath, int seconds);
 private Q_SLOTS:
     void slotItemDiscovered(const OCC::SyncFileItemPtr &item);
 };

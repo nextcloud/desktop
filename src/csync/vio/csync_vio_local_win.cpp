@@ -221,6 +221,8 @@ int csync_vio_local_stat(const QString &uri, csync_file_stat_t *buf, bool checkP
 
     DWORD rem = 0;
     buf->modtime = FileTimeToUnixTime(&fileInfo.ftLastWriteTime, &rem);
+    buf->creationTime = FileTimeToUnixTime(&fileInfo.ftCreationTime, &rem);
+    buf->isTemporary = (fileInfo.dwFileAttributes & FILE_ATTRIBUTE_TEMPORARY) != 0;
 
     CloseHandle(h);
     return 0;
