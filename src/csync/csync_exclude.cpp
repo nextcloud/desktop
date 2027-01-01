@@ -490,15 +490,12 @@ CSYNC_EXCLUDE_TYPE ExcludedFiles::traversalPatternMatch(const QString &path, Ite
                 continue;
             }
             const auto result = pattern->matchView(subject);
-            if (!result.hasMatch()) {
-                continue;
-            }
             if (result.capturedStart(u"exclude"_s) != -1) {
                 return CSYNC_FILE_EXCLUDE_LIST;
             } else if (result.capturedStart(u"excluderemove"_s) != -1) {
                 return CSYNC_FILE_EXCLUDE_AND_REMOVE;
             }
-            checkFullPath = true;
+            checkFullPath = checkFullPath || result.hasMatch();
         }
         return CSYNC_NOT_EXCLUDED;
     };
@@ -506,8 +503,7 @@ CSYNC_EXCLUDE_TYPE ExcludedFiles::traversalPatternMatch(const QString &path, Ite
     // Only a basename trigger needs a second pass over full-path patterns.
     const auto basename = QStringView(path).mid(path.lastIndexOf(u'/') + 1);
     const auto &namePatterns = filetype == ItemTypeDirectory ? _bnameTraversalRegexDir : _bnameTraversalRegexFile;
-    const auto nameMatch = matchPatterns(namePatterns, basename);
-    if (nameMatch != CSYNC_NOT_EXCLUDED || !checkFullPath) {
+    if (const auto nameMatch = matchPatterns(namePatterns, basename); nameMatch != CSYNC_NOT_EXCLUDED || !checkFullPath) {
         return nameMatch;
     }
     const auto &pathPatterns = filetype == ItemTypeDirectory ? _fullTraversalRegexDir : _fullTraversalRegexFile;
