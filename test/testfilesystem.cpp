@@ -202,6 +202,29 @@ private Q_SLOTS:
         QVERIFY(pathExists(destinationPath));
     }
 
+    // Regression for issue #6915: Explorer ignores the custom icon of a folder without the read-only attribute
+    void testCustomizedFolderKeepsReadOnlyAttribute()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        const auto folderPath = tempDir.filePath(u"customized"_s);
+        QVERIFY(QDir{}.mkdir(folderPath));
+        QFile desktopIni{folderPath + u"/desktop.ini"_s};
+        QVERIFY(desktopIni.open(QFile::WriteOnly));
+        desktopIni.close();
+
+        const auto longPath = FileSystem::longWinPath(folderPath);
+        const auto rawPath = reinterpret_cast<const wchar_t *>(longPath.utf16());
+        QVERIFY(SetFileAttributesW(rawPath, FILE_ATTRIBUTE_READONLY));
+
+        QVERIFY(FileSystem::setFolderPermissions(folderPath, FileSystem::FolderPermissions::ReadWrite));
+        QVERIFY(GetFileAttributesW(rawPath) & FILE_ATTRIBUTE_READONLY);
+
+        QVERIFY(FileSystem::removeRecursively(folderPath));
+        QVERIFY(!QFileInfo::exists(folderPath));
+    }
+
     void testAclWithManyDeniedAces()
     {
         // Regression from client versions < 4.0.2; see GH issue nextcloud/desktop#8860
