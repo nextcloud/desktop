@@ -58,6 +58,50 @@ private Q_SLOTS:
         _accountState = nullptr;
     }
 
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    void fileProviderExclusionIsKeyedByItem()
+    {
+        const auto account = _accountState->account();
+        const auto domainIdentifier = u"test-file-provider-domain"_s;
+        account->setFileProviderDomainIdentifier(domainIdentifier);
+
+        auto user = UserModel::instance()->findUserForAccount(_accountState);
+        QVERIFY(user);
+        auto activityModel = user->getActivityModel();
+        const auto reason = u"Symbolic links cannot be synchronized and stay on this Mac."_s;
+        const auto fileName = u"tool"_s;
+        const auto firstItem = u"__fp/fs/fileID(100)"_s;
+        const auto secondItem = u"__fp/fs/fileID(101)"_s;
+        const auto previousCount = activityModel->errorsList().size();
+
+        user->slotFileProviderItemExcludedFromSync(u"unknown-domain"_s, u"/Scripts/tool"_s, fileName, reason, firstItem);
+        QCOMPARE(activityModel->errorsList().size(), previousCount);
+        user->slotFileProviderItemExcludedFromSync(domainIdentifier, u"/Scripts/tool"_s, fileName, reason, firstItem);
+        user->slotFileProviderItemExcludedFromSync(domainIdentifier, u"/Scripts/tool"_s, fileName, reason, firstItem);
+        QCOMPARE(activityModel->errorsList().size(), previousCount + 1);
+        user->slotFileProviderItemExcludedFromSync(domainIdentifier, u"/Other/tool"_s, fileName, reason, secondItem);
+        const auto initialErrors = activityModel->errorsList();
+        QCOMPARE(initialErrors.size(), previousCount + 2);
+        QVERIFY(initialErrors.at(0)._subject.contains(u"Other/tool"_s));
+        QVERIFY(initialErrors.at(1)._subject.contains(u"Scripts/tool"_s));
+
+        user->slotFileProviderItemExcludedFromSync(domainIdentifier, u"/Moved/tool"_s, fileName, reason, firstItem);
+        const auto errors = activityModel->errorsList();
+        QCOMPARE(errors.size(), previousCount + 2);
+        QCOMPARE(errors.at(0)._message, reason);
+        QCOMPARE(errors.at(0)._id, initialErrors.at(1)._id);
+        QVERIFY(errors.at(0)._subject.contains(u"Moved/tool"_s));
+        QVERIFY(errors.at(1)._subject.contains(u"Other/tool"_s));
+        QCOMPARE(errors.at(0)._syncFileItemStatus, SyncFileItem::FileIgnored);
+        const auto modelIndex = UserModel::instance()->index(0);
+        QVERIFY(UserModel::instance()->data(modelIndex, UserModel::AccountAlertRole).toMap().isEmpty());
+
+        activityModel->removeActivityFromActivityList(errors.at(0));
+        activityModel->removeActivityFromActivityList(errors.at(1));
+        account->setFileProviderDomainIdentifier({});
+    }
+#endif
+
     void ignoredFileItemDoesNotRaiseAccountAlert()
     {
         auto user = UserModel::instance()->findUserForAccount(_accountState);

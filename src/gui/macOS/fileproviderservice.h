@@ -117,7 +117,7 @@ Q_SIGNALS:
      * @param fileName The display name of the item.
      * @param reason A localized, human-readable explanation of why the item was excluded. Already translated by the extension.
      */
-    void itemExcludedFromSync(const QString &domainIdentifier, const QString &relativePath, const QString &fileName, const QString &reason);
+    void itemExcludedFromSync(const QString &domainIdentifier, const QString &relativePath, const QString &fileName, const QString &reason, const QString &itemIdentifier);
 
     /**
      * @brief Emitted when a file provider extension reports a single item it refused to upload because of insufficient server-side quota.

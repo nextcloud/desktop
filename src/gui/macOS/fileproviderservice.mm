@@ -133,11 +133,13 @@ Q_LOGGING_CATEGORY(lcMacFileProviderService, "nextcloud.gui.macfileproviderservi
                           fileName:(NSString *)fileName
                             reason:(NSString *)reason
                forDomainIdentifier:(NSString *)domainIdentifier
+                    itemIdentifier:(NSString *)itemIdentifier
 {
     const auto qDomainIdentifier = QString::fromNSString(domainIdentifier);
     const auto qRelativePath = QString::fromNSString(relativePath);
     const auto qFileName = QString::fromNSString(fileName);
     const auto qReason = QString::fromNSString(reason);
+    const auto qItemIdentifier = itemIdentifier ? QString::fromNSString(itemIdentifier) : QString{};
 
     qCInfo(OCC::lcMacFileProviderService) << "File provider extension reported item excluded from sync:"
                                           << qFileName
@@ -149,7 +151,8 @@ Q_LOGGING_CATEGORY(lcMacFileProviderService, "nextcloud.gui.macfileproviderservi
                               Q_ARG(QString, qDomainIdentifier),
                               Q_ARG(QString, qRelativePath),
                               Q_ARG(QString, qFileName),
-                              Q_ARG(QString, qReason));
+                              Q_ARG(QString, qReason),
+                              Q_ARG(QString, qItemIdentifier));
 }
 
 - (void)reportInsufficientQuotaForItem:(NSString *)relativePath
