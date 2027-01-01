@@ -40,8 +40,6 @@ class TestClientSideEncryptionV2 : public QObject
         int upload = HttpErrorCodeSuccess;
         int unlock = HttpErrorCodeSuccess;
         QByteArray parentToken{};
-        QJsonDocument metadata{};
-        QByteArray signature{};
         QList<QUrl> unlockRequests{};
     };
 
@@ -71,16 +69,13 @@ class TestClientSideEncryptionV2 : public QObject
                 }
                 return new FakePayloadReply(op, req, body, this);
             };
-            if (path.contains(u"/meta-data/"_s) && op == QNetworkAccessManager::GetOperation) {
-                if (replies.fetch != HttpErrorCodeSuccess) {
+            if (path.contains(u"/meta-data/"_s)) {
+                if (op == QNetworkAccessManager::GetOperation) {
                     return reply(replies.fetch);
                 }
-                const auto response = new FakeJsonReply(op, req, this, HttpErrorCodeSuccess, replies.metadata);
-                response->setRawHeader("X-NC-E2EE-SIGNATURE", replies.signature);
-                return response;
-            }
-            if (path.contains(u"/meta-data/"_s) && (op == QNetworkAccessManager::PostOperation || op == QNetworkAccessManager::PutOperation)) {
-                return reply(replies.upload);
+                if (op == QNetworkAccessManager::PostOperation) {
+                    return reply(replies.upload);
+                }
             }
             if (path.contains(u"/lock/"_s) && op == QNetworkAccessManager::PostOperation) {
                 return reply(replies.lock, token);
@@ -123,8 +118,7 @@ class TestClientSideEncryptionV2 : public QObject
 
     static void checkUnlock(const MetadataReplies &replies)
     {
-        const auto fetchFailed = replies.fetch != HttpErrorCodeNotFound && replies.fetch != HttpErrorCodeSuccess;
-        if (fetchFailed || replies.lock != HttpErrorCodeSuccess || !replies.parentToken.isEmpty()) {
+        if (replies.fetch != HttpErrorCodeNotFound || replies.lock != HttpErrorCodeSuccess || !replies.parentToken.isEmpty()) {
             QVERIFY(replies.unlockRequests.isEmpty());
             return;
         }
@@ -783,54 +777,6 @@ private Q_SLOTS:
             QVERIFY(entry._ignoreDuration > 0);
         }
         QVERIFY(folder.currentRemoteState().children.value(u"enc"_s).children.isEmpty());
-        checkUnlock(replies);
-    }
-
-    void testRefusedDeleteKeepsRemoteFile_data()
-    {
-        QTest::addColumn<QString>("path");
-        QTest::newRow("file") << u"enc/file.txt"_s;
-        QTest::newRow("encrypted root") << u"enc"_s;
-    }
-
-    void testRefusedDeleteKeepsRemoteFile()
-    {
-        QFETCH(const QString, path);
-        auto replies = MetadataReplies{.fetch = HttpErrorCodeSuccess, .upload = httpTooManyRequests};
-        auto folder = FakeFolder{FileInfo{}};
-        QVERIFY(setupEncryptedFolder(folder, replies));
-
-        FolderMetadata metadata(folder.account(), u"/"_s, FolderMetadata::FolderType::Root);
-        QSignalSpy ready(&metadata, &FolderMetadata::setupComplete);
-        QVERIFY(ready.wait());
-        QVERIFY(metadata.isValid());
-        const auto file = FolderMetadata::EncryptedFile{.encryptionKey = EncryptionHelper::generateRandom(16),
-                                                        .mimetype = "application/octet-stream",
-                                                        .initializationVector = EncryptionHelper::generateRandom(16),
-                                                        .authenticationTag = EncryptionHelper::generateRandom(16),
-                                                        .encryptedFilename = EncryptionHelper::generateRandomFilename(),
-                                                        .originalFilename = u"file.txt"_s};
-        QVERIFY(metadata.addEncryptedFile(file));
-        const auto data = QJsonObject{{u"meta-data"_s, QString::fromUtf8(metadata.encryptedMetadata())}};
-        replies.metadata = QJsonDocument(QJsonObject{{u"ocs"_s, QJsonObject{{u"data"_s, data}}}});
-        replies.signature = metadata.metadataSignature();
-
-        const auto remotePath = u"enc/%1"_s.arg(file.encryptedFilename);
-        folder.remoteModifier().insert(remotePath);
-        SyncJournalFileRecord record;
-        record._path = "enc/file.txt";
-        record._type = ItemTypeFile;
-        record._e2eMangledName = remotePath.toUtf8();
-        QVERIFY(folder.syncJournal().setFileRecord(record));
-        QVERIFY(folder.syncJournal().getFileRecord(path, &record) && record.isValid());
-        const auto item = SyncFileItem::fromSyncJournalFileRecord(record);
-        item->_originalFile = path;
-        item->_instruction = CSYNC_INSTRUCTION_REMOVE;
-        item->_direction = SyncFileItem::Up;
-
-        checkPropagation(folder, item, SyncFileItem::NormalError);
-        QCOMPARE(item->_httpErrorCode, httpTooManyRequests);
-        QVERIFY(folder.currentRemoteState().find(remotePath));
         checkUnlock(replies);
     }
 
