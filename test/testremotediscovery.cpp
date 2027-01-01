@@ -219,19 +219,20 @@ private Q_SLOTS:
     void testEncryptedFolderMetadataError_data()
     {
         QTest::addColumn<int>("metadataHttpCode");
-        QTest::addColumn<bool>("folderSkipped");
+        QTest::addColumn<QString>("encryptedFolder");
 
-        QTest::newRow("429 rate limited") << 429 << true;
-        QTest::newRow("423 locked") << 423 << true;
-        QTest::newRow("500 server error") << 500 << true;
-        QTest::newRow("404 no metadata yet") << 404 << false;
+        QTest::newRow("429 rate limited") << 429 << u"B"_s;
+        QTest::newRow("423 locked") << 423 << u"B"_s;
+        QTest::newRow("500 server error") << 500 << u"B"_s;
+        QTest::newRow("404 no metadata yet") << 404 << u"B"_s;
+        QTest::newRow("429 new nested folder") << 429 << u"B/z2"_s;
     }
 
     // An encrypted folder whose metadata cannot be fetched must not be synced with its mangled listing.
     void testEncryptedFolderMetadataError()
     {
         QFETCH(int, metadataHttpCode);
-        QFETCH(bool, folderSkipped);
+        QFETCH(QString, encryptedFolder);
 
         auto fakeFolder = FakeFolder{FileInfo::A12_B12_C12_S12()};
         fakeFolder.account()->setCapabilities(QVariantMap{
@@ -243,9 +244,11 @@ private Q_SLOTS:
 
         auto metadataRequests = 0;
         fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
-            // The folder becomes encrypted between the parent listing and its own PROPFIND.
-            if (req.attribute(QNetworkRequest::CustomVerbAttribute).toString() == u"PROPFIND"_s && getFilePathFromUrl(req.url()) == u"B"_s) {
-                fakeFolder.remoteModifier().setE2EE(u"B"_s, true);
+            // Report encryption only in the folder's own listing, keeping the server ETags unchanged.
+            if (req.attribute(QNetworkRequest::CustomVerbAttribute).toString() == u"PROPFIND"_s && getFilePathFromUrl(req.url()) == encryptedFolder) {
+                auto listing = fakeFolder.currentRemoteState();
+                listing.find(encryptedFolder)->isEncrypted = true;
+                return new FakePropfindReply(listing, op, req, this);
             }
             if (op == QNetworkAccessManager::GetOperation && req.url().path().contains(u"/end_to_end_encryption/api/v2/meta-data/"_s)) {
                 ++metadataRequests;
@@ -256,20 +259,22 @@ private Q_SLOTS:
 
         ItemCompletedSpy completeSpy(fakeFolder);
         QVERIFY(fakeFolder.syncOnce());
-        QVERIFY(metadataRequests > 0);
+        QCOMPARE(metadataRequests, 1);
+        QVERIFY(fakeFolder.currentLocalState().find(u"A/z2"_s));
 
-        const auto folderItem = completeSpy.findItem(u"B"_s);
-        if (folderSkipped) {
+        const auto folderItem = completeSpy.findItem(encryptedFolder);
+        if (metadataHttpCode == 404) {
+            QVERIFY(folderItem->_errorString.isEmpty());
+        } else {
             QCOMPARE(folderItem->_instruction, CSYNC_INSTRUCTION_IGNORE);
             QVERIFY(folderItem->_errorString.contains(u"encryption metadata"_s));
             QCOMPARE(fakeFolder.currentLocalState().children[u"B"_s], oldLocalB);
-        } else {
-            QVERIFY(folderItem->_errorString.isEmpty());
-            QVERIFY(fakeFolder.currentLocalState().find(u"B/z2"_s));
-        }
 
-        // The rest of the sync is not affected.
-        QVERIFY(fakeFolder.currentLocalState().find(u"A/z2"_s));
+            metadataHttpCode = 404;
+            QVERIFY(fakeFolder.syncOnce());
+            QCOMPARE(metadataRequests, 2);
+        }
+        QVERIFY(fakeFolder.currentLocalState().find(u"B/z2"_s));
     }
 
     void testQuotaReportedAsDouble()
