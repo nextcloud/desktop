@@ -149,6 +149,8 @@ public:
      * That means for 'foo/bar/file' only ('foo/bar/file', 'file') is checked
      * against the exclude patterns.
      *
+     * Folder-specific patterns apply in addition to parent and global patterns.
+     *
      * @param Path is folder-relative, should not start with a /.
      *
      * Note that this only matches patterns. It does not check whether the file
