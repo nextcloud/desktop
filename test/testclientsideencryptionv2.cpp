@@ -101,6 +101,7 @@ class TestClientSideEncryptionV2 : public QObject
 
     static void checkPropagation(FakeFolder &folder, const SyncFileItemPtr &item, SyncFileItem::Status expected)
     {
+        item->_modtime = FileSystem::getModTime(folder.localPath() + item->_file);
         QSet<QString> bulkUploadBlackList;
         OwncloudPropagator propagator(folder.account(), folder.localPath(), u"/"_s, &folder.syncJournal(), bulkUploadBlackList);
         QSignalSpy finished(&propagator, &OwncloudPropagator::finished);
@@ -746,7 +747,6 @@ private Q_SLOTS:
                 folder.localModifier().insert(path);
             }
         }
-        item->_modtime = FileSystem::getModTime(folder.localPath() + path);
         const auto refused = expectedCode != HttpErrorCodeNone;
         checkPropagation(folder, item, refused ? SyncFileItem::NormalError : SyncFileItem::FatalError);
         QCOMPARE(item->_httpErrorCode, expectedCode);
