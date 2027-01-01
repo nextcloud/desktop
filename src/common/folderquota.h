@@ -19,18 +19,12 @@ namespace OCC {
  *                -2: Unknown free space
  *                -3: Unlimited free space.
  */
-struct FolderQuota
-{
+struct FolderQuota {
     int64_t bytesUsed = -1;
     int64_t bytesAvailable = -1;
-    enum ServerEntry {
-        Invalid = 0,
-        Valid
-    };
     static constexpr char availableBytesC[] = "quota-available-bytes";
     static constexpr char usedBytesC[] = "quota-used-bytes";
 };
-
 }
 
 #endif // FOLDERQUOTA_H
