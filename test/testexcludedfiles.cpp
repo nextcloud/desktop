@@ -831,7 +831,7 @@ private Q_SLOTS:
         QFETCH(const ItemType, type);
         QFETCH(const CSYNC_EXCLUDE_TYPE, expected);
 
-        QTemporaryDir root;
+        const QTemporaryDir root;
         QVERIFY(root.isValid());
         const auto parent = root.filePath(u"parent/"_s);
         auto excludes = ExcludedFiles(root.path() + u'/');
