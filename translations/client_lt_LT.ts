@@ -2268,32 +2268,32 @@ Vienintelis virtualių failų palaikymo išjungimo privalumas yra tai, kad vėl 
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="398"/>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="734"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="732"/>
         <source>Local file changed during sync.</source>
         <translation>Failas kompiuteryje sinchronizavimo metu buvo pakeistas.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="508"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="506"/>
         <source>Network error: %1</source>
         <translation>Tinklo klaida: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="554"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="552"/>
         <source>Error updating metadata: %1</source>
         <translation>Klaida atnaujinant metaduomenis: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="557"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="555"/>
         <source>The file %1 is currently in use</source>
         <translation>Failas %1 šiuo metu yra naudojamas</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="716"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="714"/>
         <source>The local file was removed during sync.</source>
         <translation>Vietinis failas sinchronizavimo metu buvo pašalintas.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="764"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="765"/>
         <source>Restoration failed: %1</source>
         <translation>Atkūrimas nepavyko: %1</translation>
     </message>
@@ -3232,7 +3232,7 @@ Tai reiškia, kad sinchronizacijos klientas gali iš karto neįkelti lokalių pa
         <translation>Virtualaus failo atsisiuntimas nepavyko. Kodas „%1“, būsena „%2“ ir klaidos pranešimas „%3“</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1820"/>
+        <location filename="../src/gui/folder.cpp" line="1823"/>
         <source>A large number of files in the server have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by uploading from &apos;%1&apos; folder to the server.</source>
@@ -3241,7 +3241,7 @@ Patvirtinkite, jei norite tęsti šiuos trynimus.
 Arba galite atkurti visus ištrintus failus įkeldami juos iš aplanko „%1“ į serverį.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1821"/>
+        <location filename="../src/gui/folder.cpp" line="1824"/>
         <source>A large number of files in your local '%1' folder have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by downloading them from the server.</source>
@@ -3250,22 +3250,22 @@ Patvirtinkite, ar norite tęsti šiuos trynimus.
 Arba galite atkurti visus ištrintus failus atsisiųsdami juos iš serverio.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1822"/>
+        <location filename="../src/gui/folder.cpp" line="1825"/>
         <source>Remove all files?</source>
         <translation>Pašalinti visus failus?</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1826"/>
+        <location filename="../src/gui/folder.cpp" line="1829"/>
         <source>Proceed with Deletion</source>
         <translation>Tęsti ištrynimą</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files to Server</source>
         <translation>Atkurti failus į serverį</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files from Server</source>
         <translation>Atkurti failus iš serverio</translation>
     </message>
@@ -3646,7 +3646,7 @@ Pažengusiems vartotojams: ši problema gali būti susijusi su keliais sinchroni
 <context>
     <name>OCC::FolderWatcher</name>
     <message>
-        <location filename="../src/gui/folderwatcher.cpp" line="176"/>
+        <location filename="../src/gui/folderwatcher.cpp" line="186"/>
         <source>The watcher did not receive a test notification.</source>
         <translation>Stebėtojas negavo bandymo pranešimo.</translation>
     </message>
@@ -3654,7 +3654,7 @@ Pažengusiems vartotojams: ši problema gali būti susijusi su keliais sinchroni
 <context>
     <name>OCC::FolderWatcherPrivate</name>
     <message>
-        <location filename="../src/gui/folderwatcher_linux.cpp" line="81"/>
+        <location filename="../src/gui/folderwatcher_linux.cpp" line="85"/>
         <source>This problem usually happens when the inotify watches are exhausted. Check the FAQ for details.</source>
         <translation>Ši problema dažniausiai nutinka, kai sutrinka „inotify“ laikrodžiai. Norėdami gauti daugiau informacijos, žiūrėkite DUK.</translation>
     </message>
@@ -5442,60 +5442,60 @@ Versijos negalima iškart pakeisti į senesnę: norint pereiti iš stabilios ver
 <context>
     <name>OCC::PropagateUploadFileCommon</name>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="289"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="288"/>
         <source>File %1 cannot be uploaded because another file with the same name, differing only in case, exists</source>
         <translation>Failo %1 įkelti nepavyko, nes yra kitas failas, besiskiriantis didžiosiomis ir mažosiomis raidėmis</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="344"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="420"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="433"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="343"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="419"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="432"/>
         <source>File %1 has invalid modification time. Do not upload to the server.</source>
         <translation>%1 failo pakeitimo laikas yra negaliojantis. Nekelkite į serverį.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="443"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="442"/>
         <source>Local file changed during syncing. It will be resumed.</source>
         <translation>Vietinis failas sinchronizavimo metu buvo pakeistas. Bus tęsiama.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="470"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="469"/>
         <source>Local file changed during sync.</source>
         <translation>Vietinis failas sinchronizavimo metu buvo pakeistas.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="480"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="484"/>
         <source>Failed to unlock encrypted folder.</source>
         <translation>Nepavyko atrakinti šifruoto aplanko.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="768"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="772"/>
         <source>Unable to upload an item with invalid characters</source>
         <translation>Nepavyko įkelti elemento, kuriame yra neteisingų simbolių</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="862"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="866"/>
         <source>Error updating metadata: %1</source>
         <translation>Klaida atnaujinant metaduomenis: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="865"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="869"/>
         <source>The file %1 is currently in use</source>
         <translation>Šiuo metu failas %1 yra naudojamas</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="300"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="762"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="299"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="766"/>
         <source>Upload of %1 exceeds the quota for the folder</source>
         <translation>%1 įkėlimui reikalinga vieta viršija aplankui skirtą kvotą</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="254"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="253"/>
         <source>Failed to upload encrypted file.</source>
         <translation>Nepavyko įkelti šifruoto failo.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="417"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="416"/>
         <source>File Removed (start upload) %1</source>
         <translation>Failas pašalintas (pradėkite įkėlimą) %1</translation>
     </message>
@@ -5534,13 +5534,13 @@ Versijos negalima iškart pakeisti į senesnę: norint pereiti iš stabilios ver
         <translation>Trūksta failo ID iš serverio</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="553"/>
         <source>Folder is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>Aplankas serveryje yra neprieinamas.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="555"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
         <source>File is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>Failas serveryje yra neprieinamas.</translation>
