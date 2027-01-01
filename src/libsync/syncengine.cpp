@@ -751,7 +751,6 @@ void SyncEngine::startSync()
             pinState,
             path,
             singleItemDiscoveryOptions().discoveryDirItem,
-            {},
             localQueryMode,
             _discoveryPhase.get()
         );

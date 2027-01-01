@@ -107,7 +107,6 @@ public:
                                  PinState basePinState,
                                  const PathTuple &path,
                                  const SyncFileItemPtr &dirItem,
-                                 const SyncFileItemPtr &parentDirItem,
                                  QueryMode queryLocal,
                                  QObject *parent);
 
@@ -126,7 +125,6 @@ public:
     }
 
     SyncFileItemPtr _dirItem;
-    SyncFileItemPtr _dirParentItem;
 
 private:
     struct Entries

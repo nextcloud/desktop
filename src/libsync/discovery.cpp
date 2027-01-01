@@ -59,7 +59,6 @@ ProcessDirectoryJob::ProcessDirectoryJob(const PathTuple &path,
                                          ProcessDirectoryJob *parent)
     : QObject(parent)
     , _dirItem(dirItem)
-    , _dirParentItem(parent->_dirItem)
     , _queryServer(queryServer)
     , _queryLocal(queryLocal)
     , _discoveryData(parent->_discoveryData)
@@ -73,12 +72,10 @@ ProcessDirectoryJob::ProcessDirectoryJob(DiscoveryPhase *data,
                                          PinState basePinState,
                                          const PathTuple &path,
                                          const SyncFileItemPtr &dirItem,
-                                         const SyncFileItemPtr &parentDirItem,
                                          QueryMode queryLocal,
                                          QObject *parent)
     : QObject(parent)
     , _dirItem(dirItem)
-    , _dirParentItem(parentDirItem)
     , _queryLocal(queryLocal)
     , _discoveryData(data)
     , _currentFolder(path)
@@ -1285,14 +1282,6 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
     qCDebug(lcDisco) << "File" << item->_file << "- servermodified:" << serverModified
                      << "noServerEntry:" << noServerEntry
                      << "type:" << item->_type;
-
-    if (serverEntry.isValid()) {
-        item->_folderQuota.bytesUsed = serverEntry.folderQuota.bytesUsed;
-        item->_folderQuota.bytesAvailable = serverEntry.folderQuota.bytesAvailable;
-    } else if (_queryServer == ParentNotChanged && dbEntry.isValid()) {
-        item->_folderQuota.bytesUsed = dbEntry._folderQuota.bytesUsed;
-        item->_folderQuota.bytesAvailable = dbEntry._folderQuota.bytesAvailable;
-    }
 
     // Decay server modifications to UPDATE_METADATA if the local virtual exists
     bool hasLocalVirtual = localEntry.isVirtualFile || (_queryLocal == ParentNotChanged && dbEntry.isVirtualFile());
@@ -2546,8 +2535,7 @@ void ProcessDirectoryJob::setFolderQuota(const FolderQuota &folderQuota)
     qCDebug(lcDisco) << "Setting quota for folder" << _discoveryData->_localDir + _currentFolder._local
                      << "bytes used:" << folderQuota.bytesUsed
                      << "bytes available:" << folderQuota.bytesAvailable;
-    _folderQuota.bytesUsed = folderQuota.bytesUsed;
-    _folderQuota.bytesAvailable = folderQuota.bytesAvailable;
+    _folderQuota = folderQuota;
 
     if (_currentFolder._original.isEmpty()) {
         Q_EMIT updatedRootFolderQuota(_folderQuota.bytesUsed, _folderQuota.bytesAvailable);
