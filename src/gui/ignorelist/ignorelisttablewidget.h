@@ -9,10 +9,12 @@
 
 class QAbstractButton;
 
-namespace OCC {
+namespace OCC
+{
 
-namespace Ui {
-    class IgnoreListTableWidget;
+namespace Ui
+{
+class IgnoreListTableWidget;
 }
 
 class IgnoreListTableWidget : public QWidget
@@ -36,8 +38,6 @@ private Q_SLOTS:
     void slotAddPattern();
 
 private:
-    void setupTableReadOnlyItems();
-    QString readOnlyTooltip;
     Ui::IgnoreListTableWidget *ui;
 };
 } // namespace OCC

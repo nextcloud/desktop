@@ -12,10 +12,12 @@
 class QListWidgetItem;
 class QAbstractButton;
 
-namespace OCC {
+namespace OCC
+{
 
-namespace Ui {
-    class IgnoreListEditor;
+namespace Ui
+{
+class IgnoreListEditor;
 }
 
 /**
@@ -33,12 +35,15 @@ public:
     static IgnoreListEditor *openEditor(QWidget *parent, const QString &folderPath = {});
     bool ignoreHiddenFiles();
 
+protected:
+    bool event(QEvent *event) override;
+
 private Q_SLOTS:
     void slotRestoreDefaults(QAbstractButton *button);
 
 private:
+    void updatePanelStyle();
     void setupTableReadOnlyItems();
-    QString readOnlyTooltip;
     Ui::IgnoreListEditor *ui;
 };
 

@@ -47,8 +47,6 @@ set(client_UI_SRCS
     generalsettings.ui
     infosettings.ui
     legalnotice.ui
-    ignorelisteditor.ui
-    ignorelisttablewidget.ui
     networksettings.ui
     sslerrordialog.ui
     passwordinputdialog.ui
@@ -118,10 +116,6 @@ set(client_SRCS
     infosettings.cpp
     legalnotice.h
     legalnotice.cpp
-    ignorelisteditor.h
-    ignorelisteditor.cpp
-    ignorelisttablewidget.h
-    ignorelisttablewidget.cpp
     lockwatcher.h
     lockwatcher.cpp
     networkinformation.h
@@ -668,6 +662,7 @@ if(KF6DBusAddons_FOUND)
     target_link_libraries(nextcloudCore PUBLIC KF6::DBusAddons)
 endif()
 
+add_subdirectory(ignorelist)
 add_subdirectory(socketapi)
 
 # skip unity inclusion for files which cause problems with a CMake unity build
