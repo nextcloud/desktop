@@ -1709,6 +1709,9 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
     if (isE2eeMove) {
         qCDebug(lcDisco) << "requesting permanent deletion for" << originalPath;
         _discoveryData->_permanentDeletionRequests.insert(originalPath);
+        if (!isE2eeMoveOnlineOnlyItemWithCfApi) {
+            item->_wantsSpecificActions = SyncFileItem::SynchronizationOptions::E2eeMoveDestination;
+        }
     }
 
     if (isE2eeMoveOnlineOnlyItemWithCfApi) {

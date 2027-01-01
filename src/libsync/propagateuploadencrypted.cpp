@@ -49,7 +49,7 @@ void PropagateUploadEncrypted::start()
     if (!_propagator->_journal->getRootE2eFolderRecord(Utility::fullRemotePathToRemoteSyncRootRelative(_remoteParentAbsolutePath, _propagator->remotePath()),
                                                        &rec)
         || !rec.isValid()) {
-        Q_EMIT error(HttpErrorCodeNone);
+        Q_EMIT error();
         return;
     }
     _encryptedFolderMetadataHandler.reset(new EncryptedFolderMetadataHandler(_propagator->account(),
@@ -95,7 +95,7 @@ void PropagateUploadEncrypted::slotFetchMetadataJobFinished(int statusCode, cons
 
     if (!_encryptedFolderMetadataHandler->folderMetadata() || !_encryptedFolderMetadataHandler->folderMetadata()->isValid()) {
         qCWarning(lcPropagateUploadEncrypted()) << "There was an error encrypting the file, aborting upload. Invalid metadata.";
-        Q_EMIT error(HttpErrorCodeNone);
+        Q_EMIT error();
         return;
     }
 
@@ -153,7 +153,7 @@ void PropagateUploadEncrypted::slotFetchMetadataJobFinished(int statusCode, cons
 
         if (!encryptionResult) {
             qCWarning(lcPropagateUploadEncrypted()) << "There was an error encrypting the file, aborting upload.";
-            Q_EMIT error(HttpErrorCodeNone);
+            Q_EMIT error();
             return;
         }
 
@@ -165,7 +165,7 @@ void PropagateUploadEncrypted::slotFetchMetadataJobFinished(int statusCode, cons
 
     if (!metadata->addEncryptedFile(encryptedFile)) {
         qCWarning(lcPropagateUploadEncrypted()) << "There was an error encrypting the file, aborting upload. Invalid metadata file name.";
-        Q_EMIT error(HttpErrorCodeNone);
+        Q_EMIT error();
         return;
     }
 

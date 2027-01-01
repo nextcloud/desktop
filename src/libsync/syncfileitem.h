@@ -43,6 +43,7 @@ public:
         NormalSynchronization,
         WantsPermanentDeletion,
         MoveToClientTrashBin,
+        E2eeMoveDestination,
     };
     Q_ENUM(SynchronizationOptions)
 

@@ -91,9 +91,6 @@ private Q_SLOTS:
     void slotUploadMetadataSuccess(const QByteArray &folderId);
     void slotUploadMetadataError(const QByteArray &folderId, int httpReturnCode);
 
-    void slotEmitUploadSuccess();
-    void slotEmitUploadError();
-
 public: Q_SIGNALS:
     void fetchFinished(int code, const QString &message = {});
     void uploadFinished(int code, const QString &message = {});
@@ -110,8 +107,6 @@ private:
     QSharedPointer<FolderMetadata> _folderMetadata;
 
     RootEncryptedFolderInfo _rootEncryptedFolderInfo;
-
-    int _uploadErrorCode = 200;
 
     FetchMode _fetchMode = FetchMode::NonEmptyMetadata;
     bool _isFolderLocked = false;

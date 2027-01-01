@@ -17,6 +17,7 @@
 
 #include "clientsideencryption.h"
 #include "encryptedfoldermetadatahandler.h"
+#include "networkjobs.h"
 #include "owncloudpropagator.h"
 
 namespace OCC {
@@ -55,8 +56,7 @@ private Q_SLOTS:
 Q_SIGNALS:
     // Emitted after the file is encrypted and everything is setup.
     void finalized(const QString& path, const QString& filename, quint64 size);
-    // Metadata jobs report a nonpositive status for a local failure or a missing reply.
-    void error(int httpErrorCode);
+    void error(int httpErrorCode = HttpErrorCodeNone);
     void folderUnlocked(const QByteArray &folderId, int httpStatus);
 
 private:
