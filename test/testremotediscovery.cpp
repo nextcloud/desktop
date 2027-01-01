@@ -66,6 +66,23 @@ class TestRemoteDiscovery : public QObject
 
     static constexpr auto listingFileCount = 1000;
 
+    static void checkEncryptedListing(FakeFolder &folder, const QString &encryptedFolder, const int metadataHttpCode)
+    {
+        const auto oldLocalB = folder.currentLocalState().children[u"B"_s];
+        const ItemCompletedSpy completeSpy(folder);
+        QVERIFY(folder.syncOnce());
+        QVERIFY(folder.currentLocalState().find(u"A/z2"_s));
+
+        const auto folderItem = completeSpy.findItem(encryptedFolder);
+        if (metadataHttpCode == 404) {
+            QVERIFY(folderItem->_errorString.isEmpty());
+            return;
+        }
+        QCOMPARE(folderItem->_instruction, CSYNC_INSTRUCTION_IGNORE);
+        QVERIFY(folderItem->_errorString.contains(u"encryption metadata"_s));
+        QCOMPARE(folder.currentLocalState().children[u"B"_s], oldLocalB);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -232,7 +249,7 @@ private Q_SLOTS:
     void testEncryptedFolderMetadataError()
     {
         QFETCH(int, metadataHttpCode);
-        QFETCH(QString, encryptedFolder);
+        QFETCH(const QString, encryptedFolder);
 
         auto fakeFolder = FakeFolder{FileInfo::A12_B12_C12_S12()};
         fakeFolder.account()->setCapabilities(QVariantMap{
@@ -240,7 +257,6 @@ private Q_SLOTS:
         });
         fakeFolder.remoteModifier().mkdir(u"B/z2"_s);
         fakeFolder.remoteModifier().insert(u"A/z2"_s);
-        const auto oldLocalB = fakeFolder.currentLocalState().children[u"B"_s];
 
         auto metadataRequests = 0;
         fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
@@ -257,19 +273,9 @@ private Q_SLOTS:
             return nullptr;
         });
 
-        ItemCompletedSpy completeSpy(fakeFolder);
-        QVERIFY(fakeFolder.syncOnce());
+        checkEncryptedListing(fakeFolder, encryptedFolder, metadataHttpCode);
         QCOMPARE(metadataRequests, 1);
-        QVERIFY(fakeFolder.currentLocalState().find(u"A/z2"_s));
-
-        const auto folderItem = completeSpy.findItem(encryptedFolder);
-        if (metadataHttpCode == 404) {
-            QVERIFY(folderItem->_errorString.isEmpty());
-        } else {
-            QCOMPARE(folderItem->_instruction, CSYNC_INSTRUCTION_IGNORE);
-            QVERIFY(folderItem->_errorString.contains(u"encryption metadata"_s));
-            QCOMPARE(fakeFolder.currentLocalState().children[u"B"_s], oldLocalB);
-
+        if (metadataHttpCode != 404) {
             metadataHttpCode = 404;
             QVERIFY(fakeFolder.syncOnce());
             QCOMPARE(metadataRequests, 2);
