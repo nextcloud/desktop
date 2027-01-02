@@ -421,6 +421,26 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(windowGuard.isNull(), 5000);
     }
 
+    void removingTheAccountClosesItsWindow()
+    {
+        const auto account = AccountManager::createAccount();
+        account->setUrl(QUrl(u"http://cloud.example"_s));
+        const auto networkAccessManager = new FakeQNAM({});
+        networkAccessManager->setOverride([networkAccessManager](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) {
+            return new FakeHangingReply(operation, request, networkAccessManager);
+        });
+        const auto credentials = new TestWebFlowCredentials(networkAccessManager);
+        account->setCredentials(credentials);
+        const auto accountState = AccountManager::instance()->addAccount(account);
+        credentials->askFromUser();
+        const auto window = QPointer<QQuickWindow>(findBrowserReAuthWindow());
+        QVERIFY(window);
+
+        AccountManager::instance()->deleteAccount(accountState);
+
+        QTRY_VERIFY(!window);
+    }
+
     void exposesAuthenticationErrorsToQml()
     {
         const auto account = AccountManager::createAccount();

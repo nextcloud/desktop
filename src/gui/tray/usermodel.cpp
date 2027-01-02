@@ -2024,6 +2024,7 @@ UserModel::UserModel(QObject *parent)
         this, &UserModel::addAccsToUserList);
     connect(AccountManager::instance(), &AccountManager::accountListInitialized,
         this, &UserModel::setInitialUser);
+    connect(AccountManager::instance(), &AccountManager::accountSyncConnectionRemoved, this, &UserModel::removeUser);
 }
 
 void UserModel::buildUserList()
@@ -2285,11 +2286,13 @@ void UserModel::removeAccount(const int id)
         return;
     }
 
+    // Another account can lose its row while the question is open.
+    const auto user = _users[id];
     QMessageBox messageBox(QMessageBox::Question,
                            tr("Confirm Account Removal"),
                            tr("<p>Do you really want to remove the connection to the account <i>%1</i>?</p>"
                               "<p><b>Note:</b> This will <b>not</b> delete any files.</p>")
-                               .arg(Utility::escape(_users[id]->name())),
+                               .arg(Utility::escape(user->name())),
                            QMessageBox::NoButton);
     const auto * const yesButton = messageBox.addButton(tr("Remove connection"), QMessageBox::YesRole);
     messageBox.addButton(tr("Cancel"), QMessageBox::NoRole);
@@ -2299,10 +2302,18 @@ void UserModel::removeAccount(const int id)
         return;
     }
 
-    _users[id]->removeAccount();
+    user->removeAccount();
+}
+
+void UserModel::removeUser(AccountState *const accountState)
+{
+    const auto id = findUserIdForAccount(accountState);
+    if (id < 0) {
+        return;
+    }
 
     beginRemoveRows(QModelIndex(), id, id);
-    _users.removeAt(id);
+    _users.takeAt(id)->disconnect(this);
     endRemoveRows();
     Q_EMIT countChanged();
 

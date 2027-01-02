@@ -359,6 +359,9 @@ public:
 
     void trySetupClientStatusReporting();
 
+    /// Closes the push connection and ends the client status reports. An account that connects sets both up again.
+    void stopBackgroundCommunication();
+
     void reportClientStatus(const ClientStatusReportingStatus status) const;
 
     // An empty map means resolved; nullopt means the activity inventory is not ready.

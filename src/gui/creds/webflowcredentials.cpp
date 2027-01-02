@@ -7,6 +7,8 @@
 
 #include "accessmanager.h"
 #include "account.h"
+#include "accountmanager.h"
+#include "accountstate.h"
 #include "configfile.h"
 #include "creds/httpcredentials.h"
 #include "creds/keychainchunk.h"
@@ -157,6 +159,14 @@ void WebFlowCredentials::askFromUser() {
 
     connect(_reAuthWindow, &BrowserReAuthWindow::credentialsReady, this, &WebFlowCredentials::slotAskFromUserCredentialsProvided);
     connect(_reAuthWindow, &BrowserReAuthWindow::cancelled, this, &WebFlowCredentials::slotAskFromUserCancelled);
+    connect(AccountManager::instance(),
+            &AccountManager::accountSyncConnectionRemoved,
+            _reAuthWindow,
+            [this, window = _reAuthWindow](const AccountState *const accountState) {
+                if (accountState->account() == _account) {
+                    window->deleteLater();
+                }
+            });
 
     _reAuthWindow->show();
 
