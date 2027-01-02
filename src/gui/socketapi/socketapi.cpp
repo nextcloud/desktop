@@ -1444,15 +1444,20 @@ void SocketApi::sendLockFileCommandMenuEntries(const QFileInfo &fileInfo,
 }
 
 void SocketApi::sendLockFileInfoMenuEntries(const QFileInfo &fileInfo,
-                                            Folder * const syncFolder,
+                                            Folder *const syncFolder,
                                             const FileData &fileData,
-                                            const SocketListener * const listener,
+                                            const SocketListener *const listener,
                                             const SyncJournalFileRecord &record) const
 {
-    if (!FileSystem::isDir(fileInfo.absoluteFilePath()) && syncFolder->accountState()->account()->capabilities().filesLockAvailable() &&
-            syncFolder->accountState()->account()->fileLockStatus(syncFolder->journalDb(), fileData.folderRelativePath) == SyncFileItem::LockStatus::LockedItem) {
+    if (FileSystem::isDir(fileInfo.absoluteFilePath())) {
+        return;
+    }
+
+    const auto account = syncFolder->accountState()->account();
+    if (account->capabilities().filesLockAvailable()
+        && account->fileLockStatus(syncFolder->journalDb(), fileData.folderRelativePath) == SyncFileItem::LockStatus::LockedItem) {
         const auto now = QDateTime::currentDateTime();
-        const auto currentUserId = syncFolder->accountState()->account()->davUser();
+        const auto currentUserId = account->davUser();
         listener->sendMessage(QLatin1String("MENU_ITEM:LOCKED_FILE_OWNER:d:")
                               + sanitizeSocketApiMenuText(FileLockDescription::ownerText(record._lockstate, currentUserId, now)));
         if (const auto expiry = FileLockDescription::expiryText(record._lockstate, now); !expiry.isEmpty()) {
