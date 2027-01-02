@@ -43,7 +43,6 @@ set_target_properties(DocAssetsCapture PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${BIN_OUTPUT_DIRECTORY}"
 )
 
-option(BUILD_DOC_ASSETS_TESTS "Build tests for the standalone documentation capture tool" OFF)
 if(BUILD_DOC_ASSETS_TESTS)
     find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS Test)
     add_executable(DocAssetsCaptureTest testcapture.cpp)
