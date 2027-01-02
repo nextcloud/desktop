@@ -7,14 +7,15 @@
 #include "folderman.h"
 
 #include "creds/webflowcredentials.h"
+#include "theme.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkRequest>
+#include <qt6keychain/keychain.h>
 #ifdef BUILD_FILE_PROVIDER_MODULE
 #include "macOS/fileprovider.h"
 #endif
-#include <QPointer>
 
 namespace OCC {
 
@@ -23,7 +24,7 @@ using namespace Qt::StringLiterals;
 
 namespace
 {
-constexpr auto cleanupTimeout = 30s;
+constexpr auto keychainTimeout = 30s;
 constexpr auto retryDelay = 5s;
 constexpr auto maxAttempts = 3;
 }
@@ -62,9 +63,50 @@ RemoteWipe::RemoteWipe(AccountPtr account, QObject *parent)
         QObject::connect(FolderMan::instance(), &FolderMan::wipeDone, this,
                          &RemoteWipe::slotWipeDone);
     }
+}
 
-    QObject::connect(_account.data(), &Account::appPasswordRetrieved, this,
-                     &RemoteWipe::startCheckJobWithAppPassword);
+void RemoteWipe::retrieveAppPassword()
+{
+    if (_passwordLookup || _networkReplyCheck || _wiping || _account->remoteWipeCleanupComplete()) {
+        return;
+    }
+
+    const auto davUser = _account->davUser();
+    const auto login = _account->userFromCredentials();
+    if (davUser.isEmpty() || _account->url().isEmpty()) {
+        return;
+    }
+
+    auto *const lookup = new QTimer(this);
+    _passwordLookup = lookup;
+    lookup->setSingleShot(true);
+    connect(lookup, &QTimer::timeout, lookup, &QObject::deleteLater);
+    lookup->start(keychainTimeout);
+
+    const auto makeJob = [this, lookup](const QString &user, QKeychain::ReadPasswordJob *fallback = nullptr) {
+        auto *const job = new QKeychain::ReadPasswordJob(Theme::instance()->appName(), lookup);
+        job->setInsecureFallback(false);
+        job->setKey(_account->appPasswordKeychainKey(user));
+        connect(job, &QKeychain::Job::finished, lookup, [this, job, fallback, lookup, url = _account->url()] {
+            if (fallback && job->error() == QKeychain::EntryNotFound) {
+                return;
+            }
+            delete fallback;
+            lookup->deleteLater();
+            if (lookup->isActive() && _account->url() == url && job->error() == QKeychain::NoError) {
+                startCheckJobWithAppPassword(QString::fromLatin1(job->binaryData()));
+            }
+        });
+        return job;
+    };
+
+    // QtKeychain runs jobs in order. Queue both before sign-out deletes the login entry,
+    // then cancel the queued read unless the DAV entry is missing.
+    auto *const fallback = !login.isEmpty() && login != davUser ? makeJob(login) : nullptr;
+    makeJob(davUser, fallback)->start();
+    if (fallback) {
+        fallback->start();
+    }
 }
 
 void RemoteWipe::startCheckJobWithAppPassword(QString pwd)
@@ -139,7 +181,7 @@ void RemoteWipe::slotWipeDone(AccountState *state, bool dataWiped)
         return;
     }
     if (auto *credentials = qobject_cast<WebFlowCredentials *>(_account->credentials())) {
-        _cleanupTimer.start(cleanupTimeout);
+        _cleanupTimer.start(keychainTimeout);
         credentials->wipeSensitiveData([self = QPointer<RemoteWipe>(this), generation = _generation](bool ok) {
             if (self && self->_cleanupTimer.isActive() && self->_generation == generation) {
                 self->_cleanupTimer.stop();

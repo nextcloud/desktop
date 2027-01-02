@@ -7,7 +7,10 @@
  * any purpose.
  */
 
+#include <QScopeGuard>
 #include <QSettings>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QUuid>
 #include <QtTest>
 #include <qglobal.h>
@@ -29,10 +32,28 @@
 #include "syncenginetestutils.h"
 
 using namespace OCC;
+using namespace std::chrono_literals;
 
 class TestRemoteWipe: public QObject
 {
     Q_OBJECT
+
+    static bool runKeychainJob(QKeychain::Job &job, const QString &key)
+    {
+        job.setAutoDelete(false);
+        job.setInsecureFallback(false);
+        job.setKey(key);
+        QSignalSpy finished(&job, &QKeychain::Job::finished);
+        job.start();
+        return !finished.isEmpty() || finished.wait(30s);
+    }
+
+    static bool keychainAvailable(const QString &id)
+    {
+        using namespace Qt::StringLiterals;
+        auto probe = QKeychain::ReadPasswordJob(Theme::instance()->appName());
+        return runKeychainJob(probe, u"remote-wipe-probe-%1"_s.arg(id)) && probe.error() == QKeychain::EntryNotFound;
+    }
 
 private Q_SLOTS:
     void initTestCase()
@@ -240,11 +261,7 @@ private Q_SLOTS:
         qDebug() << "Test: App password revoked, no remote wipe triggered";
         revokeAppPassword = true;
         QVERIFY(!fakeFolder.syncOnce());
-        // `Account` will try to retrieve the password from the keychain,
-        // however during testing the password received from it will be empty.
-        // An empty password will not perform the wipe check at all.
-        // Therefore: call the slot which `Account` connects its
-        // `appPasswordRetrieved` signal directly on the remoteWipe instance
+        // The fake account has no app password in the keychain.
         remoteWipe->startCheckJobWithAppPassword("password");
         QTRY_VERIFY(!remoteWipe->_networkReplyCheck);
         // ensure the account was not removed and the sync folder is still present
@@ -296,17 +313,72 @@ private Q_SLOTS:
         QVERIFY2(!localFolderExists(), "Local sync folder should be removed after wiping");
     }
 
+    void testAppPasswordLookup_data()
+    {
+        using namespace Qt::StringLiterals;
+        QTest::addColumn<bool>("storeDav");
+        QTest::addColumn<QByteArray>("expected");
+        QTest::newRow("prefer-dav-user") << true << "token=dav-token"_ba;
+        QTest::newRow("legacy-login") << false << "token=old-token"_ba;
+    }
+
+    void testAppPasswordLookup()
+    {
+        using namespace Qt::StringLiterals;
+        QFETCH(bool, storeDav);
+        QFETCH(QByteArray, expected);
+
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if (!keychainAvailable(id)) {
+            QSKIP("The system keychain is unavailable or does not answer.");
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        ConfigFile::setConfDir(dir.path());
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const auto login = u"%1@example.invalid"_s.arg(id);
+        const auto account = Account::create();
+        QVERIFY(account->setProperty("id", id));
+        account->setUrl(QUrl(u"http://127.0.0.1:%1"_s.arg(server.serverPort())));
+        account->setCredentials(new WebFlowCredentials(login, u"password"_s));
+        account->setCredentialSetting(u"user"_s, login);
+        account->setDavUser(id);
+
+        const auto key = [&](const QString &user) {
+            return AbstractCredentials::keychainKey(account->url().toString(), user + u"_app-password"_s, account->id());
+        };
+        const auto cleanup = qScopeGuard([&] {
+            for (const auto &user : {id, login}) {
+                auto job = QKeychain::DeletePasswordJob(Theme::instance()->appName());
+                runKeychainJob(job, key(user));
+            }
+        });
+        auto legacy = QKeychain::WritePasswordJob(Theme::instance()->appName());
+        legacy.setBinaryData("old-token"_ba);
+        QVERIFY(runKeychainJob(legacy, key(login)));
+        QCOMPARE(legacy.error(), QKeychain::NoError);
+        if (storeDav) {
+            account->writeAppPasswordOnce(u"dav-token"_s);
+        }
+
+        AccountState state(account);
+        account->handleInvalidCredentials();
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 30s);
+        auto *const socket = server.nextPendingConnection();
+        QTRY_VERIFY(socket->peek(socket->bytesAvailable()).endsWith("\r\n\r\n"_ba + expected));
+        QVERIFY(socket->readAll().startsWith("POST /index.php/core/wipe/check "_ba));
+        socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 14\r\n\r\n{\"wipe\":false}"_ba);
+        socket->disconnectFromHost();
+        QTRY_COMPARE(socket->state(), QAbstractSocket::UnconnectedState);
+    }
+
     void testRemoteWipeWithMissingKeychainEntries()
     {
         using namespace Qt::StringLiterals;
         // Unique keys, user and server keep the test away from real keychain entries.
         const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        // Reading a missing entry checks that the keychain answers without writing to it.
-        auto *const probe = new QKeychain::ReadPasswordJob(Theme::instance()->appName());
-        probe->setKey(u"remote-wipe-probe-%1"_s.arg(id));
-        QSignalSpy probed(probe, &QKeychain::Job::finished);
-        probe->start();
-        if (!probed.wait() || probe->error() != QKeychain::EntryNotFound) {
+        if (!keychainAvailable(id)) {
             QSKIP("The system keychain is unavailable or does not answer.");
         }
 
