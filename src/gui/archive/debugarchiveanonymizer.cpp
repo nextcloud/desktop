@@ -43,8 +43,7 @@ bool isCredentialKey(const QString &key)
 // QSettings writes binary values as @ByteArray(...) or @Variant(...), which can embed real paths that text scrubbing cannot reach.
 bool isBinaryBlobValue(const QString &value)
 {
-    const auto trimmed = value.trimmed();
-    return trimmed.contains(QLatin1String("@ByteArray(")) || trimmed.contains(QLatin1String("@Variant("));
+    return value.contains(QLatin1String("@ByteArray(")) || value.contains(QLatin1String("@Variant("));
 }
 
 // The qt.text categories, such as qt.text.emojisegmenter, print displayed text one letter per line, which no replacement can hide.
