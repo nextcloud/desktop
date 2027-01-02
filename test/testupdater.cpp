@@ -50,14 +50,6 @@ QUrl writeUpdateInfo(const QString &directory, const QUrl &installerUrl)
     return writeFile(updateInfoPath, xml) ? QUrl::fromLocalFile(updateInfoPath) : QUrl();
 }
 
-InstallerSignature signatureFrom(InstallerSignature::Status status, const QString &signerName)
-{
-    auto signature = InstallerSignature{};
-    signature.status = status;
-    signature.signerName = signerName;
-    return signature;
-}
-
 }
 
 class TestUpdater : public QObject
@@ -173,40 +165,46 @@ private Q_SLOTS:
 
     void testInstallerAcceptance()
     {
-        QFETCH(InstallerSignature::Status, status);
-        QFETCH(QString, signerName);
-        QFETCH(QString, expectedSigner);
-        QFETCH(bool, accepted);
+        QFETCH(const InstallerSignature::Status, status);
+        QFETCH(const QString, signerName);
+        QFETCH(const QString, expectedSigner);
+        QFETCH(const bool, accepted);
 
-        QCOMPARE(isAcceptedInstaller(signatureFrom(status, signerName), expectedSigner), accepted);
+        QCOMPARE(isAcceptedInstaller(InstallerSignature{status, signerName}, expectedSigner), accepted);
     }
 
-    void testDownloadedInstallerVerification_data()
+    void testInstallerVerification_data()
     {
         QTest::addColumn<InstallerSignature::Status>("status");
         QTest::addColumn<QString>("signerName");
         QTest::addColumn<bool>("accepted");
+        QTest::addColumn<bool>("cached");
 
-        const auto expectedSigner = QStringLiteral(APPLICATION_WINDOWS_UPDATE_SIGNER);
-        QTest::newRow("signed by the expected publisher") << InstallerSignature::Status::Trusted << expectedSigner << true;
-        QTest::newRow("signed by another publisher") << InstallerSignature::Status::Trusted << u"Example Corp"_s << false;
-        QTest::newRow("untrusted signature") << InstallerSignature::Status::Untrusted << expectedSigner << false;
-        QTest::newRow("unsigned") << InstallerSignature::Status::Unsigned << QString() << false;
+        const auto expectedSigner = QString::fromUtf8(APPLICATION_WINDOWS_UPDATE_SIGNER);
+        QTest::newRow("signed by the expected publisher") << InstallerSignature::Status::Trusted << expectedSigner << true << false;
+        QTest::newRow("signed by another publisher") << InstallerSignature::Status::Trusted << u"Example Corp"_s << false << false;
+        QTest::newRow("untrusted signature") << InstallerSignature::Status::Untrusted << expectedSigner << false << false;
+        QTest::newRow("unsigned") << InstallerSignature::Status::Unsigned << QString() << false << false;
+        QTest::newRow("cached, expected publisher") << InstallerSignature::Status::Trusted << expectedSigner << true << true;
+        QTest::newRow("cached, unsigned") << InstallerSignature::Status::Unsigned << QString() << false << true;
     }
 
-    void testDownloadedInstallerVerification()
+    void testInstallerVerification()
     {
-        QFETCH(InstallerSignature::Status, status);
-        QFETCH(QString, signerName);
-        QFETCH(bool, accepted);
+        QFETCH(const InstallerSignature::Status, status);
+        QFETCH(const QString, signerName);
+        QFETCH(const bool, accepted);
+        QFETCH(const bool, cached);
 
-        QTemporaryDir configDir;
-        QTemporaryDir serverDir;
+        const QTemporaryDir configDir;
+        const QTemporaryDir serverDir;
         QVERIFY(configDir.isValid() && serverDir.isValid());
         QVERIFY(ConfigFile::setConfDir(configDir.path()));
 
         const auto offeredInstaller = FileSystem::joinPath(serverDir.path(), installerFileName);
-        QVERIFY(writeFile(offeredInstaller, "this would be the installer"_ba));
+        const ConfigFile cfg;
+        const auto downloadedInstaller = FileSystem::joinPath(cfg.configPath(), installerFileName);
+        QVERIFY(writeFile(cached ? downloadedInstaller : offeredInstaller, "this would be the installer"_ba));
         const auto updateInfoUrl = writeUpdateInfo(serverDir.path(), QUrl::fromLocalFile(offeredInstaller));
         QVERIFY(updateInfoUrl.isValid());
 
@@ -214,58 +212,26 @@ private Q_SLOTS:
         QStringList checkedInstallers;
         updater.setInstallerSignatureReader([&](const QString &installerPath) {
             checkedInstallers.append(installerPath);
-            return signatureFrom(status, signerName);
+            return InstallerSignature{status, signerName};
         });
         QSignalSpy announcementSpy(&updater, &OCUpdater::newUpdateAvailable);
 
         updater.checkForUpdate();
         QTRY_VERIFY(updater.downloadState() == OCUpdater::DownloadComplete || updater.downloadState() == OCUpdater::DownloadFailed);
 
-        ConfigFile cfg;
-        const auto downloadedInstaller = FileSystem::joinPath(cfg.configPath(), installerFileName);
         QCOMPARE(checkedInstallers.size(), 1);
         QCOMPARE(QDir::fromNativeSeparators(checkedInstallers.first()), QDir::fromNativeSeparators(downloadedInstaller));
         QCOMPARE(updater.downloadState(), accepted ? OCUpdater::DownloadComplete : OCUpdater::DownloadFailed);
         QCOMPARE(QFileInfo::exists(downloadedInstaller), accepted);
 
-        QSettings settings(cfg.configFile(), QSettings::IniFormat);
-        QCOMPARE(settings.value("Updater/updateAvailable"_L1).toString().isEmpty(), !accepted);
+        const QSettings settings(cfg.configFile(), QSettings::IniFormat);
+        const auto savedInstaller = settings.value("Updater/updateAvailable"_L1).toString();
+        QCOMPARE(QDir::fromNativeSeparators(savedInstaller), accepted ? QDir::fromNativeSeparators(downloadedInstaller) : QString());
 
         QCOMPARE(announcementSpy.size(), 1);
         const auto announcement = announcementSpy.first().at(1).toString();
         QCOMPARE(announcement.contains(rejectedInstallerStatus), !accepted);
         QCOMPARE(updater.statusString().contains(rejectedInstallerStatus), !accepted);
-    }
-
-    void testInstallerInConfigDirIsVerified()
-    {
-        QTemporaryDir configDir;
-        QTemporaryDir serverDir;
-        QVERIFY(configDir.isValid() && serverDir.isValid());
-        QVERIFY(ConfigFile::setConfDir(configDir.path()));
-
-        // a file with the name of the offered installer is already in the config directory
-        ConfigFile cfg;
-        const auto existingInstaller = FileSystem::joinPath(cfg.configPath(), installerFileName);
-        QVERIFY(writeFile(existingInstaller, "this is not the installer"_ba));
-
-        const auto offeredInstaller = QUrl::fromLocalFile(FileSystem::joinPath(serverDir.path(), installerFileName));
-        const auto updateInfoUrl = writeUpdateInfo(serverDir.path(), offeredInstaller);
-        QVERIFY(updateInfoUrl.isValid());
-
-        NSISUpdater updater(updateInfoUrl);
-        QStringList checkedInstallers;
-        updater.setInstallerSignatureReader([&](const QString &installerPath) {
-            checkedInstallers.append(installerPath);
-            return signatureFrom(InstallerSignature::Status::Unsigned, {});
-        });
-
-        updater.checkForUpdate();
-        QTRY_COMPARE(updater.downloadState(), OCUpdater::DownloadFailed);
-
-        QCOMPARE(checkedInstallers.size(), 1);
-        QCOMPARE(QDir::fromNativeSeparators(checkedInstallers.first()), QDir::fromNativeSeparators(existingInstaller));
-        QVERIFY(!QFileInfo::exists(existingInstaller));
     }
 
     void testMsiInstallerArguments_data()
@@ -359,7 +325,7 @@ private Q_SLOTS:
 
         NSISUpdater updater(QUrl("%1/updateinfo.xml"_L1.arg(baseUrl)));
         updater.setInstallerSignatureReader([](const QString &) {
-            return signatureFrom(InstallerSignature::Status::Trusted, QStringLiteral(APPLICATION_WINDOWS_UPDATE_SIGNER));
+            return InstallerSignature{InstallerSignature::Status::Trusted, QString::fromUtf8(APPLICATION_WINDOWS_UPDATE_SIGNER)};
         });
         QSignalSpy downloadAvailableSpy(&updater, &OCUpdater::newUpdateAvailable);
         updater.checkForUpdate();
@@ -383,11 +349,11 @@ private Q_SLOTS:
     // Last test: without verification slotStartInstaller() would start the installer and quit the application.
     void testStartInstallerRejectsUnverifiedInstaller()
     {
-        QTemporaryDir configDir;
+        const QTemporaryDir configDir;
         QVERIFY(configDir.isValid());
         QVERIFY(ConfigFile::setConfDir(configDir.path()));
 
-        ConfigFile cfg;
+        const ConfigFile cfg;
         const auto installer = FileSystem::joinPath(cfg.configPath(), installerFileName);
         QVERIFY(writeFile(installer, "this would be the installer"_ba));
         {
@@ -400,7 +366,7 @@ private Q_SLOTS:
         QStringList checkedInstallers;
         updater.setInstallerSignatureReader([&](const QString &installerPath) {
             checkedInstallers.append(installerPath);
-            return signatureFrom(InstallerSignature::Status::Trusted, u"Example Corp"_s);
+            return InstallerSignature{InstallerSignature::Status::Trusted, u"Example Corp"_s};
         });
 
         updater.slotStartInstaller();
@@ -408,7 +374,7 @@ private Q_SLOTS:
         QCOMPARE(checkedInstallers, QStringList{installer});
         QCOMPARE(updater.downloadState(), OCUpdater::DownloadFailed);
         QVERIFY(!QFileInfo::exists(installer));
-        QSettings settings(cfg.configFile(), QSettings::IniFormat);
+        const QSettings settings(cfg.configFile(), QSettings::IniFormat);
         QVERIFY(!settings.value("Updater/autoUpdateAttempted"_L1, false).toBool());
     }
 };
