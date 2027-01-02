@@ -124,6 +124,7 @@ enum class BrokenPage {
     Incomplete,
     MissingHeader,
     RepeatedFirstPage,
+    Overlap,
     OtherListing,
 };
 
@@ -650,6 +651,7 @@ private Q_SLOTS:
         QTest::newRow("incomplete page") << BrokenPage::Incomplete << false;
         QTest::newRow("missing pagination header") << BrokenPage::MissingHeader << false;
         QTest::newRow("repeated first page") << BrokenPage::RepeatedFirstPage << false;
+        QTest::newRow("overlapping pages") << BrokenPage::Overlap << false;
         QTest::newRow("page of another listing") << BrokenPage::OtherListing << false;
     }
 
@@ -674,7 +676,10 @@ private Q_SLOTS:
             }
             const auto entryCount = brokenPage == BrokenPage::Incomplete ? LsColJob::paginationPageSize - 1 : LsColJob::paginationPageSize;
             const auto reply = new FakePropfindReply(fakeFolder.remoteModifier(), op, request, this);
-            const auto offset = brokenPage == BrokenPage::RepeatedFirstPage ? 0 : LsColJob::paginationPageSize;
+            auto offset = brokenPage == BrokenPage::RepeatedFirstPage ? 0 : LsColJob::paginationPageSize;
+            if (brokenPage == BrokenPage::Overlap) {
+                --offset;
+            }
             reply->payload = FakePropfindReply::multistatusPayload(reply->responses.mid(offset, entryCount));
             if (brokenPage != BrokenPage::MissingHeader) {
                 reply->setRawHeader("X-NC-Paginate", "true");
