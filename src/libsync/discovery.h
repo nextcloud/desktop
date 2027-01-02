@@ -6,13 +6,15 @@
 
 #pragma once
 
-#include <QObject>
-#include <cstdint>
+#include "common/asserts.h"
+#include "common/syncjournaldb.h"
 #include "csync_exclude.h"
 #include "discoveryphase.h"
 #include "syncfileitem.h"
-#include "common/asserts.h"
-#include "common/syncjournaldb.h"
+#include <QObject>
+#include <QSet>
+#include <cstdint>
+#include <utility>
 
 class ExcludedFiles;
 
@@ -258,6 +260,7 @@ private:
     bool maybeRenameForWindowsCompatibility(const QString &absoluteFileName,
                                             CSYNC_EXCLUDE_TYPE excludeReason);
 
+    [[nodiscard]] bool isLocalRemovalConfirmed(const QString &relativePath);
     [[nodiscard]] bool checkNewDeleteConflict(const SyncFileItemPtr &item) const;
 
     QueryMode _queryServer = QueryMode::NormalQuery;
@@ -266,6 +269,7 @@ private:
     // Holds entries that resulted from a NormalQuery
     QVector<RemoteInfo> _serverNormalQueryEntries;
     QVector<LocalInfo> _localNormalQueryEntries;
+    QSet<std::pair<quint64, QString>> _localRenameCandidates;
 
     // Whether the local/remote directory item queries are done. Will be set
     // even even for do-nothing (!= NormalQuery) queries.

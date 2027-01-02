@@ -832,6 +832,11 @@ void SyncEngine::slotDiscoveryFinished()
         _journal->commitIfNeededAndStartNewTransaction("Post discovery");
     }
 
+    // A fresh parent ETag would hide changes in a skipped subtree.
+    for (const auto &path : std::as_const(_discoveryPhase->_skippedRemoteFolders)) {
+        _journal->schedulePathForRemoteDiscovery(path);
+    }
+
     _progressInfo->_currentDiscoveredRemoteFolder.clear();
     _progressInfo->_currentDiscoveredLocalFolder.clear();
     _progressInfo->_status = ProgressInfo::Reconcile;

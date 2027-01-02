@@ -190,22 +190,28 @@ int csync_vio_local_stat(const QString &uri, csync_file_stat_t *buf, bool checkP
        Possible optimisation: only fetch the file id when we need it (for new files)
       */
 
-    HANDLE h = nullptr;
     BY_HANDLE_FILE_INFORMATION fileInfo;
     ULARGE_INTEGER FileIndex;
 
-    h = CreateFileW(reinterpret_cast<const wchar_t *>(OCC::FileSystem::longWinPath(uri).utf16()), 0, FILE_SHARE_WRITE | FILE_SHARE_READ | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-        nullptr);
-    if( h == INVALID_HANDLE_VALUE ) {
-        errno = GetLastError();
-        qCCritical(lcCSyncVIOLocal) << "CreateFileW failed on" << uri << OCC::Utility::formatWinError(errno);
+    constexpr auto shareMode = FILE_SHARE_WRITE | FILE_SHARE_READ | FILE_SHARE_DELETE;
+    constexpr auto flags = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    const auto path = OCC::FileSystem::longWinPath(uri);
+    const auto h = CreateFileW(reinterpret_cast<const wchar_t *>(path.utf16()), 0, shareMode, nullptr, OPEN_EXISTING, flags, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
+            buf->error_status = CSYNC_STATUS_NOT_FOUND;
+        } else {
+            buf->error_status = CSYNC_STATUS_INDIVIDUAL_STAT_FAILED;
+            qCCritical(lcCSyncVIOLocal) << "CreateFileW failed on" << uri << OCC::Utility::formatWinError(error);
+        }
+        errno = static_cast<int>(error);
         return -1;
     }
 
     if(!GetFileInformationByHandle( h, &fileInfo ) ) {
         errno = GetLastError();
+        buf->error_status = CSYNC_STATUS_INDIVIDUAL_STAT_FAILED;
         qCCritical(lcCSyncVIOLocal) << "GetFileInformationByHandle failed on" << uri << OCC::Utility::formatWinError(errno);
         CloseHandle(h);
         return -1;
@@ -216,6 +222,7 @@ int csync_vio_local_stat(const QString &uri, csync_file_stat_t *buf, bool checkP
     FileIndex.LowPart = fileInfo.nFileIndexLow;
     FileIndex.QuadPart &= 0x0000FFFFFFFFFFFF;
     /* printf("Index: %I64i\n", FileIndex.QuadPart); */
+    buf->error_status = CSYNC_STATUS_OK;
     buf->inode = FileIndex.QuadPart;
     buf->size = (fileInfo.nFileSizeHigh * ((int64_t)(MAXDWORD)+1)) + fileInfo.nFileSizeLow;
 

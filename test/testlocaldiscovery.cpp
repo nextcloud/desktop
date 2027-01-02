@@ -8,27 +8,29 @@
  * any purpose.
  */
 
-#include <QtTest>
 #include "syncenginetestutils.h"
-#include <syncengine.h>
+#include <QFile>
+#include <QScopeGuard>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTemporaryFile>
+#include <QtTest>
 #include <discoveryphase.h>
 #include <localdiscoverytracker.h>
-#include <QFile>
-#include <QSignalSpy>
-#include <QThreadPool>
-#include <QTemporaryDir>
+#include <syncengine.h>
 
 #include <owncloudpropagator.h>
+#include <vio/csync_vio_local.h>
 
 #include <filesystem>
 #include <functional>
 #include <system_error>
 
 #ifndef Q_OS_WIN
+#include <sys/stat.h>
 #include <unistd.h>
 #else
 #include <QProcess>
-#include <QScopeGuard>
 #endif
 
 using namespace OCC;
@@ -43,6 +45,24 @@ class TestLocalDiscovery : public QObject
 {
     Q_OBJECT
 
+    static void replaceDirectoryDuringListing(FakeFolder &folder, SyncEngine &engine, const QString &localPath, const QString &remotePath)
+    {
+        folder.setServerOverride([&folder, &engine, localPath, remotePath](auto op, QNetworkRequest request, QIODevice *) -> QNetworkReply * {
+            if (request.attribute(QNetworkRequest::CustomVerbAttribute).toString() != u"PROPFIND"_s || getFilePathFromUrl(request.url()) != remotePath) {
+                return nullptr;
+            }
+            folder.localModifier().remove(localPath);
+            folder.localModifier().insert(localPath);
+            request.setTransferTimeout(0);
+            auto *reply = new FakeHangingReply(op, request, &engine);
+            if (remotePath.isEmpty()) {
+                // A root error must not finish the sync twice if the pending reply fails.
+                connect(&engine, &SyncEngine::syncError, reply, &QNetworkReply::abort);
+            }
+            return reply;
+        });
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -54,17 +74,115 @@ private Q_SLOTS:
 
     void testFileOpenedAsDirectoryCompletesDiscoveryJob()
     {
-        QTemporaryDir temporaryDirectory;
-        QVERIFY(temporaryDirectory.isValid());
+        QTemporaryFile file;
+        QVERIFY(file.open());
+        DiscoverySingleLocalDirectoryJob job({}, file.fileName(), nullptr, false);
+        const QSignalSpy errorSpy(&job, &DiscoverySingleLocalDirectoryJob::finishedNonFatalError);
+        const QSignalSpy listingSpy(&job, &DiscoverySingleLocalDirectoryJob::finished);
+        job.run();
+        QCOMPARE(errorSpy.size(), 1);
+        QVERIFY(listingSpy.isEmpty());
+    }
 
-        QFile file(temporaryDirectory.filePath(QStringLiteral("file")));
-        QVERIFY(file.open(QIODevice::WriteOnly));
+    void testDirectoryReplacedDuringDiscovery()
+    {
+        auto tree = FileInfo::A12_B12_C12_S12();
+        tree.mkdir(u"A/sub"_s);
+        tree.insert(u"A/sub/file.txt"_s);
+        FakeFolder folder(tree);
+        auto options = folder.syncEngine().syncOptions();
+        options._parallelNetworkJobs = 1;
+        folder.syncEngine().setSyncOptions(options);
+        folder.remoteModifier().appendByte(u"A/sub/file.txt"_s);
+        auto expected = folder.currentRemoteState();
+        expected.insert(u"sibling.txt"_s);
+        folder.localModifier().insert(u"sibling.txt"_s);
+        replaceDirectoryDuringListing(folder, folder.syncEngine(), u"A/sub"_s, u"A/sub"_s);
 
-        const auto job = new DiscoverySingleLocalDirectoryJob({}, file.fileName(), nullptr, false);
-        QSignalSpy finishedSpy(job, &DiscoverySingleLocalDirectoryJob::finished);
-        QThreadPool::globalInstance()->start(job);
+        const ItemCompletedSpy completeSpy(folder);
+        QSignalSpy finishedSpy(&folder.syncEngine(), &SyncEngine::finished);
+        folder.scheduleSync();
+        QVERIFY(finishedSpy.wait());
+        QCOMPARE(completeSpy.findItem(u"A/sub"_s)->_instruction, CSYNC_INSTRUCTION_IGNORE);
+        QCOMPARE(folder.currentRemoteState(), expected);
 
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 5000);
+        // An empty replacement must get the newer server file on the next sync.
+        folder.setServerOverride({});
+        folder.localModifier().remove(u"A/sub"_s);
+        folder.localModifier().mkdir(u"A/sub"_s);
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.currentRemoteState(), expected);
+        QCOMPARE(folder.currentLocalState(), expected);
+    }
+
+    void testAbortedListingLeavesJournalClosed()
+    {
+        auto tree = FileInfo{};
+        tree.mkdir(u"A"_s);
+        FakeFolder folder(tree);
+        folder.remoteModifier().insert(u"A/file"_s);
+        replaceDirectoryDuringListing(folder, folder.syncEngine(), u"A"_s, u"A"_s);
+        connect(folder.networkAccessManager(), &QNetworkAccessManager::finished, &folder.syncEngine(), [&folder](QNetworkReply *reply) {
+            if (reply->error() == QNetworkReply::OperationCanceledError) {
+                folder.syncEngine().abort();
+                folder.syncJournal().close();
+            }
+        });
+
+        QVERIFY(!folder.syncOnce());
+        QVERIFY(!folder.syncJournal().isOpen());
+    }
+
+    void testRootReplacedDuringDiscoveryFinishesOnce()
+    {
+        FakeFolder folder(FileInfo{});
+        folder.localModifier().mkdir(u"root"_s);
+        SyncEngine engine(folder.account(), folder.localPath() + u"root/"_s, folder.syncEngine().syncOptions(), {}, &folder.syncJournal());
+        replaceDirectoryDuringListing(folder, engine, u"root"_s, {});
+
+        static thread_local auto warnings = QStringList{};
+        warnings.clear();
+        const auto previous = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &context, const QString &message) {
+            const auto category = QLatin1StringView(context.category);
+            if (type == QtWarningMsg && (category == "nextcloud.sync.networkjob"_L1 || category == "nextcloud.sync.discovery"_L1)) {
+                warnings.append(message);
+            }
+        });
+        const auto restoreHandler = qScopeGuard([previous] {
+            qInstallMessageHandler(previous);
+        });
+        QSignalSpy finished(&engine, &SyncEngine::finished);
+        engine.startSync();
+        QVERIFY(finished.wait());
+        QCOMPARE(finished.size(), 1);
+        QVERIFY(!finished.first().first().toBool());
+        QCOMPARE(warnings, QStringList{});
+    }
+
+    void testCaseOnlyRenameWithReplacement()
+    {
+        FakeFolder folder(FileInfo::A12_B12_C12_S12());
+        auto &local = folder.localModifier();
+        // Create the replacement while the original still occupies its inode.
+        local.insert(u"A/tmp"_s);
+        local.remove(u"A/a1"_s);
+        local.rename(u"A/tmp"_s, u"A/A1"_s);
+        const auto expected = folder.currentLocalState();
+
+        // The upload succeeds, but the old spelling still needs to be removed on retry.
+        folder.serverErrorPaths().append(u"A/a1"_s);
+        const ItemCompletedSpy completed(folder);
+        QVERIFY(!folder.syncOnce());
+        QCOMPARE(completed.findItem(u"A/a1"_s)->_instruction, CSYNC_INSTRUCTION_REMOVE);
+        QVERIFY(folder.dbState().find(u"A/A1"_s));
+        QVERIFY(folder.currentRemoteState().find(u"A/a1"_s));
+
+        folder.serverErrorPaths().clear();
+        folder.syncJournal().wipeErrorBlacklistEntry(u"A/a1"_s);
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.currentRemoteState(), expected);
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.currentRemoteState(), expected);
     }
 
 #ifndef Q_OS_WIN
@@ -84,13 +202,15 @@ private Q_SLOTS:
         QVERIFY(fakeFolder.syncOnce());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
 
+        fakeFolder.localModifier().remove(u"sub/b.txt"_s);
         const auto subPath = fakeFolder.localPath() + QStringLiteral("sub");
         QVERIFY(QFile::setPermissions(subPath, QFileDevice::ReadOwner));
-
+        const ItemCompletedSpy completed(fakeFolder);
         fakeFolder.syncOnce();
 
         QFile::setPermissions(subPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
 
+        QCOMPARE(completed.findItem(u"sub/b.txt"_s)->_status, SyncFileItem::SoftError);
         QVERIFY(fakeFolder.currentRemoteState().find("sub/a.txt"));
         QVERIFY(fakeFolder.currentRemoteState().find("sub/b.txt"));
         QVERIFY(fakeFolder.currentRemoteState().find("sub/inner/deep/c.txt"));
@@ -109,6 +229,59 @@ private Q_SLOTS:
 
         QVERIFY(completeSpy.findItem("sub")->_instruction != CSYNC_INSTRUCTION_REMOVE);
         QVERIFY(QFileInfo::exists(subPath + QStringLiteral("/a.txt")));
+    }
+
+    void testUnlistedItemSurvivesUntilRemoved_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::newRow("file") << u"A/a1"_s;
+        QTest::newRow("folder") << u"A"_s;
+    }
+
+    void testUnlistedItemSurvivesUntilRemoved()
+    {
+        QFETCH(QString, path);
+        FakeFolder folder(FileInfo::A12_B12_C12_S12());
+        auto &local = folder.localModifier();
+        const auto fifo = QString{folder.localPath() + path};
+        if (path == u"A/a1"_s && !QFileInfo::exists(folder.localPath() + u"A/A1"_s)) {
+            // Keep the journal inode under a different spelling, beside the unlisted FIFO.
+            local.rename(path, u"A/A1"_s);
+            local.appendByte(u"A/A1"_s);
+        } else {
+            local.remove(path);
+        }
+        local.remove(u"B/b1"_s);
+        QVERIFY(mkfifo(QFile::encodeName(fifo).constData(), S_IRUSR | S_IWUSR) == 0);
+
+        const ItemCompletedSpy completed(folder);
+        folder.syncOnce();
+        QCOMPARE(completed.findItem(path)->_status, SyncFileItem::SoftError);
+        QVERIFY(folder.currentRemoteState().find(u"A/a1"_s));
+        QVERIFY(!folder.currentRemoteState().find(u"B/b1"_s));
+
+        QVERIFY(QFile::remove(fifo));
+        const auto expected = folder.currentLocalState();
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(folder.currentRemoteState(), expected);
+    }
+
+    void testUnlistedFolderWithIgnoredServerFiles()
+    {
+        FakeFolder folder(FileInfo::A12_B12_C12_S12());
+        auto record = SyncJournalFileRecord{};
+        QVERIFY(folder.syncJournal().getFileRecord(u"A"_s, &record));
+        QVERIFY(record.isValid());
+        record._serverHasIgnoredFiles = true;
+        QVERIFY(folder.syncJournal().setFileRecord(record).isValid());
+
+        folder.localModifier().remove(u"A"_s);
+        const ItemCompletedSpy completed(folder);
+        QVERIFY(mkfifo(QFile::encodeName(folder.localPath() + u"A"_s).constData(), S_IRUSR | S_IWUSR) == 0);
+        folder.syncOnce();
+
+        QCOMPARE(completed.findItem(u"A"_s)->_status, SyncFileItem::SoftError);
+        QVERIFY(folder.currentRemoteState().find(u"A/a1"_s));
     }
 #else
     void testStatErrorDoesNotDeleteRemoteFiles()
@@ -131,6 +304,9 @@ private Q_SLOTS:
             restoreAccess();
         });
 
+        auto entry = csync_file_stat_t{};
+        QCOMPARE(csync_vio_local_stat(filePath, &entry, false), -1);
+        QCOMPARE(entry.error_status, CSYNC_STATUS_INDIVIDUAL_STAT_FAILED);
         fakeFolder.syncOnce();
 
         QCOMPARE(restoreAccess(), 0);
