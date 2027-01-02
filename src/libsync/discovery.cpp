@@ -237,14 +237,34 @@ void ProcessDirectoryJob::process()
         // local stat function.
         const auto isHidden = e.localEntry.isHidden || (!f.first.isEmpty() && f.first[0] == '.');
 
-        const auto isEncryptedFolderButE2eIsNotSetup = e.serverEntry.isValid() && e.serverEntry.isE2eEncrypted() &&
-            _discoveryData->_account->e2e() && !_discoveryData->_account->e2e()->isInitialized();
+        const auto alreadyBlacklisted = _queryServer == InBlackList || _discoveryData->isInSelectiveSyncBlackList(path._original);
+        const auto isE2eEncryptedFolder = e.serverEntry.isValid() && e.serverEntry.isE2eEncrypted();
+        const auto e2e = _discoveryData->_account->e2e();
+        const auto hasE2eCapability = _discoveryData->_account->capabilities().clientSideEncryptionAvailable();
 
-        if (isEncryptedFolderButE2eIsNotSetup) {
-            checkAndUpdateSelectiveSyncListsForE2eeFolders(path._server + "/");
+        auto isEncryptedFolderButE2eIsNotSetup = false;
+
+        if (isE2eEncryptedFolder && (!e2e || !e2e->isInitialized())) {
+            const auto isE2ePendingInitialization = e2e && hasE2eCapability
+                && (e2e->initializationState() == ClientSideEncryption::InitializationState::NotStarted
+                    || e2e->initializationState() == ClientSideEncryption::InitializationState::Initializing);
+
+            if (!alreadyBlacklisted && isE2ePendingInitialization) {
+                qCDebug(lcDisco) << "Deferring E2E encrypted folder while E2EE initialization is pending:" << path._server;
+                _discoveryData->_statedb->schedulePathForRemoteDiscovery(path._original);
+                _childIgnored = true;
+                continue;
+            }
+
+            isEncryptedFolderButE2eIsNotSetup = true;
+            if (!alreadyBlacklisted) {
+                checkAndUpdateSelectiveSyncListsForE2eeFolders(path._server,
+                                                               hasE2eCapability ? E2eeFolderRestorationMode::TrackForRestoration
+                                                                                : E2eeFolderRestorationMode::DoNotTrackForRestoration);
+            }
         }
 
-        const auto isBlacklisted = _queryServer == InBlackList || _discoveryData->isInSelectiveSyncBlackList(path._original) || isEncryptedFolderButE2eIsNotSetup;
+        const auto isBlacklisted = alreadyBlacklisted || isEncryptedFolderButE2eIsNotSetup;
 
         if (_queryLocal == ParentNotChanged && FileSystem::isSymLink(_discoveryData->_localDir + path._local)) {
             e.localEntry.isSymLink = true;
@@ -572,26 +592,43 @@ bool ProcessDirectoryJob::canRemoveCaseClashConflictedCopy(const QString &path, 
     return false;
 }
 
-void ProcessDirectoryJob::checkAndUpdateSelectiveSyncListsForE2eeFolders(const QString &path)
+void ProcessDirectoryJob::checkAndUpdateSelectiveSyncListsForE2eeFolders(const QString &path, const E2eeFolderRestorationMode restorationMode)
 {
-    bool ok = false;
+    auto ok = false;
 
     const auto pathWithTrailingSlash = Utility::trailingSlashPath(path);
 
     const auto blackListList = _discoveryData->_statedb->getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok);
+    if (!ok) {
+        dbError();
+        return;
+    }
+
     auto blackListSet = QSet<QString>{blackListList.begin(), blackListList.end()};
+    if (blackListSet.contains(pathWithTrailingSlash)) {
+        return;
+    }
+
     blackListSet.insert(pathWithTrailingSlash);
     auto blackList = blackListSet.values();
     blackList.sort();
     _discoveryData->_statedb->setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, blackList);
+    _discoveryData->setSelectiveSyncBlackList(blackList);
 
-    const auto toRemoveFromBlacklistList = _discoveryData->_statedb->getSelectiveSyncList(SyncJournalDb::SelectiveSyncE2eFoldersToRemoveFromBlacklist, &ok);
-    auto toRemoveFromBlacklistSet = QSet<QString>{toRemoveFromBlacklistList.begin(), toRemoveFromBlacklistList.end()};
-    toRemoveFromBlacklistSet.insert(pathWithTrailingSlash);
-    // record it into a separate list to automatically remove from blacklist once the e2EE gets set up
-    auto toRemoveFromBlacklist = toRemoveFromBlacklistSet.values();
-    toRemoveFromBlacklist.sort();
-    _discoveryData->_statedb->setSelectiveSyncList(SyncJournalDb::SelectiveSyncE2eFoldersToRemoveFromBlacklist, toRemoveFromBlacklist);
+    if (restorationMode == E2eeFolderRestorationMode::TrackForRestoration) {
+        const auto toRemoveFromBlacklistList = _discoveryData->_statedb->getSelectiveSyncList(SyncJournalDb::SelectiveSyncE2eFoldersToRemoveFromBlacklist, &ok);
+        if (!ok) {
+            dbError();
+            return;
+        }
+
+        auto toRemoveFromBlacklistSet = QSet<QString>{toRemoveFromBlacklistList.begin(), toRemoveFromBlacklistList.end()};
+        toRemoveFromBlacklistSet.insert(pathWithTrailingSlash);
+        // record it into a separate list to automatically remove from blacklist once the e2EE gets set up
+        auto toRemoveFromBlacklist = toRemoveFromBlacklistSet.values();
+        toRemoveFromBlacklist.sort();
+        _discoveryData->_statedb->setSelectiveSyncList(SyncJournalDb::SelectiveSyncE2eFoldersToRemoveFromBlacklist, toRemoveFromBlacklist);
+    }
 }
 
 void ProcessDirectoryJob::processFile(PathTuple path,

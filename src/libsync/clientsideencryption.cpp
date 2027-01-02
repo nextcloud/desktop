@@ -882,6 +882,41 @@ bool ClientSideEncryption::isInitialized() const
     return useTokenBasedEncryption() || !getMnemonic().isEmpty();
 }
 
+ClientSideEncryption::InitializationState ClientSideEncryption::initializationState() const
+{
+    return _initializationState;
+}
+
+void ClientSideEncryption::setInitializationState(const InitializationState state)
+{
+    if (_initializationState == state) {
+        return;
+    }
+
+    _initializationState = state;
+    Q_EMIT initializationStateChanged(_initializationState);
+}
+
+void ClientSideEncryption::finishInitialization(const bool isNewMnemonicGenerated)
+{
+    _pendingInteractiveSettingsDialog.clear();
+    setInitializationState(InitializationState::Initialized);
+    Q_EMIT initializationFinished(isNewMnemonicGenerated);
+}
+
+void ClientSideEncryption::failInitialization()
+{
+    if (const auto settingsDialog = _pendingInteractiveSettingsDialog) {
+        _pendingInteractiveSettingsDialog.clear();
+        startInitialization(settingsDialog.data());
+        return;
+    }
+
+    _pendingInteractiveSettingsDialog.clear();
+    setInitializationState(InitializationState::Failed);
+    Q_EMIT initializationFinished();
+}
+
 QSslKey ClientSideEncryption::getPublicKey() const
 {
     return _encryptionCertificate.getSslPublicKey();
@@ -1025,9 +1060,23 @@ void ClientSideEncryption::initialize(QWidget *settingsDialog)
     Q_ASSERT(_account);
 
     qCInfo(lcCse()) << "Initializing";
+    if (_initializationState == InitializationState::Initializing) {
+        if (settingsDialog && _account->askUserForMnemonic()) {
+            _pendingInteractiveSettingsDialog = settingsDialog;
+        }
+        qCDebug(lcCse()) << "E2E encryption already initializing, ignoring duplicate request";
+        return;
+    }
+
+    setInitializationState(InitializationState::Initializing);
+    startInitialization(settingsDialog);
+}
+
+void ClientSideEncryption::startInitialization(QWidget *settingsDialog)
+{
     if (!_account->capabilities().clientSideEncryptionAvailable()) {
         qCInfo(lcCse()) << "No Client side encryption available on server.";
-        Q_EMIT initializationFinished();
+        failInitialization();
         return;
     }
 
@@ -1040,14 +1089,16 @@ void ClientSideEncryption::initialize(QWidget *settingsDialog)
             auto futureTokenDiscoveryResult = new QFutureWatcher<void>(this);
             auto tokenDiscoveryResult = _usbTokenInformation.searchForCertificates(_account);
             futureTokenDiscoveryResult->setFuture(tokenDiscoveryResult);
-            connect(futureTokenDiscoveryResult, &QFutureWatcher<void>::finished,
-                    this, [this, settingsDialog, futureTokenDiscoveryResult] () {
-                completeHardwareTokenInitialization(settingsDialog);
-                futureTokenDiscoveryResult->deleteLater();
-                Q_EMIT finishedDiscoveryEncryptionUsbToken();
-            });
+            connect(futureTokenDiscoveryResult,
+                    &QFutureWatcher<void>::finished,
+                    this,
+                    [this, settingsDialogPtr = QPointer<QWidget>{settingsDialog}, futureTokenDiscoveryResult]() {
+                        completeHardwareTokenInitialization(settingsDialogPtr.data());
+                        futureTokenDiscoveryResult->deleteLater();
+                        Q_EMIT finishedDiscoveryEncryptionUsbToken();
+                    });
         } else {
-            Q_EMIT initializationFinished();
+            failInitialization();
         }
     } else {
         fetchCertificateFromKeyChain();
@@ -1172,7 +1223,7 @@ void ClientSideEncryption::initializeHardwareTokenEncryption(QWidget *settingsDi
                 if (!ok || newPin.isEmpty()) {
                     qCWarning(lcCse()) << "an USER pin is required";
 
-                    Q_EMIT initializationFinished();
+                    failInitialization();
                     return;
                 }
 
@@ -1566,7 +1617,7 @@ void ClientSideEncryption::privateKeyFetched(Job *incoming)
 
     // Error or no valid public key error out
     if (readJob->error() != NoError || readJob->binaryData().length() == 0) {
-        forgetSensitiveData();
+        clearSensitiveData();
         getPublicKeyFromServer();
         return;
     }
@@ -1602,7 +1653,7 @@ void ClientSideEncryption::mnemonicKeyFetched(QKeychain::Job *incoming)
 
     // Error or no valid public key error out
     if (readJob->error() != NoError || readJob->textData().length() == 0) {
-        forgetSensitiveData();
+        clearSensitiveData();
         getPublicKeyFromServer();
         return;
     }
@@ -1673,7 +1724,7 @@ void ClientSideEncryption::completeHardwareTokenInitialization(QWidget *settings
     if (_usbTokenInformation.isSetup()) {
         initializeHardwareTokenEncryption(settingsDialog);
     } else {
-        Q_EMIT initializationFinished();
+        failInitialization();
     }
 }
 
@@ -1726,7 +1777,7 @@ void ClientSideEncryption::writeMnemonic(L nextCall)
     job->setInsecureFallback(false);
     job->setKey(kck);
     job->setTextData(_mnemonic);
-    connect(job, &WritePasswordJob::finished, [this, nextCall = std::move(nextCall)](Job *incoming) mutable {
+    connect(job, &WritePasswordJob::finished, this, [this, nextCall = std::move(nextCall)](Job *incoming) mutable {
         if (incoming->error() != Error::NoError) {
             failedToInitialize();
             return;
@@ -1738,6 +1789,13 @@ void ClientSideEncryption::writeMnemonic(L nextCall)
 }
 
 void ClientSideEncryption::forgetSensitiveData()
+{
+    _pendingInteractiveSettingsDialog.clear();
+    setInitializationState(InitializationState::NotStarted);
+    clearSensitiveData();
+}
+
+void ClientSideEncryption::clearSensitiveData()
 {
     if (!sensitiveDataRemaining()) {
         checkAllSensitiveDataDeleted();
@@ -1877,8 +1935,8 @@ bool ClientSideEncryption::sensitiveDataRemaining() const
 
 void ClientSideEncryption::failedToInitialize()
 {
-    forgetSensitiveData();
-    Q_EMIT initializationFinished();
+    clearSensitiveData();
+    failInitialization();
 }
 
 void ClientSideEncryption::saveCertificateIdentification() const
@@ -2096,7 +2154,7 @@ void ClientSideEncryption::sendPublicKey()
         case 200:
         case 409:
             saveCertificateIdentification();
-            Q_EMIT initializationFinished();
+            finishInitialization();
 
             break;
         default:
@@ -2134,7 +2192,7 @@ void ClientSideEncryption::writeKeyPair(PKey keyPair,
     privateKeyJob->setInsecureFallback(false);
     privateKeyJob->setKey(privateKeyKeychainId);
     privateKeyJob->setBinaryData(bytearrayPrivateKey);
-    connect(privateKeyJob, &WritePasswordJob::finished, privateKeyJob, [keyPair = std::move(keyPair), publicKeyKeychainId, csrContent, this] (Job *incoming) mutable {
+    connect(privateKeyJob, &WritePasswordJob::finished, this, [keyPair = std::move(keyPair), publicKeyKeychainId, csrContent, this](Job *incoming) mutable {
         if (incoming->error() != Error::NoError) {
             failedToInitialize();
             return;
@@ -2153,7 +2211,7 @@ void ClientSideEncryption::writeKeyPair(PKey keyPair,
         publicKeyJob->setInsecureFallback(false);
         publicKeyJob->setKey(publicKeyKeychainId);
         publicKeyJob->setBinaryData(bytearrayPublicKey);
-        connect(publicKeyJob, &WritePasswordJob::finished, publicKeyJob, [keyPair = std::move(keyPair), csrContent, this](Job *incoming) mutable {
+        connect(publicKeyJob, &WritePasswordJob::finished, this, [keyPair = std::move(keyPair), csrContent, this](Job *incoming) mutable {
             if (incoming->error() != Error::NoError) {
                 failedToInitialize();
                 return;
@@ -2174,8 +2232,8 @@ void ClientSideEncryption::checkServerHasSavedKeys()
         failedToInitialize();
     };
 
-    const auto privateKeyOnServerIsValid = [this] () {
-        Q_EMIT initializationFinished();
+    const auto privateKeyOnServerIsValid = [this]() {
+        finishInitialization();
     };
 
     const auto publicKeyOnServerIsValid = [this, privateKeyOnServerIsValid, keyIsNotOnServer] () {
@@ -2191,7 +2249,7 @@ void ClientSideEncryption::checkUserKeyOnServer(const QString &keyType,
                                                 ERROR_CALLBACK onError)
 {
     auto job = new JsonApiJob(_account, e2eeBaseUrl(_account) + keyType, this);
-    connect(job, &JsonApiJob::jsonReceived, [nextCheck, onError](const QJsonDocument& doc, int retCode) {
+    connect(job, &JsonApiJob::jsonReceived, this, [nextCheck, onError](const QJsonDocument &doc, int retCode) {
         Q_UNUSED(doc)
 
         if (retCode == 200) {
@@ -2233,14 +2291,14 @@ void ClientSideEncryption::encryptPrivateKey()
     // Send private key to the server
     auto job = new StorePrivateKeyApiJob(_account, e2eeBaseUrl(_account) + "private-key", this);
     job->setPrivateKey(cryptedText);
-    connect(job, &StorePrivateKeyApiJob::jsonReceived, [this](const QJsonDocument& doc, int retCode) {
+    connect(job, &StorePrivateKeyApiJob::jsonReceived, this, [this](const QJsonDocument &doc, int retCode) {
         Q_UNUSED(doc);
         switch(retCode) {
         case 200:
             writePrivateKey();
             writeCertificate();
-            writeMnemonic([this] () {
-                Q_EMIT initializationFinished(true);
+            writeMnemonic([this]() {
+                finishInitialization(true);
             });
             break;
         default:
@@ -2316,23 +2374,23 @@ void ClientSideEncryption::decryptPrivateKey(const QByteArray &key) {
         }
     }
 
-    Q_EMIT initializationFinished();
+    finishInitialization();
 }
 
 void ClientSideEncryption::getPrivateKeyFromServer()
 {
     auto job = new JsonApiJob(_account, e2eeBaseUrl(_account) + "private-key", this);
-    connect(job, &JsonApiJob::jsonReceived, [this](const QJsonDocument& doc, int retCode) {
+    connect(job, &JsonApiJob::jsonReceived, this, [this](const QJsonDocument &doc, int retCode) {
         if (retCode == 200) {
             QString key = doc.object()["ocs"].toObject()["data"].toObject()["private-key"].toString();
             decryptPrivateKey(key.toLocal8Bit());
         } else if (retCode == 404) {
             qCWarning(lcCse) << "No private key on the server: setup is incomplete.";
-            Q_EMIT initializationFinished();
+            failInitialization();
             return;
         } else {
             qCWarning(lcCse) << "Error while requesting public key: " << retCode;
-            Q_EMIT initializationFinished();
+            failInitialization();
             return;
         }
     });
@@ -2342,7 +2400,7 @@ void ClientSideEncryption::getPrivateKeyFromServer()
 void ClientSideEncryption::getPublicKeyFromServer()
 {
     auto job = new JsonApiJob(_account, e2eeBaseUrl(_account) + "public-key", this);
-    connect(job, &JsonApiJob::jsonReceived, [this](const QJsonDocument& doc, int retCode) {
+    connect(job, &JsonApiJob::jsonReceived, this, [this](const QJsonDocument &doc, int retCode) {
         if (retCode == 200) {
             QString publicKey = doc.object()["ocs"].toObject()["data"].toObject()["public-keys"].toObject()[_account->davUser()].toString();
             _encryptionCertificate = CertificateInformation{useTokenBasedEncryption() ? CertificateInformation::CertificateType::HardwareCertificate : CertificateInformation::CertificateType::SoftwareNextcloudCertificate,
@@ -2368,7 +2426,7 @@ void ClientSideEncryption::getPublicKeyFromServer()
 void ClientSideEncryption::fetchAndValidatePublicKeyFromServer()
 {
     auto job = new JsonApiJob(_account, e2eeBaseUrl(_account) + "server-key", this);
-    connect(job, &JsonApiJob::jsonReceived, [this](const QJsonDocument& doc, int retCode) {
+    connect(job, &JsonApiJob::jsonReceived, this, [this](const QJsonDocument &doc, int retCode) {
         if (retCode == 200) {
             const auto serverPublicKey = doc.object()["ocs"].toObject()["data"].toObject()["public-key"].toString().toLatin1();
             if (checkServerPublicKeyValidity(serverPublicKey)) {
@@ -2379,7 +2437,7 @@ void ClientSideEncryption::fetchAndValidatePublicKeyFromServer()
                 }
             } else {
                 qCWarning(lcCse) << "Error invalid server public key";
-                forgetSensitiveData();
+                clearSensitiveData();
                 getPublicKeyFromServer();
                 return;
             }
