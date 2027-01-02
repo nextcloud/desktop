@@ -23,17 +23,17 @@ namespace OCC
  */
 struct GuiNotificationContext {
     /// Account::id() of the account the notification belongs to.
-    QString accountId;
+    QString accountId{};
     /// Origin within the account: a server app ID such as "spreed", or a client source such as "sync".
-    QString source;
+    QString source{};
     /// Identifies the notification within its source; a newer notification with the same ID replaces the older one.
-    QString itemId;
+    QString itemId{};
     /// Absolute path of an existing local file or folder the notification is about.
-    QString localPath;
+    QString localPath{};
     /// Web page the notification is about.
-    QUrl link;
+    QUrl link{};
     /// User ID, on the account's server, of the person the notification comes from or is about.
-    QString senderUserId;
+    QString senderUserId{};
 };
 
 }
