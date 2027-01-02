@@ -4180,6 +4180,12 @@ Pour les utilisateurs avancés : ce problème peut être lié à la présence de
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
+        <source>These patterns apply to “%1” and its subfolders. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; and patterns from parent folders also apply.</source>
+        <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
         <source>These patterns apply to “%1”. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; also apply.</source>
         <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
         <translation type="unfinished"/>
@@ -5001,6 +5007,28 @@ Il n&apos;est pas possible de revenir immédiatement à une version antérieure�
         <translation>Le nom du fichier n&apos;est pas autorisé sur le serveur.</translation>
     </message>
     <message>
+        <location filename="../src/libsync/discovery.cpp" line="1249"/>
+        <source>The upload of %1 exceeds your remaining storage quota of %2.</source>
+        <extracomment>%1 is the upload size and %2 is the available personal storage.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1252"/>
+        <source>The upload of %1 exceeds the remaining storage quota of %2 for folder %3.</source>
+        <extracomment>%1 is the upload size, %2 is the available storage and %3 is the remote folder path.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1354"/>
+        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
+        <translation>Le téléversement de %1 dépasse les %2 d’espace disponible dans les fichiers personnels.</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1357"/>
+        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
+        <translation>Le téléversement de %1 dépasse les %2 d’espace disponible dans le dossier %3.</translation>
+    </message>
+    <message>
         <location filename="../src/libsync/discovery.cpp" line="2178"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
         <translation type="unfinished"/>
@@ -5046,16 +5074,6 @@ Il n&apos;est pas possible de revenir immédiatement à une version antérieure�
         <location filename="../src/libsync/discovery.cpp" line="1338"/>
         <source>Cannot sync due to invalid modification time</source>
         <translation>Impossible de synchroniser à cause d&apos;une date de modification invalide</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1354"/>
-        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
-        <translation>Le téléversement de %1 dépasse les %2 d’espace disponible dans les fichiers personnels.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1357"/>
-        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
-        <translation>Le téléversement de %1 dépasse les %2 d’espace disponible dans le dossier %3.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1373"/>
