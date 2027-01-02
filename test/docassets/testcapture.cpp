@@ -19,6 +19,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QImageReader>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -36,6 +37,18 @@ using namespace OCC::DocAssets;
 class TestCapture : public QObject
 {
     Q_OBJECT
+
+private:
+    static void writeWorker(const QString &path, const QByteArray &body)
+    {
+        using namespace Qt::StringLiterals;
+        QFile worker(path);
+        QVERIFY(worker.open(QIODevice::WriteOnly));
+        const auto script = "#!/bin/sh\n"_ba + body + '\n';
+        QCOMPARE(worker.write(script), script.size());
+        worker.close();
+        QVERIFY(worker.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    }
 
 private Q_SLOTS:
     void englishConfiguration_data()
@@ -77,12 +90,7 @@ private Q_SLOTS:
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const auto executable = directory.filePath(QStringLiteral("skip-worker"));
-        QFile worker(executable);
-        QVERIFY(worker.open(QIODevice::WriteOnly));
-        const auto script = QByteArray("#!/bin/sh\nexit ") + QByteArray::number(captureSkippedExitCode) + '\n';
-        QCOMPARE(worker.write(script), script.size());
-        worker.close();
-        QVERIFY(worker.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        writeWorker(executable, QByteArray("exit ") + QByteArray::number(captureSkippedExitCode));
         QString error;
         const auto output = directory.filePath(QStringLiteral("export"));
         QVERIFY2(exportCatalogue(executable, output, {QStringLiteral("assistant-chat")}, &error, workerStartupTimeoutMs, true), qPrintable(error));
@@ -90,6 +98,64 @@ private Q_SLOTS:
         QCOMPARE(QDir(output).entryList({QStringLiteral("*.png")}, QDir::Files).size(), statusIconSources().size());
         QVERIFY(!exportCatalogue(executable, directory.filePath(QStringLiteral("required")), {QStringLiteral("sharing-overview")}, &error));
         QVERIFY(error.contains(QStringLiteral("worker failed")));
+    }
+
+    void partialExportRetainsOnlySuccessfulCaptures()
+    {
+        using namespace Qt::StringLiterals;
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto executable = directory.filePath(u"worker"_s);
+        writeWorker(executable, R"(cp "$0.png" "$3/$2.png" && test "$2" = wizard-server)"_ba);
+        auto fixture = QImage(1, 1, QImage::Format_RGB32);
+        fixture.fill(Qt::blue);
+        QVERIFY(fixture.save(executable + u".png"_s));
+
+        const auto output = directory.filePath(u"export"_s);
+        const auto scenarios = QStringList{u"wizard-browser-auth"_s, u"wizard-server"_s};
+        QString error;
+        QVERIFY(!exportCatalogue(executable, output, scenarios, &error));
+        QVERIFY(error.contains(u"wizard-browser-auth: worker failed"_s));
+        QVERIFY(!QFileInfo::exists(output));
+        const auto folders = QDir(directory.path()).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot);
+        QCOMPARE(folders.size(), 1);
+        QVERIFY(folders.first().startsWith(u"export-incomplete-"_s));
+        const auto partial = QDir(directory.filePath(folders.first()));
+        QVERIFY(error.contains(partial.path()));
+        const auto name = u"wizard-server.png"_s;
+        QCOMPARE(partial.entryList(QDir::Files), QStringList{name});
+        QCOMPARE(QImage(partial.filePath(name)), fixture);
+    }
+
+    void failedWorkerLeavesNoExport_data()
+    {
+        using namespace Qt::StringLiterals;
+        QTest::addColumn<QByteArray>("body");
+        QTest::addColumn<int>("timeoutMs");
+        QTest::addColumn<QString>("diagnostic");
+
+        constexpr auto immediateTimeoutMs = 0;
+        constexpr auto workerDelaySeconds = 1;
+        const auto slowWorker = "exec sleep "_ba + QByteArray::number(workerDelaySeconds);
+        QTest::newRow("timeout") << slowWorker << immediateTimeoutMs << u"worker timed out"_s;
+        QTest::newRow("invalid PNG") << R"(echo broken > "$3/$2.png")"_ba << workerStartupTimeoutMs << u"missing or invalid PNG"_s;
+    }
+
+    void failedWorkerLeavesNoExport()
+    {
+        using namespace Qt::StringLiterals;
+        QFETCH(const QByteArray, body);
+        QFETCH(const int, timeoutMs);
+        QFETCH(const QString, diagnostic);
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto executable = directory.filePath(u"worker"_s);
+        writeWorker(executable, body);
+        QString error;
+        const auto output = directory.filePath(u"export"_s);
+        QVERIFY(!exportCatalogue(executable, output, {u"wizard-server"_s}, &error, timeoutMs));
+        QVERIFY2(error.contains(u"wizard-server: "_s + diagnostic), qPrintable(error));
+        QVERIFY(QDir(directory.path()).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
     }
 
     void sharingSourceDoesNotRequireClassicSync()
