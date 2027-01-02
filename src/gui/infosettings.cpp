@@ -163,10 +163,11 @@ void InfoSettings::slotUpdateInfo()
             Utility::openBrowser(QUrl(link));
         });
         _ui->updateStateLabel->setText(status);
-        _ui->restartButton->setVisible(ocupdater->downloadState() == OCUpdater::DownloadComplete);
-        _ui->updateButton->setEnabled(ocupdater->downloadState() != OCUpdater::CheckingServer &&
-                                      ocupdater->downloadState() != OCUpdater::Downloading &&
-                                      ocupdater->downloadState() != OCUpdater::DownloadComplete);
+        const auto state = ocupdater->downloadState();
+        const auto ready = state == OCUpdater::DownloadComplete;
+        const auto busy = state == OCUpdater::CheckingServer || state == OCUpdater::Downloading || state == OCUpdater::VerifyingInstaller;
+        _ui->restartButton->setVisible(ready);
+        _ui->updateButton->setEnabled(!ready && !busy);
     }
 #if defined(Q_OS_MACOS) && defined(HAVE_SPARKLE)
     else if (const auto sparkleUpdater = qobject_cast<SparkleUpdater *>(updater)) {

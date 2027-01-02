@@ -13,9 +13,10 @@
 #include "updater/ocupdater.h"
 
 #include <QObject>
+#include <QtConcurrentRun>
 #include <QtCore>
-#include <QtNetwork>
 #include <QtGui>
+#include <QtNetwork>
 #include <QtWidgets>
 
 #include <cstdio>
@@ -146,6 +147,8 @@ QString OCUpdater::statusString(UpdateStatusStringFormat format) const
     switch (downloadState()) {
     case Downloading:
         return tr("Downloading %1 …").arg(updateVersion);
+    case VerifyingInstaller:
+        return tr("Verifying update …");
     case DownloadComplete:
         return tr("%1 available. Restart application to start the update.").arg(updateVersion);
     case DownloadFailed: {
@@ -208,12 +211,17 @@ void OCUpdater::setDownloadState(DownloadState state)
 
 void OCUpdater::slotStartInstaller()
 {
-    ConfigFile cfg;
-    QSettings settings(cfg.configFile(), QSettings::IniFormat);
-    QString updateFile = settings.value(updateAvailableC).toString();
-    if (!verifyInstallerOrDelete(updateFile)) {
-        return;
+    const QSettings settings(ConfigFile().configFile(), QSettings::IniFormat);
+    const auto path = settings.value(updateAvailableC).toString();
+    if (!path.isEmpty()) {
+        verifyInstaller(path, InstallerAction::Launch);
     }
+}
+
+void OCUpdater::launchInstaller(const QString &updateFile)
+{
+    const ConfigFile cfg;
+    QSettings settings(cfg.configFile(), QSettings::IniFormat);
     settings.setValue(autoUpdateAttemptedC, true);
     settings.sync();
     qCInfo(lcUpdater) << "Running updater" << updateFile;
@@ -237,6 +245,10 @@ QStringList OCUpdater::msiInstallerArguments(const QString &msiFile, const QStri
 
 void OCUpdater::checkForUpdate()
 {
+    if (_state == VerifyingInstaller) {
+        return;
+    }
+
     QNetworkReply *reply = _accessManager->get(QNetworkRequest(_updateUrl));
     connect(_timeoutWatchdog, &QTimer::timeout, this, &OCUpdater::slotTimedOut);
     _timeoutWatchdog->start(30 * 1000);
@@ -265,21 +277,48 @@ void OCUpdater::setInstallerSignatureReader(const InstallerSignatureReader &read
     _readInstallerSignature = reader;
 }
 
-bool OCUpdater::verifyInstallerOrDelete(const QString &installerPath)
+void OCUpdater::verifyInstaller(const QString &path, InstallerAction action)
 {
-    const auto expectedSigner = QString::fromUtf8(APPLICATION_WINDOWS_UPDATE_SIGNER);
-    const auto signature = _readInstallerSignature(installerPath);
-    if (isAcceptedInstaller(signature, expectedSigner)) {
-        qCInfo(lcUpdater) << "Installer" << installerPath << "is signed by" << signature.signerName;
-        return true;
+    if (_state == VerifyingInstaller) {
+        return;
     }
 
-    qCWarning(lcUpdater) << "Deleting installer" << installerPath << "with signature status" << signature.status << "signer" << signature.signerName
-                         << "expected signer" << expectedSigner;
-    QFile::remove(installerPath);
-    _installerRejected = true;
-    setDownloadState(DownloadFailed);
-    return false;
+    setDownloadState(VerifyingInstaller);
+    const auto watcher = new QFutureWatcher<InstallerSignature>(this);
+    constexpr auto verificationTimeout = std::chrono::minutes(1);
+    QTimer::singleShot(verificationTimeout, watcher, [this, watcher] {
+        if (!watcher->isFinished()) {
+            // WinVerifyTrust can still be waiting for a revocation server.
+            watcher->disconnect(this);
+            watcher->deleteLater();
+            setDownloadState(DownloadTimedOut);
+        }
+    });
+    connect(watcher, &QFutureWatcher<InstallerSignature>::finished, this, [this, watcher, path, action] {
+        watcher->deleteLater();
+        const auto signature = watcher->result();
+        const auto expectedSigner = QString::fromUtf8(APPLICATION_WINDOWS_UPDATE_SIGNER);
+        if (!isAcceptedInstaller(signature, expectedSigner)) {
+            qCWarning(lcUpdater) << "Rejecting installer" << path << signature.status << signature.signerName << "expected signer" << expectedSigner;
+            QFile::remove(path);
+            _installerRejected = true;
+            setDownloadState(DownloadFailed);
+            return;
+        }
+
+        qCInfo(lcUpdater) << "Installer" << path << "is signed by" << signature.signerName;
+        if (action == InstallerAction::Launch) {
+            launchInstaller(path);
+            return;
+        }
+
+        QSettings settings(ConfigFile().configFile(), QSettings::IniFormat);
+        settings.setValue(updateTargetVersionC, _updateInfo.version());
+        settings.setValue(updateTargetVersionStringC, _updateInfo.versionString());
+        settings.setValue(updateAvailableC, path);
+        setDownloadState(DownloadComplete);
+    });
+    watcher->setFuture(QtConcurrent::run(_readInstallerSignature, path));
 }
 
 void OCUpdater::slotVersionInfoArrived()
@@ -357,20 +396,7 @@ void NSISUpdater::slotDownloadFinished()
 
     QFile::copy(_file->fileName(), _targetFile);
     qCInfo(lcUpdater) << "Downloaded" << reply->url() << "to" << _targetFile;
-    verifyAndStoreInstaller();
-}
-
-void NSISUpdater::verifyAndStoreInstaller()
-{
-    if (!verifyInstallerOrDelete(_targetFile)) {
-        return;
-    }
-
-    QSettings settings(ConfigFile().configFile(), QSettings::IniFormat);
-    settings.setValue(updateTargetVersionC, updateInfo().version());
-    settings.setValue(updateTargetVersionStringC, updateInfo().versionString());
-    settings.setValue(updateAvailableC, _targetFile);
-    setDownloadState(DownloadComplete);
+    verifyInstaller(_targetFile, InstallerAction::Store);
 }
 
 void NSISUpdater::versionInfoArrived(const UpdateInfo &info)
@@ -402,7 +428,7 @@ void NSISUpdater::versionInfoArrived(const UpdateInfo &info)
             } else {
                 _targetFile = cfg.configPath() + url.mid(url.lastIndexOf('/')+1);
                 if (QFile(_targetFile).exists()) {
-                    verifyAndStoreInstaller();
+                    verifyInstaller(_targetFile, InstallerAction::Store);
                 } else {
                     auto request = QNetworkRequest(QUrl(url));
                     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);

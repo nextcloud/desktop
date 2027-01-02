@@ -88,6 +88,7 @@ public:
         CheckingServer,
         UpToDate,
         Downloading,
+        VerifyingInstaller,
         DownloadComplete,
         DownloadFailed,
         DownloadTimedOut,
@@ -110,7 +111,7 @@ public:
     void setDownloadState(DownloadState state);
 
     using InstallerSignatureReader = std::function<InstallerSignature(const QString &installerPath)>;
-    /** Replaces readInstallerSignature() as the source of installer signatures, e.g. in tests. */
+    /** The reader runs on a worker thread and may outlive the updater. */
     void setInstallerSignatureReader(const InstallerSignatureReader &reader);
 
     /** Arguments for msiexec.exe that install @p msiFile and write a verbose log to @p logFile. */
@@ -136,15 +137,16 @@ private Q_SLOTS:
 protected:
     virtual void versionInfoArrived(const UpdateInfo &info) = 0;
     [[nodiscard]] bool updateSucceeded() const;
-    /**
-     * Returns whether the installer at @p installerPath is signed by the expected publisher.
-     * Otherwise deletes it and switches to DownloadFailed.
-     */
-    bool verifyInstallerOrDelete(const QString &installerPath);
+    enum class InstallerAction {
+        Store,
+        Launch,
+    };
+    void verifyInstaller(const QString &path, InstallerAction action);
     [[nodiscard]] QNetworkAccessManager *qnam() const { return _accessManager; }
-    [[nodiscard]] UpdateInfo updateInfo() const { return _updateInfo; }
 
 private:
+    void launchInstaller(const QString &updateFile);
+
     QUrl _updateUrl;
     int _state = Unknown;
     QNetworkAccessManager *_accessManager;
@@ -169,7 +171,6 @@ private Q_SLOTS:
     void slotWriteFile();
 
 private:
-    void verifyAndStoreInstaller();
     void wipeUpdateData();
     void showNoUrlDialog(const UpdateInfo &info);
     void showUpdateErrorDialog(const QString &targetVersion);
