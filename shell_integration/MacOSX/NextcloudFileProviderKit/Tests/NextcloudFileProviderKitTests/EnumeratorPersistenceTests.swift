@@ -510,6 +510,96 @@ struct EnumeratorPersistenceTests {
         #expect(observer.deletedItemIdentifiers.isEmpty)
     }
 
+    private func assertPendingTrashContinuationUnchanged(
+        _ pending: FilesDatabaseManager.ChangeDeliverySessionState,
+        before: FilesDatabaseManager.ChangeDeliverySessionState,
+        continuationKey: String
+    ) {
+        #expect(pending.currentAnchorKey == before.currentAnchorKey)
+        #expect(pending.nextSequence == before.nextSequence)
+        #expect(pending.pendingEndSequence == before.pendingEndSequence)
+        #expect(pending.pendingAnchorKey == continuationKey)
+        #expect(pending.pendingReported)
+    }
+
+    private func assertUnknownTrashContinuationExpires() async throws {
+        let missing = try MockChangeObserver(enumerator: makeEnumerator(.trashContainer))
+        let unknownAnchor = NSFileProviderSyncAnchor(rawValue: Data("fp-continuation|\(UUID().uuidString)|1".utf8))
+        await #expect(throws: NSFileProviderError(.syncAnchorExpired)) {
+            try await missing.enumerateChanges(from: unknownAnchor)
+        }
+        #expect(missing.finishes.isEmpty)
+        #expect(missing.changedItems.isEmpty)
+        #expect(missing.deletedItemIdentifiers.isEmpty)
+    }
+
+    private func insertTrashContinuationFiles() throws -> (SendableItemMetadata, SendableItemMetadata) {
+        let first = DatabaseTestSuites.makeFile(
+            ocId: "trash-first", fileName: "first.txt", serverUrl: account.trashUrl, account: account
+        )
+        let second = DatabaseTestSuites.makeFile(
+            ocId: "trash-second", fileName: "second.txt", serverUrl: account.trashUrl, account: account
+        )
+        try manager.insertForTesting(first)
+        try manager.insertForTesting(second)
+        return (first, second)
+    }
+
+    @Test func reportedTrashContinuationCanBeRetriedAfterAcknowledgementFails() async throws {
+        let (first, second) = try insertTrashContinuationFiles()
+        remote.capabilitiesHandler = { _, _ in
+            Issue.record("Resuming a trash continuation must not re-list the trash.")
+        }
+
+        let initialAnchor = Enumerator.syncAnchor(at: anchorDate, storeIdentity: manager.storeIdentity)
+        let finalAnchor = Enumerator.syncAnchor(
+            at: anchorDate.addingTimeInterval(1), storeIdentity: manager.storeIdentity
+        )
+        let initialKey = try #require(String(data: initialAnchor.rawValue, encoding: .utf8))
+        let reporting = try makeEnumerator(.trashContainer)
+        reporting.changeBuffer.prime(
+            key: initialKey, finalAnchorRawValue: finalAnchor.rawValue, updated: [], deleted: [first, second]
+        )
+        let firstBatch = try #require(reporting.changeBuffer.prepareChangeDeliveryBatch(maxItems: 1))
+        #expect(firstBatch.deleted.map(\.ocId) == [first.ocId])
+        #expect(firstBatch.moreComing)
+        // Model the framework having accepted the first batch before its acknowledgement committed.
+        let continuation = try #require(firstBatch.continuationAnchorRawValue)
+        let continuationKey = try #require(String(data: continuation, encoding: .utf8))
+        let anchor = NSFileProviderSyncAnchor(rawValue: continuation)
+        let sessionID = try #require(firstBatch.acknowledgement?.sessionId)
+        let beforeSession = try manager.changeDeliverySession(sessionId: sessionID)
+        let before = try #require(beforeSession)
+        #expect(before.pendingReported)
+        #expect(before.pendingAnchorKey == continuationKey)
+
+        try manager.setItemMetadataWriteFailureForTesting(true, ocId: first.ocId)
+        let failed = try MockChangeObserver(enumerator: makeEnumerator(.trashContainer))
+        await #expect(throws: NSFileProviderError(.cannotSynchronize)) {
+            try await failed.enumerateChanges(from: anchor)
+        }
+        #expect(failed.finishes.isEmpty)
+        #expect(failed.changedItems.isEmpty)
+        #expect(failed.deletedItemIdentifiers.isEmpty)
+        let pendingSession = try manager.changeDeliverySession(sessionId: sessionID)
+        let pending = try #require(pendingSession)
+        assertPendingTrashContinuationUnchanged(pending, before: before, continuationKey: continuationKey)
+        #expect(manager.itemMetadata(ocId: first.ocId)?.deleted == false)
+        #expect(manager.itemMetadata(ocId: second.ocId)?.deleted == false)
+
+        try await assertUnknownTrashContinuationExpires()
+
+        try manager.setItemMetadataWriteFailureForTesting(false)
+        let recovered = try MockChangeObserver(enumerator: makeEnumerator(.trashContainer))
+        try await recovered.enumerateChanges(from: anchor)
+        #expect(recovered.changedItems.isEmpty)
+        #expect(recovered.deletedItemIdentifiers.map(\.rawValue) == [second.ocId])
+        #expect(recovered.finishes.count == 1)
+        #expect(recovered.finishes.last?.anchor.rawValue == finalAnchor.rawValue)
+        #expect(recovered.finishes.last?.moreComing == false)
+        #expect(manager.itemMetadata(ocId: first.ocId)?.deleted == true)
+    }
+
     @Test func unchangedDirectoryReturnsAnEmptyChangeSet() async throws {
         let result = await readFolder()
 

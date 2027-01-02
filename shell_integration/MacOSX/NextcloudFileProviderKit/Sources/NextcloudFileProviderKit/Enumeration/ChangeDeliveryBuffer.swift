@@ -20,6 +20,10 @@ import Foundation
 /// deployment target is macOS 13.
 ///
 final class ChangeDeliveryBuffer: @unchecked Sendable {
+    private enum DeliveryStateError: Error {
+        case acknowledgementFailed
+    }
+
     private static let continuationPrefix = "fp-continuation|"
 
     private let lock = NSLock()
@@ -46,7 +50,8 @@ final class ChangeDeliveryBuffer: @unchecked Sendable {
     ///
     /// The framework asks for a continuation anchor only after it accepted the batch which ended there, so a batch which was reported up to `key` but not acknowledged yet is acknowledged here.
     ///
-    /// Throws when the stored session could not be read. The caller must then finish the enumeration with an error instead of deriving the changes anew, which would discard the stored ones.
+    /// Throws when the stored session could not be read or its previous batch could not be acknowledged.
+    /// The caller must finish with an error so the same anchor can be retried.
     ///
     func isPrimed(forKey key: String) throws -> Bool {
         lock.lock()
@@ -60,7 +65,7 @@ final class ChangeDeliveryBuffer: @unchecked Sendable {
         if session.currentAnchorKey != key {
             guard dbManager.acknowledgeChangeDeliveryBatch(sessionId: session.sessionId, endSequence: session.pendingEndSequence) else {
                 logger.error("Could not acknowledge the previously reported change delivery batch.")
-                return false
+                throw DeliveryStateError.acknowledgementFailed
             }
         }
 
