@@ -57,7 +57,7 @@ public:
 
     void cancelHydration(const QString &requestId, const QString &path);
 
-    int finalizeHydrationJob(const QString &requestId);
+    int finalizeHydrationJob(const QString &requestId, bool transferComplete);
 
     int finalizeNewPlaceholders(const QList<OCC::PlaceholderCreateInfo> &newEntries,
                                 const QString &pathString);
@@ -69,7 +69,7 @@ public Q_SLOTS:
 Q_SIGNALS:
     void hydrationRequestReady(const QString &requestId);
     void hydrationRequestFailed(const QString &requestId);
-    void hydrationRequestFinished(const QString &requestId);
+    void hydrationRequestFinished(const QString &requestId, bool succeeded);
 
 protected:
     void startImpl(const VfsSetupParams &params) override;

@@ -539,14 +539,14 @@ void VfsCfApi::onHydrationJobFinished(HydrationJob *job)
 {
     Q_ASSERT(d->hydrationJobs.contains(job));
     qCInfo(lcCfApi) << "Hydration job finished" << job->requestId() << job->folderPath() << job->status();
-    Q_EMIT hydrationRequestFinished(job->requestId());
+    Q_EMIT hydrationRequestFinished(job->requestId(), job->status() == HydrationJob::Success);
     if (!job->errorString().isEmpty()) {
         params().account->reportClientStatus(ClientStatusReportingStatus::DownloadError_Virtual_File_Hydration_Failure);
         Q_EMIT failureHydrating(job->errorCode(), job->statusCode(), job->errorString(), job->folderPath());
     }
 }
 
-int VfsCfApi::finalizeHydrationJob(const QString &requestId)
+int VfsCfApi::finalizeHydrationJob(const QString &requestId, bool transferComplete)
 {
     qCDebug(lcCfApi) << "Finalize hydration job" << requestId;
     // Find matching hydration job for request id
@@ -554,7 +554,9 @@ int VfsCfApi::finalizeHydrationJob(const QString &requestId)
 
     // If found, finalize it
     if (hydrationJob) {
-        hydrationJob->finalize(this);
+        if (transferComplete || hydrationJob->status() != HydrationJob::Success) {
+            hydrationJob->finalize(this);
+        }
         d->hydrationJobs.removeAll(hydrationJob);
         hydrationJob->deleteLater();
         if (d->hydrationJobs.isEmpty()) {

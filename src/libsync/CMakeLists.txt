@@ -32,6 +32,8 @@ set(libsync_SRCS
     bandwidthmanager.cpp
     capabilities.h
     capabilities.cpp
+    cfapitransferchunker.h
+    cfapitransferchunker.cpp
     clientproxy.h
     clientproxy.cpp
     clientstatusreporting.h
