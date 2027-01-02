@@ -213,8 +213,7 @@ private Q_SLOTS:
         const auto profile = LiveProfile{QStringLiteral("/tmp/profile"),
                                          QUrl(QStringLiteral("https://cloud.example.com/nextcloud/")),
                                          QStringLiteral("documentation"),
-                                         QStringLiteral("Nextcloud"),
-                                         {}};
+                                         QStringLiteral("Nextcloud")};
         QString error;
         QVERIFY(accountMatchesProfile(account.data(), profile, &error));
         auto wrongServer = profile;

@@ -71,8 +71,7 @@ std::optional<LiveProfile> liveProfileFromConfig(const QString &configPath, QStr
         QFileInfo(configPath).absolutePath(),
         settings.value(QStringLiteral("url")).toUrl(),
         settings.value(QStringLiteral("dav_user"), settings.value(QStringLiteral("user"))).toString(),
-        QStringLiteral("Nextcloud"),
-        {},
+        u"Nextcloud"_s,
     };
     if (!profile.serverUrl.isValid() || profile.serverUrl.host().isEmpty()
         || (profile.serverUrl.scheme() != QStringLiteral("https") && profile.serverUrl.scheme() != QStringLiteral("http")) || profile.user.isEmpty()) {

@@ -23,7 +23,6 @@ struct LiveProfile {
     QUrl serverUrl;
     QString user;
     QString searchTerm;
-    QString sharePath;
 };
 
 [[nodiscard]] bool hasAccountUrl(const QSettings &accounts, const QString &group);
