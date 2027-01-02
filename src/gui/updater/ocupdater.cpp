@@ -151,7 +151,7 @@ QString OCUpdater::statusString(UpdateStatusStringFormat format) const
     case DownloadFailed: {
         if (_installerRejected) {
             //: Shown when a downloaded update installer is not signed by the expected publisher
-            return tr("The downloaded update could not be verified and was deleted. It will be downloaded again at the next update check.");
+            return tr("The downloaded update could not be verified.");
         }
         if (format == UpdateStatusStringFormat::Html) {
             return tr("Could not download update. Please open <a href='%1'>%1</a> to download the update manually.").arg(_updateInfo.web());
@@ -200,8 +200,8 @@ void OCUpdater::setDownloadState(DownloadState state)
 
     // show the notification if the download is complete (on every check),
     // if the installer was rejected, or once for system based updates.
-    if (_state == OCUpdater::DownloadComplete || _installerRejected
-        || (oldState != OCUpdater::UpdateOnlyAvailableThroughSystem && _state == OCUpdater::UpdateOnlyAvailableThroughSystem)) {
+    const auto firstSystemUpdate = oldState != UpdateOnlyAvailableThroughSystem && _state == UpdateOnlyAvailableThroughSystem;
+    if (_state == DownloadComplete || _installerRejected || firstSystemUpdate) {
         Q_EMIT newUpdateAvailable(tr("Update Check"), statusString(), _updateInfo.web());
     }
 }
@@ -267,7 +267,7 @@ void OCUpdater::setInstallerSignatureReader(const InstallerSignatureReader &read
 
 bool OCUpdater::verifyInstallerOrDelete(const QString &installerPath)
 {
-    const auto expectedSigner = QStringLiteral(APPLICATION_WINDOWS_UPDATE_SIGNER);
+    const auto expectedSigner = QString::fromUtf8(APPLICATION_WINDOWS_UPDATE_SIGNER);
     const auto signature = _readInstallerSignature(installerPath);
     if (isAcceptedInstaller(signature, expectedSigner)) {
         qCInfo(lcUpdater) << "Installer" << installerPath << "is signed by" << signature.signerName;
