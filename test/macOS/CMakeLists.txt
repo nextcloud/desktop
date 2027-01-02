@@ -114,6 +114,11 @@ foreach(native_test IN LISTS native_tests)
 endforeach()
 set_property(SOURCE ${native_test_sources} APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc)
 
+# Isolate test requests from the desktop client's Notification Center entries.
+set_target_properties(MacNotificationCenterTest PROPERTIES
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_ROOT}/Modules/MacOSXBundleInfo.plist.in"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "com.nextcloud.desktopclient.tests.notificationcenter")
+
 target_sources(MacUtilityTest PRIVATE macutilitymock.h macutilitymock.mm)
 foreach(native_test IN ITEMS MacSandboxSecurityScopedAccess MacSandboxPersistentAccess)
     target_sources(${native_test}Test PRIVATE securityscopedaccessmock.h securityscopedaccessmock.mm)
