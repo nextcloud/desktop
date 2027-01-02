@@ -72,7 +72,6 @@ void UpdaterScheduler::slotTimerFired()
     }
 }
 
-
 /* ----------------------------------------------------------------- */
 
 OCUpdater::OCUpdater(const QUrl &url)
@@ -81,6 +80,8 @@ OCUpdater::OCUpdater(const QUrl &url)
     , _accessManager(new AccessManager(this))
     , _timeoutWatchdog(new QTimer(this))
 {
+    _timeoutWatchdog->setSingleShot(true);
+    connect(_timeoutWatchdog, &QTimer::timeout, this, &OCUpdater::slotTimedOut);
 }
 
 void OCUpdater::setUpdateUrl(const QUrl &url)
@@ -226,10 +227,20 @@ QStringList OCUpdater::msiInstallerArguments(const QString &msiFile, const QStri
 
 void OCUpdater::checkForUpdate()
 {
-    QNetworkReply *reply = _accessManager->get(QNetworkRequest(_updateUrl));
-    connect(_timeoutWatchdog, &QTimer::timeout, this, &OCUpdater::slotTimedOut);
+    if (_versionCheckReply) {
+        _versionCheckReply->disconnect(this);
+        _versionCheckReply->abort();
+        _versionCheckReply->deleteLater();
+        _versionCheckReply.clear();
+    }
+
+    auto request = QNetworkRequest(_updateUrl);
+    // Keep this request credential-free; NoLessSafeRedirectPolicy allows cross-origin
+    // redirects while rejecting HTTPS-to-HTTP downgrades.
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    _versionCheckReply = _accessManager->get(request);
     _timeoutWatchdog->start(30 * 1000);
-    connect(reply, &QNetworkReply::finished, this, &OCUpdater::slotVersionInfoArrived);
+    connect(_versionCheckReply, &QNetworkReply::finished, this, &OCUpdater::slotVersionInfoArrived);
 
     setDownloadState(CheckingServer);
 }
@@ -252,8 +263,16 @@ bool OCUpdater::updateSucceeded() const
 void OCUpdater::slotVersionInfoArrived()
 {
     qCDebug(lcUpdater) << "received a reply";
-    _timeoutWatchdog->stop();
     auto *reply = qobject_cast<QNetworkReply *>(sender());
+    if (!reply) {
+        return;
+    }
+    if (reply != _versionCheckReply) {
+        reply->deleteLater();
+        return;
+    }
+    _versionCheckReply.clear();
+    _timeoutWatchdog->stop();
     reply->deleteLater();
     if (reply->error() != QNetworkReply::NoError) {
         qCWarning(lcUpdater) << "Failed to reach version check url: " << reply->errorString();
@@ -275,6 +294,12 @@ void OCUpdater::slotVersionInfoArrived()
 
 void OCUpdater::slotTimedOut()
 {
+    if (_versionCheckReply) {
+        _versionCheckReply->disconnect(this);
+        _versionCheckReply->abort();
+        _versionCheckReply->deleteLater();
+        _versionCheckReply.clear();
+    }
     setDownloadState(DownloadTimedOut);
 }
 
