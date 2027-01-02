@@ -306,6 +306,9 @@ IF( APPLE )
         notificationsoundplayer_mac.mm
         macOS/singleinstancemanager_mac.mm
         systray_mac_usernotifications.mm
+        macOS/usernotificationrequest.mm
+        macOS/usernotificationimage_mac.mm
+        macOS/usernotificationrequest.h
         macOS/usernotificationpresentation.h
         macOS/usernotificationpresentation.cpp
         macOS/usernotificationimage.h
@@ -409,6 +412,8 @@ IF( APPLE )
         macOS/trayaccountpopup/trayaccountpopup_mac.mm
         macOS/singleinstancemanager_mac.mm
         systray_mac_usernotifications.mm
+        macOS/usernotificationrequest.mm
+        macOS/usernotificationimage_mac.mm
         macOS/findersyncbrokerregistrar_mac.mm
         macOS/fileprovider_mac.mm
         macOS/fileproviderdomainmanager.mm

@@ -17,8 +17,7 @@
  * @brief Pictures for macOS notifications.
  *
  * The User Notifications framework only accepts pictures as files, which it moves
- * into its own store once a notification is scheduled. Free of Objective-C so that
- * it can be unit-tested.
+ * into its own store once a notification is scheduled.
  */
 namespace OCC::Mac::UserNotification
 {
@@ -56,6 +55,9 @@ private:
     QTimer _timeoutTimer;
     Completion _completion;
 };
+
+/// Requests a Quick Look thumbnail without falling back to a generic file icon.
+void requestFileThumbnail(const QString &localPath, QString directory, PendingAttachment *pending);
 
 /**
  * Fetches the avatar of userId from the server of the account with accountId and hands
