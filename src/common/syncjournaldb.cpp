@@ -590,6 +590,9 @@ bool SyncJournalDb::checkConnect()
         return sqlFail(QStringLiteral("Create table e2EeLockedFolders"), createQuery);
     }
 
+    auto forceRemoteDiscovery = false;
+    auto correctEncryptionStatus = false;
+
     SqlQuery versionQuery("SELECT major, minor, patch FROM version;", _db);
     const auto version = versionQuery.next();
     if (!version.ok) {
@@ -599,7 +602,7 @@ bool SyncJournalDb::checkConnect()
     const auto minor = version.hasData ? versionQuery.intValue(1) : 0;
     const auto patch = version.hasData ? versionQuery.intValue(2) : 0;
     const auto needsVersionUpdate = !version.hasData || major != MIRALL_VERSION_MAJOR || minor != MIRALL_VERSION_MINOR || patch != MIRALL_VERSION_PATCH;
-    auto forceRemoteDiscovery = !version.hasData;
+    forceRemoteDiscovery = !version.hasData;
 
     if (major == 1 && minor == 8 && (patch == 0 || patch == 1)) {
         qCInfo(lcDb) << "possibleUpgradeFromMirall_1_8_0_or_1 detected!";
@@ -615,9 +618,7 @@ bool SyncJournalDb::checkConnect()
     }
 
     if (version.hasData && needsVersionUpdate && (major < MAJOR_VERSION_3 || (major == MAJOR_VERSION_3 && minor <= MINOR_VERSION_16))) {
-        if (!ensureCorrectEncryptionStatus()) {
-            qCWarning(lcDb) << "Failed to update the encryption status";
-        }
+        correctEncryptionStatus = true;
     }
 
     // Release the read lock before schema updates can drop indexes.
@@ -641,6 +642,14 @@ bool SyncJournalDb::checkConnect()
     if (forceRemoteDiscovery && !forceRemoteDiscoveryNextSyncLocked()) {
         return false;
     }
+
+    if (correctEncryptionStatus) {
+        const auto fixEncryptionResult = ensureCorrectEncryptionStatus();
+        if (!fixEncryptionResult) {
+            qCWarning(lcDb) << "Failed to update the encryption status";
+        }
+    }
+
     const auto deleteDownloadInfo = _queryManager.get(PreparedSqlQueryManager::DeleteDownloadInfoQuery, QByteArrayLiteral("DELETE FROM downloadinfo WHERE path=?1"), _db);
     if (!deleteDownloadInfo) {
         qCWarning(lcDb) << "database error:" << deleteDownloadInfo->error();
