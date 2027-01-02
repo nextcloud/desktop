@@ -265,6 +265,10 @@ private Q_SLOTS:
 
         UserNotification::requestSenderAvatar(_accountState->account()->id(), u"bob"_s, directory.path(), pending);
 
+        QCOMPARE(_requestedUrls.size(), 1);
+        QCOMPARE(_requestedUrls.constFirst().path(), avatarPath);
+        QVERIFY(reply);
+        QVERIFY(!reply->isFinished());
         QTRY_COMPARE(recorder.calls, 1);
         QVERIFY(recorder.attachmentPath.isEmpty());
         QTRY_VERIFY(pending.isNull());
