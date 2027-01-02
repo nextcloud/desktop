@@ -62,13 +62,13 @@ QString bigFolderFile(qint64 index)
 }
 
 // "big" holds a directory, files and another directory, in listing order
-FileInfo remoteStateWithBigFolder()
+FileInfo remoteStateWithBigFolder(qint64 childCount = bigFolderChildCount)
 {
     auto remoteState = FileInfo::A12_B12_C12_S12();
     remoteState.mkdir(u"big"_s);
     remoteState.mkdir(u"big/aaa-dir"_s);
     remoteState.insert(u"big/aaa-dir/inside"_s);
-    for (auto index = qint64{0}; index < bigFolderChildCount - 2; ++index) {
+    for (auto index = qint64{0}; index < childCount - 2; ++index) {
         remoteState.insert(bigFolderFile(index));
     }
     remoteState.mkdir(u"big/zzz-dir"_s);
@@ -457,9 +457,21 @@ private Q_SLOTS:
         }
     }
 
+    void testPaginatedListingMatchesListingWithoutPages_data()
+    {
+        QTest::addColumn<qint64>("entryCount");
+        QTest::addColumn<int>("pageCount");
+
+        QTest::newRow("partial final page") << bigFolderChildCount + 1 << 3;
+        QTest::newRow("two full pages") << 2 * LsColJob::paginationPageSize << 2;
+    }
+
     void testPaginatedListingMatchesListingWithoutPages()
     {
-        FakeFolder fakeFolder{remoteStateWithBigFolder(), {}, {}, false};
+        QFETCH(qint64, entryCount);
+        QFETCH(int, pageCount);
+
+        FakeFolder fakeFolder{remoteStateWithBigFolder(entryCount - 1), {}, {}, false};
         fakeFolder.setServerVersion(QString::fromLatin1(paginatingServerVersion));
         fakeFolder.networkAccessManager()->setPropfindPaginationEnabled(true);
 
@@ -475,11 +487,11 @@ private Q_SLOTS:
         QCOMPARE(requests.size(), 1);
         QVERIFY(!requests.first().hasRawHeader("X-NC-Paginate"));
         QCOMPARE(unpaginated.successes, 1);
-        QCOMPARE(unpaginated.entries.size(), bigFolderChildCount + 1);
+        QCOMPARE(unpaginated.entries.size(), entryCount);
 
         requests.clear();
         const auto paginated = listDirectory(fakeFolder, u"big"_s, true);
-        QCOMPARE(requests.size(), 3);
+        QCOMPARE(requests.size(), pageCount);
         QCOMPARE(requests.at(0).rawHeader("X-NC-Paginate"), "true"_ba);
         QCOMPARE(requests.at(0).rawHeader("X-NC-Paginate-Count"), QByteArray::number(LsColJob::paginationPageSize));
         QVERIFY(!requests.at(0).hasRawHeader("X-NC-Paginate-Token"));
@@ -595,14 +607,8 @@ private Q_SLOTS:
     {
         QFETCH(bool, headersLost);
 
-        auto remoteState = remoteStateWithBigFolder();
-        if (!headersLost) {
-            // the directory itself and its children fill exactly one page
-            for (auto index = LsColJob::paginationPageSize - 3; index < bigFolderChildCount - 2; ++index) {
-                remoteState.remove(bigFolderFile(index));
-            }
-        }
-        FakeFolder fakeFolder{remoteState, {}, {}, false};
+        const auto childCount = headersLost ? bigFolderChildCount : LsColJob::paginationPageSize - 1;
+        FakeFolder fakeFolder{remoteStateWithBigFolder(childCount), {}, {}, false};
         fakeFolder.setServerVersion(QString::fromLatin1(paginatingServerVersion));
         fakeFolder.networkAccessManager()->setPropfindPaginationEnabled(true);
 
