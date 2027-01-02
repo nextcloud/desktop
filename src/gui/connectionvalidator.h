@@ -56,7 +56,7 @@ namespace OCC {
   |
   +-> checkServerCapabilities --------------v (in parallel)
         JsonApiJob (cloud/capabilities)
-        +-> slotCapabilitiesReceived -+
+        +-> handleCapabilities -------+
                                       |
     +---------------------------------+
     |
@@ -158,8 +158,6 @@ protected Q_SLOTS:
     void slotAuthFailed(QNetworkReply *reply);
     void slotAuthSuccess();
 
-    void slotCapabilitiesReceived(const QJsonDocument &json, int statusCode = 0);
-    void slotCapabilitiesEtagReceived(const QByteArray &value, int statusCode);
     void slotUserFetched(OCC::UserInfo *userInfo);
 
     void termsOfServiceCheckDone();
@@ -174,6 +172,7 @@ private:
 #endif
     void reportResult(Status status);
     void checkServerCapabilities();
+    void handleCapabilities(const QJsonDocument &json, const QNetworkReply &reply);
     void fetchUser();
     void checkDavRoot();
 

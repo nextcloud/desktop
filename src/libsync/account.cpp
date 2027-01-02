@@ -805,16 +805,6 @@ const Capabilities &Account::capabilities() const
     return _capabilities;
 }
 
-QByteArray Account::capabilitiesEtag() const
-{
-    return _capabilities.etag();
-}
-
-void Account::setCapabilitiesEtag(const QByteArray &etag)
-{
-    _capabilities.setEtag(etag);
-}
-
 void Account::updateServerColors()
 {
     if (const auto capServerColor = _capabilities.serverColor(); capServerColor.isValid()) {
@@ -826,9 +816,9 @@ void Account::updateServerColors()
     }
 }
 
-void Account::setCapabilities(const QVariantMap &caps)
+void Account::setCapabilities(const QVariantMap &caps, const QByteArray &etag)
 {
-    _capabilities = Capabilities(caps, _capabilities.etag());
+    _capabilities = Capabilities(caps, caps.isEmpty() ? QByteArray{} : etag);
 
     updateServerColors();
     updateServerSubcription();

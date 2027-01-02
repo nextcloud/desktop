@@ -368,21 +368,13 @@ private Q_SLOTS:
     void testAccount_capabilitiesEtag()
     {
         const auto account = Account::create();
-        QCOMPARE(account->capabilitiesEtag(), QByteArray());
+        const auto tag = R"("abcdef123456")"_ba;
+        const auto caps = QVariantMap{{u"core"_s, QVariantMap{}}};
+        account->setCapabilities(caps, tag);
+        QCOMPARE(account->capabilities().etag(), tag);
 
-        const auto testEtag = QByteArrayLiteral("\"abcdef123456\"");
-        account->setCapabilitiesEtag(testEtag);
-        QCOMPARE(account->capabilitiesEtag(), testEtag);
-        QCOMPARE(account->capabilities().etag(), testEtag);
-
-        // Applying new capabilities must keep the ETag received with them
-        account->setCapabilities(QVariantMap{{u"core"_s, QVariantMap{{u"status"_s, QVariantMap{{u"version"_s, u"28.0.0"_s}}}}}});
-        QVERIFY(account->capabilities().isValid());
-        QCOMPARE(account->capabilitiesEtag(), testEtag);
-
-        // Setting a new URL should reset the capabilities ETag
-        account->setUrl(QUrl(QStringLiteral("https://new.example.com")));
-        QCOMPARE(account->capabilitiesEtag(), QByteArray());
+        account->setUrl(QUrl(u"https://new.example.com"_s));
+        QVERIFY(account->capabilities().etag().isEmpty());
     }
 };
 

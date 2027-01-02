@@ -12,15 +12,16 @@
 #include <QNetworkProxyFactory>
 #include <QXmlStreamReader>
 
-#include "connectionvalidator.h"
 #include "account.h"
 #include "accountstate.h"
-#include "userinfo.h"
-#include "networkjobs.h"
 #include "clientproxy.h"
+#include "connectionvalidator.h"
 #include "localnetworkpermission.h"
-#include <creds/abstractcredentials.h>
+#include "networkjobs.h"
+#include "ocsjob.h"
 #include "systray.h"
+#include "userinfo.h"
+#include <creds/abstractcredentials.h>
 
 namespace OCC {
 
@@ -33,8 +34,6 @@ Q_LOGGING_CATEGORY(lcConnectionValidator, "nextcloud.sync.connectionvalidator", 
 static qint64 timeoutToUseMsec = qMax(1000, ConnectionValidator::DefaultCallingIntervalMsec - 5 * 1000);
 
 constexpr auto notModifiedStatusCode = 304;
-constexpr auto successStatusCode = 100;
-constexpr auto httpOkStatusCode = 200;
 
 ConnectionValidator::ConnectionValidator(AccountStatePtr accountState, const QStringList &previousErrors, QObject *parent)
     : QObject(parent)
@@ -305,31 +304,29 @@ void ConnectionValidator::checkServerCapabilities()
     // The main flow now needs the capabilities
     auto *job = new JsonApiJob(_account, QLatin1String("ocs/v1.php/cloud/capabilities"), this);
     job->setTimeout(timeoutToUseMsec);
-    if (_account->capabilities().isValid() && !_account->capabilitiesEtag().isEmpty()) {
-        job->addRawHeader("If-None-Match", _account->capabilitiesEtag());
+    const auto etag = _account->capabilities().etag();
+    if (!etag.isEmpty()) {
+        job->addRawHeader("If-None-Match", etag);
     }
-    QObject::connect(job, &JsonApiJob::jsonReceived, this, &ConnectionValidator::slotCapabilitiesReceived);
-    QObject::connect(job, &JsonApiJob::etagResponseHeaderReceived, this, &ConnectionValidator::slotCapabilitiesEtagReceived);
+    const auto onCapabilitiesReceived = [this, job](const QJsonDocument &json) {
+        handleCapabilities(json, *job->reply());
+    };
+    connect(job, &JsonApiJob::jsonReceived, this, onCapabilitiesReceived);
     job->start();
 }
 
-void ConnectionValidator::slotCapabilitiesEtagReceived(const QByteArray &value, int statusCode)
+void ConnectionValidator::handleCapabilities(const QJsonDocument &json, const QNetworkReply &reply)
 {
-    if ((statusCode == successStatusCode || statusCode == httpOkStatusCode || statusCode == notModifiedStatusCode) && !value.isEmpty()) {
-        qCDebug(lcConnectionValidator) << "New capabilities ETag response header received:" << value;
-        _account->setCapabilitiesEtag(value);
-    }
-}
-
-void ConnectionValidator::slotCapabilitiesReceived(const QJsonDocument &json, int statusCode)
-{
-    if (statusCode == notModifiedStatusCode) {
+    if (reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == notModifiedStatusCode) {
         qCInfo(lcConnectionValidator) << "Server capabilities not modified (HTTP 304)";
         setAndCheckServerVersion(_account->serverVersion());
     } else {
-        auto caps = json.object().value("ocs").toObject().value("data").toObject().value("capabilities").toObject();
+        const auto ocs = json.object().value("ocs").toObject();
+        const auto status = ocs.value("meta").toObject().value("statuscode").toInt();
+        const auto success = status == OCS_SUCCESS_STATUS_CODE || status == OCS_SUCCESS_STATUS_CODE_V2;
+        const auto caps = ocs.value("data").toObject().value("capabilities").toObject();
         qCInfo(lcConnectionValidator) << "Server capabilities" << caps;
-        _account->setCapabilities(caps.toVariantMap());
+        _account->setCapabilities(caps.toVariantMap(), success ? reply.rawHeader("ETag") : QByteArray{});
 
         // New servers also report the version in the capabilities
         const auto serverVersion = caps["core"].toObject()["status"].toObject()["version"].toString();
