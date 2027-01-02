@@ -375,6 +375,47 @@ private Q_SLOTS:
         QTest::newRow("delete") << false;
     }
 
+    void testEmlLocalMetadataPreservesLockEditorApp()
+    {
+        const auto path = QStringLiteral("locked.eml");
+        const auto owner = QStringLiteral("Editor User");
+        const auto app = QStringLiteral("richdocuments");
+        FakeFolder fakeFolder{FileInfo{}};
+        fakeFolder.localModifier().insert(path, 64, 'A');
+        QVERIFY(fakeFolder.syncOnce());
+
+        // Changing the remote file ETag forces normal discovery to persist both lock fields first.
+        fakeFolder.remoteModifier().modifyLockState(path, FileModifier::LockState::FileLocked, 1, owner, QStringLiteral("1"), app, 0, 0);
+        QVERIFY(fakeFolder.syncOnce());
+
+        SyncJournalFileRecord before;
+        QVERIFY(fakeFolder.syncJournal().getFileRecord(path, &before));
+        QVERIFY(before.isValid());
+        QVERIFY(!before._checksumHeader.isEmpty());
+        QCOMPARE(before._lockstate._lockOwnerDisplayName, owner);
+        QCOMPARE(before._lockstate._lockEditorApp, app);
+
+        // Force a fresh listing without changing the file's server ETag. A local mtime-only
+        // change with matching .eml checksums uses the non-Down metadata update.
+        fakeFolder.remoteModifier().etag = FileInfo{}.etag;
+        const auto newMtime = QDateTime::fromSecsSinceEpoch(before._modtime + 10);
+        fakeFolder.localModifier().setModTime(path, newMtime);
+        QCOMPARE(QFileInfo(QDir(fakeFolder.localPath()).filePath(path)).lastModified().toSecsSinceEpoch(), newMtime.toSecsSinceEpoch());
+
+        ItemCompletedSpy completeSpy(fakeFolder);
+        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(!itemDidComplete(completeSpy, path));
+
+        SyncJournalFileRecord after;
+        QVERIFY(fakeFolder.syncJournal().getFileRecord(path, &after));
+        QVERIFY(after.isValid());
+        QCOMPARE(after._modtime, newMtime.toSecsSinceEpoch());
+        QCOMPARE(after._etag, before._etag);
+        QCOMPARE(after._checksumHeader, before._checksumHeader);
+        QCOMPARE(after._lockstate._lockOwnerDisplayName, owner);
+        QCOMPARE(after._lockstate._lockEditorApp, app);
+    }
+
     void testEmlLocalChecksum() {
         FakeFolder fakeFolder{FileInfo{}};
         fakeFolder.localModifier().insert("a1.eml", 64, 'A');
