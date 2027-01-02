@@ -169,6 +169,7 @@ private Q_SLOTS:
     void slotWriteFile();
 
 private:
+    void verifyAndStoreInstaller();
     void wipeUpdateData();
     void showNoUrlDialog(const UpdateInfo &info);
     void showUpdateErrorDialog(const QString &targetVersion);

@@ -344,7 +344,6 @@ void NSISUpdater::slotDownloadFinished()
         return;
     }
 
-    QUrl url(reply->url());
     _file->close();
 
     ConfigFile cfg;
@@ -357,20 +356,26 @@ void NSISUpdater::slotDownloadFinished()
     }
 
     QFile::copy(_file->fileName(), _targetFile);
+    qCInfo(lcUpdater) << "Downloaded" << reply->url() << "to" << _targetFile;
+    verifyAndStoreInstaller();
+}
+
+void NSISUpdater::verifyAndStoreInstaller()
+{
     if (!verifyInstallerOrDelete(_targetFile)) {
         return;
     }
-    setDownloadState(DownloadComplete);
-    qCInfo(lcUpdater) << "Downloaded" << url.toString() << "to" << _targetFile;
+
+    QSettings settings(ConfigFile().configFile(), QSettings::IniFormat);
     settings.setValue(updateTargetVersionC, updateInfo().version());
     settings.setValue(updateTargetVersionStringC, updateInfo().versionString());
     settings.setValue(updateAvailableC, _targetFile);
+    setDownloadState(DownloadComplete);
 }
 
 void NSISUpdater::versionInfoArrived(const UpdateInfo &info)
 {
     ConfigFile cfg;
-    QSettings settings(cfg.configFile(), QSettings::IniFormat);
     qint64 infoVersion = Helper::stringVersionToInt(info.version());
     qint64 currVersion = Helper::currentVersionToInt();
     qCInfo(lcUpdater) << "Version info arrived:"
@@ -397,9 +402,7 @@ void NSISUpdater::versionInfoArrived(const UpdateInfo &info)
             } else {
                 _targetFile = cfg.configPath() + url.mid(url.lastIndexOf('/')+1);
                 if (QFile(_targetFile).exists()) {
-                    if (verifyInstallerOrDelete(_targetFile)) {
-                        setDownloadState(DownloadComplete);
-                    }
+                    verifyAndStoreInstaller();
                 } else {
                     auto request = QNetworkRequest(QUrl(url));
                     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
