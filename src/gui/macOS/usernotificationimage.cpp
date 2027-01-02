@@ -33,7 +33,6 @@ QString writeAttachmentImage(const QImage &image, const QString &directory)
     }
 
     QTemporaryFile file(QDir(directory).filePath(QString::fromLatin1(attachmentFileTemplate)));
-    file.setAutoRemove(false);
     if (!file.open()) {
         qCWarning(lcMacUserNotificationImage) << "Could not create notification attachment in" << directory << file.errorString();
         return {};
@@ -41,10 +40,10 @@ QString writeAttachmentImage(const QImage &image, const QString &directory)
 
     if (!image.save(&file, attachmentImageFormat)) {
         qCWarning(lcMacUserNotificationImage) << "Could not write notification attachment" << file.fileName();
-        file.remove();
         return {};
     }
 
+    file.setAutoRemove(false);
     return file.fileName();
 }
 
