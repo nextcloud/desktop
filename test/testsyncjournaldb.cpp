@@ -339,18 +339,7 @@ private Q_SLOTS:
         auto invalidEtag = QByteArray("_invalid_");
         auto initialEtag = QByteArray("etag");
         auto makeEntry = [&](const QByteArray &path, ItemType type) {
-            SyncJournalFileRecord record;
-            record._modtime = QDateTime::currentSecsSinceEpoch();
-            record._path = path;
-            record._type = type;
-            record._etag = initialEtag;
-            record._remotePerm = RemotePermissions::fromDbValue("RW");
-            QVERIFY(_db.setFileRecord(record));
-        };
-        auto getEtag = [&](const QByteArray &path) {
-            SyncJournalFileRecord record;
-            [[maybe_unused]] const auto result = _db.getFileRecord(path, &record);
-            return record._etag;
+            setRecord(path, type, initialEtag);
         };
 
         makeEntry("foodir", ItemTypeDirectory);
@@ -403,47 +392,30 @@ private Q_SLOTS:
 
     void testRemovingFromBlackListSchedulesTreeForRemoteDiscovery()
     {
-        const auto invalidEtag = QByteArray("_invalid_");
-        const auto initialEtag = QByteArray("etag");
+        const auto invalidEtag = "_invalid_"_ba;
+        const auto initialEtag = "etag"_ba;
         _db.clearEtagStorageFilter();
-        auto makeEntry = [&](const QByteArray &path, ItemType type) {
-            SyncJournalFileRecord record;
-            record._modtime = QDateTime::currentSecsSinceEpoch();
-            record._path = path;
-            record._type = type;
-            record._etag = initialEtag;
-            record._remotePerm = RemotePermissions::fromDbValue("RW");
-            QVERIFY(_db.setFileRecord(record));
-        };
-        auto getEtag = [&](const QByteArray &path) {
-            SyncJournalFileRecord record;
-            [[maybe_unused]] const auto result = _db.getFileRecord(path, &record);
-            return record._etag;
-        };
+        setRecord("parent", ItemTypeDirectory);
+        setRecord("parent/excluded", ItemTypeDirectory);
+        setRecord("parent/excluded/file", ItemTypeFile);
+        setRecord("parent/excluded/subdir", ItemTypeDirectory);
+        setRecord("parent/excluded/subdir/subsubdir", ItemTypeDirectory);
+        setRecord("parent/excludedsibling", ItemTypeDirectory);
+        setRecord("parent/other", ItemTypeDirectory);
+        setRecord("unrelated", ItemTypeDirectory);
 
-        makeEntry("parent", ItemTypeDirectory);
-        makeEntry("parent/excluded", ItemTypeDirectory);
-        makeEntry("parent/excluded/file", ItemTypeFile);
-        makeEntry("parent/excluded/subdir", ItemTypeDirectory);
-        makeEntry("parent/excluded/subdir/subsubdir", ItemTypeDirectory);
-        makeEntry("parent/excludedsibling", ItemTypeDirectory); // prefix, but not below
-        makeEntry("parent/other", ItemTypeDirectory);
-        makeEntry("unrelated", ItemTypeDirectory);
-
-        // Adding folders to the black list does not touch any etag
-        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {"parent/excluded/", "unrelated/"});
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {u"parent/excluded/"_s, u"unrelated/"_s});
         QCOMPARE(getEtag("parent"), initialEtag);
         QCOMPARE(getEtag("parent/excluded"), initialEtag);
         QCOMPARE(getEtag("parent/excluded/subdir"), initialEtag);
         QCOMPARE(getEtag("unrelated"), initialEtag);
 
-        // Removing a folder from another list does not touch any etag either
-        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, {"parent/other/"});
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, {u"parent/other/"_s});
         _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, {});
         QCOMPARE(getEtag("parent/other"), initialEtag);
 
-        // Removing a folder from the black list invalidates it, its parents and every folder below it
-        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {"unrelated/"});
+        // The retained entry still excludes the same folder without its trailing slash.
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {u"unrelated"_s});
         QCOMPARE(getEtag("parent"), invalidEtag);
         QCOMPARE(getEtag("parent/excluded"), invalidEtag);
         QCOMPARE(getEtag("parent/excluded/subdir"), invalidEtag);
@@ -454,8 +426,42 @@ private Q_SLOTS:
         QCOMPARE(getEtag("parent/other"), initialEtag);
         QCOMPARE(getEtag("unrelated"), initialEtag);
 
+        // A sync already in progress may still write the parent before the next discovery.
+        setRecord("parent", ItemTypeDirectory);
+        QCOMPARE(getEtag("parent"), invalidEtag);
+
         _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {});
         _db.clearEtagStorageFilter();
+    }
+
+    void testReenablingSyncRootInvalidatesAllFolders()
+    {
+        setRecord("top", ItemTypeDirectory);
+        setRecord("top/nested", ItemTypeDirectory);
+        setRecord("top/nested/file", ItemTypeFile);
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {u"/"_s});
+        QCOMPARE(getEtag("top/nested"), "etag"_ba);
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {});
+        _db.close();
+
+        QCOMPARE(getEtag("top"), "_invalid_"_ba);
+        QCOMPARE(getEtag("top/nested"), "_invalid_"_ba);
+        QCOMPARE(getEtag("top/nested/file"), "etag"_ba);
+    }
+
+    void testFailedBlackListReadKeepsFolderExcluded()
+    {
+        const auto excluded = QStringList{u"excluded/"_s};
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, excluded);
+        _db.autotestFailCounter = 1; // Fail the list read after the initial connection check.
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {});
+        _db.autotestFailCounter = -1;
+
+        auto ok = false;
+        const auto retained = _db.getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok);
+        QVERIFY(ok);
+        QCOMPARE_EQ(retained, excluded);
+        _db.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {});
     }
 
     void testRecursiveDelete()
@@ -743,6 +749,23 @@ private Q_SLOTS:
     }
 
 private:
+    void setRecord(const QByteArray &path, ItemType type, const QByteArray &etag = "etag"_ba)
+    {
+        auto record = SyncJournalFileRecord{};
+        record._modtime = QDateTime::currentSecsSinceEpoch();
+        record._path = path;
+        record._type = type;
+        record._etag = etag;
+        record._remotePerm = RemotePermissions::fromDbValue("RW");
+        QVERIFY(_db.setFileRecord(record));
+    }
+
+    QByteArray getEtag(const QByteArray &path)
+    {
+        auto record = SyncJournalFileRecord{};
+        return _db.getFileRecord(path, &record) ? record._etag : QByteArray{};
+    }
+
     SyncJournalDb _db;
 };
 
