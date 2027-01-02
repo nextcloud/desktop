@@ -14,15 +14,15 @@ extension FileProviderExtension: NSXPCListenerDelegate {
 
         newConnection.interruptionHandler = {
             self.logger.info("XPC connection interrupted!")
-            self.connections.remove(newConnection)
+            self.removeConnection(newConnection)
         }
 
         newConnection.invalidationHandler = {
             self.logger.info("XPC connection invalidated!")
-            self.connections.remove(newConnection)
+            self.removeConnection(newConnection)
         }
 
-        connections.insert(newConnection)
+        Self.connections.withLockUnchecked { _ = $0[domain.identifier, default: []].insert(newConnection) }
         newConnection.resume()
 
         let remoteObjectProxy = newConnection.remoteObjectProxyWithErrorHandler { error in
@@ -46,5 +46,9 @@ extension FileProviderExtension: NSXPCListenerDelegate {
         }
 
         return true
+    }
+
+    private func removeConnection(_ connection: NSXPCConnection) {
+        Self.connections.withLockUnchecked { _ = $0[domain.identifier]?.remove(connection) }
     }
 }

@@ -50,9 +50,9 @@ import OSLog
     ///
     /// Connections established by the `NSXPCListenerDelegate` extension on this type.
     ///
-    /// The individual interr
+    /// Shared by all instances in the process, so a new instance can close those of the one it replaces.
     ///
-    var connections = Set<NSXPCConnection>()
+    static let connections = OSAllocatedUnfairLock(uncheckedState: [NSFileProviderDomainIdentifier: Set<NSXPCConnection>]())
 
     public var listener = NSXPCListener.anonymous()
     public let serviceName = NSFileProviderServiceName("com.nextcloud.desktopclient.ClientCommunicationService")
@@ -154,6 +154,10 @@ import OSLog
         keychain = Keychain(domain: domain, log: log)
         super.init()
         observeBlockSync()
+
+        // The app reconnects once its connection is closed. Closing it in `invalidate()` would make the app wake the extension again right away.
+        let staleConnections = Self.connections.withLockUnchecked { $0.removeValue(forKey: domain.identifier) }
+        staleConnections?.forEach { $0.invalidate() }
     }
 
     public func invalidate() {
