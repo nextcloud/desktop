@@ -557,14 +557,23 @@ bool LsColJob::processPage(qint64 *pageEntryCount)
     connect(&parser, &LsColXMLParser::directoryListingSubfolders, this, [this](const QStringList &items) {
         _subfolders.append(items);
     });
-    connect(&parser, &LsColXMLParser::directoryListingIterated, this, [this, pageEntryCount](const QString &name, const QMap<QString, QString> &properties) {
+    const auto request = reply()->request();
+    const auto isContinuation = request.hasRawHeader(paginateOffsetHeaderName);
+    auto validPage = !isContinuation;
+    connect(&parser, &LsColXMLParser::directoryListingIterated, this, [&](const QString &name, const QMap<QString, QString> &properties) {
+        if (isContinuation && *pageEntryCount == 0) {
+            // Only a complete replacement listing starts with the requested folder itself.
+            const auto startsWithFolder = name == request.url().adjusted(QUrl::StripTrailingSlash).path();
+            validPage = startsWithFolder == _paginationToken.isEmpty();
+        }
         ++*pageEntryCount;
-        Q_EMIT directoryListingIterated(name, properties);
+        if (validPage) {
+            Q_EMIT directoryListingIterated(name, properties);
+        }
     });
     connect(&parser, &LsColXMLParser::finishedWithError, this, &LsColJob::finishedWithError);
 
-    const auto expectedPath = reply()->request().url().path(); // something like "/owncloud/remote.php/dav/folder"
-    return parser.parse(reply()->readAll(), &_folderInfos, expectedPath);
+    return parser.parse(reply()->readAll(), &_folderInfos, request.url().path()) && validPage;
 }
 
 void LsColJob::restartListing()
@@ -610,9 +619,9 @@ bool LsColJob::finished()
     const auto isPaginatedReply = reply()->rawHeader(paginateHeaderName) == paginateEnabledValue;
     auto isFollowUpPage = !_paginationToken.isEmpty();
     if (isFollowUpPage && !isPaginatedReply) {
-        // The token is unknown to the server, e.g. when it has no distributed cache, so it sent the complete listing
+        // A server without a cached token falls back to a complete listing.
         qCWarning(lcLsColJob) << "Server did not continue the paginated listing of" << reply()->request().url() << "after" << _paginationReceived
-                              << "entries, using its complete listing instead";
+                              << "entries, checking for a complete listing";
         restartListing();
         isFollowUpPage = false;
     }
@@ -641,7 +650,6 @@ bool LsColJob::finished()
 
     auto pageEntryCount = qint64{0};
     if (!processPage(&pageEntryCount)) {
-        // XML parse error
         finishWithError();
         return discardJob;
     }
