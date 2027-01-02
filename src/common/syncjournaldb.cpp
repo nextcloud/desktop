@@ -2447,7 +2447,29 @@ void SyncJournalDb::setSelectiveSyncList(SyncJournalDb::SelectiveSyncListType ty
         return;
     }
 
+    auto removedFromBlackList = QSet<QString>{};
+    if (type == SelectiveSyncBlackList) {
+        auto ok = false;
+        const auto oldList = getSelectiveSyncList(type, &ok);
+        if (!ok) {
+            return;
+        }
+        removedFromBlackList = QSet<QString>{oldList.cbegin(), oldList.cend()};
+        for (const auto &path : list) {
+            removedFromBlackList.remove(Utility::trailingSlashPath(path));
+        }
+    }
+
     startTransaction();
+
+    // Keep the old exclusions if their stale directory ETags cannot be invalidated.
+    for (const auto &path : std::as_const(removedFromBlackList)) {
+        const auto folder = path.toUtf8();
+        if (!invalidateTreeEtagsLocked(folder.chopped(1))) {
+            return;
+        }
+        _etagStorageFilter.append(folder);
+    }
 
     //first, delete all entries of this type
     SqlQuery delQuery("DELETE FROM selectivesync WHERE type == ?1", _db);
@@ -2995,17 +3017,22 @@ void SyncJournalDb::markVirtualFileForDownloadRecursively(const QByteArray &path
         return;
     }
 
-    // We also must make sure we do not read the files from the database (same logic as in schedulePathForRemoteDiscovery)
-    // This includes all the parents up to the root, but also all the directory within the selected dir.
-    static_assert(ItemTypeDirectory == 2, "");
-    query.prepare("UPDATE metadata SET md5='_invalid_' WHERE "
-                  "(" IS_PREFIX_PATH_OF("?1", "path") " OR ?1 == '' OR " IS_PREFIX_PATH_OR_EQUAL("path", "?1") ") AND type == 2;");
+    invalidateTreeEtagsLocked(path);
+}
+
+bool SyncJournalDb::invalidateTreeEtagsLocked(const QByteArray &path)
+{
+    SqlQuery query(_db);
+    query.prepare(
+        "UPDATE metadata SET md5='_invalid_' WHERE "
+        "(" IS_PREFIX_PATH_OF("?1", "path") " OR ?1 == '' OR " IS_PREFIX_PATH_OR_EQUAL("path", "?1") ") AND type == ?2;");
     query.bindValue(1, path);
+    query.bindValue(2, ItemTypeDirectory);
 
     if (!query.exec()) {
-        qCWarning(lcDb) << "database error:" << query.error();
-        sqlFail(QStringLiteral("markVirtualFileForDownloadRecursively UPDATE metadata SET md5='_invalid_' path: %1").arg(QString::fromUtf8(path)), query);
+        return sqlFail(u"invalidateTreeEtagsLocked path: %1"_s.arg(QString::fromUtf8(path)), query);
     }
+    return true;
 }
 
 void SyncJournalDb::setE2EeLockedFolder(const QByteArray &folderId, const QByteArray &folderToken)

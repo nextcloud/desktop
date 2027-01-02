@@ -13,7 +13,7 @@
 #include <syncengine.h>
 
 using namespace OCC;
-
+using namespace Qt::StringLiterals;
 
 class TestSelectiveSync : public QObject
 {
@@ -95,6 +95,81 @@ private Q_SLOTS:
         QCOMPARE(newBigFolder.count(), 0);
         QCOMPARE(sizeRequests.count(), 0);
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+    }
+
+    void testReenabledFolderDoesNotOverwriteNewerServerFiles()
+    {
+        const auto edited = u"parent/big/edited.xlsx"_s;
+        const auto restored = u"parent/big/restored.xlsx"_s;
+        const auto localEdit = u"parent/big/sub/edited.txt"_s;
+        const auto nestedRestore = u"parent/big/sub/restored.txt"_s;
+        auto initial = FileInfo{};
+        initial.mkdir(u"parent"_s);
+        initial.mkdir(u"parent/big"_s);
+        initial.mkdir(u"parent/big/sub"_s);
+        for (const auto &path : {edited, restored, localEdit, nestedRestore}) {
+            initial.insert(path, 100, 'a');
+        }
+        auto fakeFolder = FakeFolder{initial};
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+
+        // Local edits keep the excluded directories on disk.
+        auto &journal = fakeFolder.syncJournal();
+        journal.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {u"parent/big/"_s});
+        fakeFolder.localModifier().setContents(edited, 'L');
+        fakeFolder.localModifier().setContents(localEdit, 'L');
+        QVERIFY(fakeFolder.syncOnce());
+        auto localState = fakeFolder.currentLocalState();
+        QVERIFY(localState.find(edited));
+        QVERIFY(localState.find(localEdit));
+        QVERIFY(!localState.find(restored));
+        QVERIFY(!localState.find(nestedRestore));
+
+        // The nested folder keeps its server ETag despite the restored local copy.
+        fakeFolder.remoteModifier().setContents(edited, 'S');
+        fakeFolder.remoteModifier().setContents(restored, 'S');
+        fakeFolder.localModifier().insert(restored, 100, 'a');
+        fakeFolder.localModifier().insert(nestedRestore, 50, 'o');
+        QVERIFY(fakeFolder.syncOnce());
+
+        // Re-enable through the lists alone, as the "Keep syncing" action does.
+        journal.setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {});
+        journal.setSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, {u"parent/big/"_s});
+
+        QStringList uploadedFiles;
+        fakeFolder.setServerOverride([&uploadedFiles](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            if (op == QNetworkAccessManager::PutOperation) {
+                uploadedFiles.append(req.url().path());
+            }
+            return nullptr;
+        });
+        QVERIFY(fakeFolder.syncOnce());
+
+        for (const auto &uploadedFile : std::as_const(uploadedFiles)) {
+            QVERIFY2(Utility::isConflictFile(uploadedFile) || uploadedFile.endsWith(localEdit), qPrintable(uploadedFile));
+        }
+
+        auto remoteState = fakeFolder.currentRemoteState();
+        localState = fakeFolder.currentLocalState();
+        const auto checkConflict = [&](const QString &path, char serverContent, char localContent, qint64 localSize) {
+            const auto remote = remoteState.find(path);
+            const auto local = localState.find(path);
+            const auto conflict = findConflict(localState, path);
+            QVERIFY2(remote && local && conflict, qPrintable(path));
+            QCOMPARE(remote->contentChar, serverContent);
+            QCOMPARE(remote->size, 100);
+            QCOMPARE(*local, *remote);
+            QCOMPARE(conflict->contentChar, localContent);
+            QCOMPARE(conflict->size, localSize);
+        };
+        checkConflict(edited, 'S', 'L', 100);
+        checkConflict(restored, 'S', 'a', 100);
+        checkConflict(nestedRestore, 'a', 'o', 50);
+
+        const auto uploaded = remoteState.find(localEdit);
+        QVERIFY(uploaded);
+        QCOMPARE(uploaded->contentChar, 'L');
+        QVERIFY(!findConflict(localState, localEdit));
     }
 
     void testRestoreSubFolderForDataFingerPrint()

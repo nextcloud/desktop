@@ -179,7 +179,11 @@ public:
     };
     /* return the specified list from the database */
     QStringList getSelectiveSyncList(SelectiveSyncListType type, bool *ok);
-    /* Write the selective sync list (remove all other entries of that list */
+    /** @brief Replace the selective sync list.
+     *
+     * Re-enabled folders need full remote discovery because the journal can be
+     * out of date for any folder in the excluded tree.
+     */
     void setSelectiveSyncList(SelectiveSyncListType type, const QStringList &list);
 
     QStringList addSelectiveSyncLists(SelectiveSyncListType type, const QString &path);
@@ -428,6 +432,9 @@ private:
 
     // Same as forceRemoteDiscoveryNextSync but without acquiring the lock
     [[nodiscard]] bool forceRemoteDiscoveryNextSyncLocked();
+
+    // Invalidate directory ETags in the tree and its ancestors. An empty path selects the sync root.
+    bool invalidateTreeEtagsLocked(const QByteArray &path);
 
     // Returns the integer id of the checksum type
     //
