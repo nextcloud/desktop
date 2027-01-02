@@ -3,13 +3,16 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#include "rootencryptedfolderinfo.h"
 #include "encryptedfoldermetadatahandler.h"
-#include "foldermetadata.h"
 #include "account.h"
-#include "common/syncjournaldb.h"
-#include "clientsideencryptionjobs.h"
 #include "clientsideencryption.h"
+#include "clientsideencryptionjobs.h"
+#include "common/syncjournaldb.h"
+#include "foldermetadata.h"
+#include "networkjobs.h"
+#include "rootencryptedfolderinfo.h"
+
+#include <utility>
 
 #include <QLoggingCategory>
 #include <QNetworkReply>
@@ -228,8 +231,8 @@ void EncryptedFolderMetadataHandler::slotFolderLockedSuccessfully(const QByteArr
 
 void EncryptedFolderMetadataHandler::slotFolderLockedError(const QByteArray &folderId, int httpErrorCode)
 {
-    qCWarning(lcFetchAndUploadE2eeFolderMetadataJob) << "Error locking folder" << folderId;
-    Q_EMIT fetchFinished(httpErrorCode, tr("Error locking folder."));
+    qCWarning(lcFetchAndUploadE2eeFolderMetadataJob) << "Error locking folder" << folderId << httpErrorCode;
+    Q_EMIT uploadFinished(httpErrorCode, tr("Error locking folder."));
 }
 
 void EncryptedFolderMetadataHandler::unlockFolder(const UnlockFolderWithResult result)
@@ -248,14 +251,6 @@ void EncryptedFolderMetadataHandler::unlockFolder(const UnlockFolderWithResult r
         return;
     }
 
-    if (_uploadMode == UploadMode::DoNotKeepLock) {
-        if (result == UnlockFolderWithResult::Success) {
-            connect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, &EncryptedFolderMetadataHandler::slotEmitUploadSuccess);
-        } else {
-            connect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, &EncryptedFolderMetadataHandler::slotEmitUploadError);
-        }
-    }
-
     if (_folderToken.isEmpty()) {
         Q_EMIT folderUnlocked(_folderId, 200);
         return;
@@ -266,13 +261,15 @@ void EncryptedFolderMetadataHandler::unlockFolder(const UnlockFolderWithResult r
     qCDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Calling Unlock";
 
     const auto unlockJob = new UnlockEncryptFolderApiJob(_account, _folderId, _folderToken, _journalDb, this);
-    connect(unlockJob, &UnlockEncryptFolderApiJob::success, unlockJob, [this](const QByteArray &folderId) {
+    // A lost upload response can leave staged metadata for content that was never sent.
+    unlockJob->setShouldRollbackMetadataChanges(_uploadMode == UploadMode::DoNotKeepLock && result == UnlockFolderWithResult::Failure);
+    connect(unlockJob, &UnlockEncryptFolderApiJob::success, this, [this](const QByteArray &folderId) {
         qDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Successfully Unlocked";
         _isFolderLocked = false;
-        Q_EMIT folderUnlocked(folderId, 200);
         _isUnlockRunning = false;
+        Q_EMIT folderUnlocked(folderId, HttpErrorCodeSuccess);
     });
-    connect(unlockJob, &UnlockEncryptFolderApiJob::error, unlockJob, [this](const QByteArray &folderId, int httpStatus) {
+    connect(unlockJob, &UnlockEncryptFolderApiJob::error, this, [this](const QByteArray &folderId, const int httpStatus) {
         qDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Unlock Error";
         Q_EMIT folderUnlocked(folderId, httpStatus);
         _isUnlockRunning = false;
@@ -283,8 +280,6 @@ void EncryptedFolderMetadataHandler::unlockFolder(const UnlockFolderWithResult r
 void EncryptedFolderMetadataHandler::startUploadMetadata()
 {
     qCDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Metadata created, sending to the server.";
-
-    _uploadErrorCode = 200;
 
     if (!folderMetadata() || !folderMetadata()->isValid()) {
         slotUploadMetadataError(_folderId, -1);
@@ -311,36 +306,39 @@ void EncryptedFolderMetadataHandler::slotUploadMetadataSuccess(const QByteArray 
     Q_UNUSED(folderId);
     qCDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Uploading of the metadata success.";
     if (_uploadMode == UploadMode::KeepLock || !_isFolderLocked) {
-        slotEmitUploadSuccess();
+        Q_EMIT uploadFinished(HttpErrorCodeSuccess);
         return;
     }
-    connect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, &EncryptedFolderMetadataHandler::slotEmitUploadSuccess);
+    const auto reportUnlock = [this](const QByteArray &, const int status) {
+        Q_EMIT uploadFinished(status, status == HttpErrorCodeSuccess ? QString{} : tr("Failed to unlock encrypted folder."));
+    };
+    connect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, reportUnlock, Qt::SingleShotConnection);
     unlockFolder(UnlockFolderWithResult::Success);
 }
 
 void EncryptedFolderMetadataHandler::slotUploadMetadataError(const QByteArray &folderId, int httpReturnCode)
 {
     qCWarning(lcFetchAndUploadE2eeFolderMetadataJob) << "Update metadata error for folder" << folderId << "with error" << httpReturnCode;
-    qCDebug(lcFetchAndUploadE2eeFolderMetadataJob) << "Unlocking the folder.";
-    _uploadErrorCode = httpReturnCode;
-    if (_isFolderLocked && _uploadMode == UploadMode::DoNotKeepLock) {
-        connect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, &EncryptedFolderMetadataHandler::slotEmitUploadError);
-        unlockFolder(UnlockFolderWithResult::Failure);
+    const auto reportFailure = [this, httpReturnCode] {
+        Q_EMIT uploadFinished(httpReturnCode, tr("Failed to upload metadata"));
+    };
+    if (!_isFolderLocked) {
+        // A borrowed token belongs to the parent job.
+        reportFailure();
         return;
     }
-    Q_EMIT uploadFinished(_uploadErrorCode);
+    _uploadMode = UploadMode::DoNotKeepLock;
+    connect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, reportFailure, Qt::SingleShotConnection);
+    unlockFolder(UnlockFolderWithResult::Failure);
 }
 
-void EncryptedFolderMetadataHandler::slotEmitUploadSuccess()
+void EncryptedFolderMetadataHandler::setItemError(SyncFileItem &item, const int httpErrorCode)
 {
-    disconnect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, &EncryptedFolderMetadataHandler::slotEmitUploadSuccess);
-    Q_EMIT uploadFinished(_uploadErrorCode);
-}
-
-void EncryptedFolderMetadataHandler::slotEmitUploadError()
-{
-    disconnect(this, &EncryptedFolderMetadataHandler::folderUnlocked, this, &EncryptedFolderMetadataHandler::slotEmitUploadError);
-    Q_EMIT uploadFinished(_uploadErrorCode, tr("Failed to upload metadata"));
+    const auto serverRefusal = httpErrorCode >= HttpErrorCodeBadRequest && std::in_range<quint16>(httpErrorCode);
+    item._httpErrorCode = static_cast<quint16>(serverRefusal ? httpErrorCode : HttpErrorCodeNone);
+    // A move queues a separate permanent delete of the original. It must not run after a refused upload.
+    const auto isMove = item._wantsSpecificActions == SyncFileItem::SynchronizationOptions::E2eeMoveDestination;
+    item._status = serverRefusal && !isMove ? SyncFileItem::NormalError : SyncFileItem::FatalError;
 }
 
 QSharedPointer<FolderMetadata> EncryptedFolderMetadataHandler::folderMetadata() const

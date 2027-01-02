@@ -88,8 +88,8 @@ void PropagateUploadEncrypted::slotFetchMetadataJobFinished(int statusCode, cons
 {
     qCDebug(lcPropagateUploadEncrypted) << "Metadata Received, Preparing it for the new file." << message;
 
-    if (statusCode != 200) {
-        Q_EMIT error();
+    if (statusCode != HttpErrorCodeSuccess) {
+        Q_EMIT error(statusCode);
         return;
     }
 
@@ -177,10 +177,10 @@ void PropagateUploadEncrypted::slotFetchMetadataJobFinished(int statusCode, cons
 
 void PropagateUploadEncrypted::slotUploadMetadataFinished(int statusCode, const QString &message)
 {
-    if (statusCode != 200) {
-        qCWarning(lcPropagateUploadEncrypted) << "Update metadata error for folder" << _encryptedFolderMetadataHandler->folderId() << "with error" << message;
-        qCDebug(lcPropagateUploadEncrypted()) << "Unlocking the folder.";
-        Q_EMIT error();
+    if (statusCode != HttpErrorCodeSuccess) {
+        qCWarning(lcPropagateUploadEncrypted) << "Update metadata error for folder" << _encryptedFolderMetadataHandler->folderId() << "with error" << statusCode
+                                              << message;
+        Q_EMIT error(statusCode);
         return;
     }
 

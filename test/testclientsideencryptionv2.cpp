@@ -2,12 +2,25 @@
  * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-#include "syncenginetestutils.h"
 #include "clientsideencryption.h"
+#include "encryptedfoldermetadatahandler.h"
+#include "filesystem.h"
 #include "foldermetadata.h"
+#include "networkjobs.h"
+#include "owncloudpropagator.h"
+#include "syncenginetestutils.h"
+#include <QUrlQuery>
 #include <QtTest>
 
+#include <limits>
+
 using namespace OCC;
+using namespace Qt::StringLiterals;
+
+namespace
+{
+constexpr auto httpTooManyRequests = 429;
+}
 
 class TestClientSideEncryptionV2 : public QObject
 {
@@ -19,6 +32,122 @@ class TestClientSideEncryptionV2 : public QObject
 
     AccountPtr _account;
     AccountPtr _secondAccount;
+    const QVariantMap _e2eeCapabilities{{u"end-to-end-encryption"_s, QVariantMap{{u"enabled"_s, true}, {u"api-version"_s, u"2.0"_s}}}};
+
+    struct MetadataReplies {
+        int fetch = HttpErrorCodeNotFound;
+        int lock = HttpErrorCodeSuccess;
+        int upload = HttpErrorCodeSuccess;
+        int unlock = HttpErrorCodeSuccess;
+        QByteArray parentToken{};
+        QList<QUrl> unlockRequests{};
+    };
+
+    bool setupEncryptedFolder(FakeFolder &folder, MetadataReplies &replies)
+    {
+        folder.account()->setCapabilities(_e2eeCapabilities);
+        folder.account()->e2e()->setCertificate(_account->e2e()->getCertificate());
+        folder.account()->e2e()->setPrivateKey(_account->e2e()->getPrivateKey());
+        folder.remoteModifier().mkdir(u"enc"_s);
+        SyncJournalFileRecord record;
+        if (!folder.syncOnce() || !folder.syncJournal().getFileRecord(u"enc"_s, &record) || !record.isValid()) {
+            return false;
+        }
+        record._e2eEncryptionStatus = SyncJournalFileRecord::EncryptionStatus::EncryptedMigratedV2_0;
+        QFile lockReply(u"fake2eelocksucceeded.json"_s);
+        if (!folder.syncJournal().setFileRecord(record) || !lockReply.open(QFile::ReadOnly)) {
+            return false;
+        }
+        folder.setServerOverride([this, &replies, token = lockReply.readAll()](auto op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            const auto path = req.url().path();
+            if (!path.contains(u"/ocs/v2.php/apps/end_to_end_encryption/api/v2/"_s)) {
+                return nullptr;
+            }
+            const auto reply = [&](int status, const QByteArray &body = "{}") -> QNetworkReply * {
+                if (status != HttpErrorCodeSuccess) {
+                    return new FakeErrorReply(op, req, this, status);
+                }
+                return new FakePayloadReply(op, req, body, this);
+            };
+            if (path.contains(u"/meta-data/"_s)) {
+                if (op == QNetworkAccessManager::GetOperation) {
+                    return reply(replies.fetch);
+                }
+                if (op == QNetworkAccessManager::PostOperation) {
+                    return reply(replies.upload);
+                }
+            }
+            if (path.contains(u"/lock/"_s) && op == QNetworkAccessManager::PostOperation) {
+                return reply(replies.lock, token);
+            }
+            if (path.contains(u"/lock/"_s) && op == QNetworkAccessManager::DeleteOperation) {
+                replies.unlockRequests.append(req.url());
+                return reply(replies.unlock);
+            }
+            return nullptr;
+        });
+        return true;
+    }
+
+    static SyncFileItemPtr fileDropItem()
+    {
+        auto item = SyncFileItemPtr::create();
+        item->_file = u"enc"_s;
+        item->_originalFile = item->_file;
+        item->_type = ItemTypeDirectory;
+        item->_isFileDropDetected = true;
+        item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
+        return item;
+    }
+
+    static void checkPropagation(FakeFolder &folder, const SyncFileItemPtr &item, SyncFileItem::Status expected)
+    {
+        item->_modtime = FileSystem::getModTime(folder.localPath() + item->_file);
+        QSet<QString> bulkUploadBlackList;
+        OwncloudPropagator propagator(folder.account(), folder.localPath(), u"/"_s, &folder.syncJournal(), bulkUploadBlackList);
+        QSignalSpy finished(&propagator, &OwncloudPropagator::finished);
+        const QSignalSpy completed(&propagator, &OwncloudPropagator::itemCompleted);
+        propagator.start({item});
+        QVERIFY(finished.wait());
+        QCOMPARE(finished.size(), 1);
+        QCOMPARE(finished.first().first().value<SyncFileItem::Status>(), expected);
+        QCOMPARE(completed.size(), 1);
+        QCOMPARE(item->_status, expected);
+        QCOMPARE(propagator._anotherSyncNeeded, expected == SyncFileItem::Success);
+    }
+
+    static void checkUnlock(const MetadataReplies &replies)
+    {
+        if (replies.fetch != HttpErrorCodeNotFound || replies.lock != HttpErrorCodeSuccess || !replies.parentToken.isEmpty()) {
+            QVERIFY(replies.unlockRequests.isEmpty());
+            return;
+        }
+        QCOMPARE(replies.unlockRequests.size(), 1);
+        const auto query = QUrlQuery(replies.unlockRequests.constFirst());
+        if (replies.upload == HttpErrorCodeSuccess) {
+            QVERIFY(!query.hasQueryItem(u"abort"_s));
+        } else {
+            QCOMPARE(query.queryItemValue(u"abort"_s), u"true"_s);
+        }
+    }
+
+    static SyncFileItemPtr uploadItem(FakeFolder &folder, const QString &path, const bool isDirectory)
+    {
+        if (path == u"enc"_s) {
+            return fileDropItem();
+        }
+        if (isDirectory) {
+            folder.localModifier().mkdir(path);
+        } else {
+            folder.localModifier().insert(path);
+        }
+        const auto item = SyncFileItemPtr::create();
+        item->_file = path;
+        item->_type = isDirectory ? ItemTypeDirectory : ItemTypeFile;
+        item->_direction = SyncFileItem::Up;
+        item->_instruction = CSYNC_INSTRUCTION_NEW;
+        return item;
+    }
 
 private Q_SLOTS:
     void initTestCase()
@@ -28,11 +157,6 @@ private Q_SLOTS:
 
         QStandardPaths::setTestModeEnabled(true);
 
-        QVariantMap fakeCapabilities;
-        fakeCapabilities[QStringLiteral("end-to-end-encryption")] = QVariantMap{
-            {QStringLiteral("enabled"), true},
-            {QStringLiteral("api-version"), "2.0"}
-        };
         const QUrl fakeUrl("http://example.de");
 
         {
@@ -42,7 +166,7 @@ private Q_SLOTS:
             cred->setUserName("test");
             _account->setCredentials(cred);
             _account->setUrl(fakeUrl);
-            _account->setCapabilities(fakeCapabilities);
+            _account->setCapabilities(_e2eeCapabilities);
         }
         {
             // make a second fake account so we can share metadata to it later
@@ -52,7 +176,7 @@ private Q_SLOTS:
             credSecond->setUserName("sharee");
             _secondAccount->setCredentials(credSecond);
             _secondAccount->setUrl(fakeUrl);
-            _secondAccount->setCapabilities(fakeCapabilities);        
+            _secondAccount->setCapabilities(_e2eeCapabilities);
         }
 
         QSslCertificate cert;
@@ -564,6 +688,138 @@ private Q_SLOTS:
             }
         }
         QVERIFY(isFirstUserPresentAndCanDecrypt);
+    }
+
+    void testMetadataUploadFailure_data()
+    {
+        QTest::addColumn<MetadataReplies>("replies");
+
+        QTest::newRow("lock refused") << MetadataReplies{.lock = httpTooManyRequests};
+        QTest::newRow("upload refused") << MetadataReplies{.upload = httpTooManyRequests};
+        QTest::newRow("upload and unlock refused") << MetadataReplies{.upload = httpTooManyRequests, .unlock = 500};
+        QTest::newRow("lost upload reply") << MetadataReplies{.upload = HttpErrorCodeNone};
+        QTest::newRow("parent owns lock") << MetadataReplies{.upload = httpTooManyRequests, .parentToken = "parent-token"};
+    }
+
+    void testMetadataUploadFailure()
+    {
+        QFETCH(MetadataReplies, replies);
+        auto fakeFolder = FakeFolder{FileInfo{}};
+        QVERIFY(setupEncryptedFolder(fakeFolder, replies));
+
+        EncryptedFolderMetadataHandler handler(fakeFolder.account(), u"enc"_s, u"/"_s, &fakeFolder.syncJournal(), u"enc"_s);
+        QSignalSpy fetchFinishedSpy(&handler, &EncryptedFolderMetadataHandler::fetchFinished);
+        handler.fetchMetadata(EncryptedFolderMetadataHandler::FetchMode::AllowEmptyMetadata);
+        QVERIFY(fetchFinishedSpy.wait());
+        QCOMPARE(fetchFinishedSpy.takeFirst().first().toInt(), HttpErrorCodeSuccess);
+
+        QSignalSpy uploadFinishedSpy(&handler, &EncryptedFolderMetadataHandler::uploadFinished);
+        handler.setFolderToken(replies.parentToken);
+        handler.uploadMetadata(EncryptedFolderMetadataHandler::UploadMode::KeepLock);
+
+        QVERIFY(uploadFinishedSpy.wait());
+        QCOMPARE(uploadFinishedSpy.size(), 1);
+        const auto expectedCode = replies.lock == HttpErrorCodeSuccess ? replies.upload : replies.lock;
+        QCOMPARE(uploadFinishedSpy.first().first().toInt(), expectedCode);
+        QVERIFY(fetchFinishedSpy.isEmpty());
+        QCOMPARE(handler.isFolderLocked(), replies.unlock != HttpErrorCodeSuccess);
+        checkUnlock(replies);
+    }
+
+    void testEncryptedUploadServerRefusal_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<bool>("isDirectory");
+        QTest::addColumn<MetadataReplies>("replies");
+        QTest::addColumn<int>("expectedCode");
+
+        const auto lockRefused = MetadataReplies{.lock = httpTooManyRequests};
+        const auto uploadRefused = MetadataReplies{.upload = httpTooManyRequests};
+        QTest::newRow("file metadata fetch refused") << u"enc/new.txt"_s << false << MetadataReplies{.fetch = httpTooManyRequests} << httpTooManyRequests;
+        QTest::newRow("file lock refused") << u"enc/new.txt"_s << false << lockRefused << httpTooManyRequests;
+        QTest::newRow("file metadata refused") << u"enc/new.txt"_s << false << uploadRefused << httpTooManyRequests;
+        QTest::newRow("mkdir lock refused") << u"enc/new"_s << true << lockRefused << httpTooManyRequests;
+        QTest::newRow("mkdir metadata refused") << u"enc/new"_s << true << uploadRefused << httpTooManyRequests;
+        const auto fileDrop = [](const char *name, const MetadataReplies &replies, int expectedCode) {
+            QTest::newRow(name) << u"enc"_s << true << replies << expectedCode;
+        };
+        fileDrop("file drop fetch refused", {.fetch = httpTooManyRequests}, httpTooManyRequests);
+        fileDrop("file drop lock refused", lockRefused, httpTooManyRequests);
+        fileDrop("file drop metadata refused", uploadRefused, httpTooManyRequests);
+        fileDrop("file drop unlock refused", {.unlock = httpTooManyRequests}, httpTooManyRequests);
+        fileDrop("bad request", {.lock = HttpErrorCodeBadRequest}, HttpErrorCodeBadRequest);
+        fileDrop("locked", {.lock = 423}, 423);
+        fileDrop("server error", {.lock = 500}, 500);
+        fileDrop("no reply", {.lock = HttpErrorCodeNone}, HttpErrorCodeNone);
+        fileDrop("negative status", {.lock = -1}, HttpErrorCodeNone);
+        fileDrop("out of range", {.lock = (std::numeric_limits<quint16>::max)() + 1}, HttpErrorCodeNone);
+    }
+
+    void testEncryptedUploadServerRefusal()
+    {
+        QFETCH(const QString, path);
+        QFETCH(const bool, isDirectory);
+        QFETCH(MetadataReplies, replies);
+        QFETCH(const int, expectedCode);
+        auto folder = FakeFolder{FileInfo{}};
+        QVERIFY(setupEncryptedFolder(folder, replies));
+
+        const auto item = uploadItem(folder, path, isDirectory);
+        const auto refused = expectedCode != HttpErrorCodeNone;
+        checkPropagation(folder, item, refused ? SyncFileItem::NormalError : SyncFileItem::FatalError);
+        QCOMPARE(item->_httpErrorCode, expectedCode);
+        if (item->_isFileDropDetected) {
+            QCOMPARE(item->_instruction, CSYNC_INSTRUCTION_ERROR);
+        }
+        const auto entry = folder.syncJournal().errorBlacklistEntry(path);
+        QCOMPARE(entry.isValid(), refused);
+        if (refused) {
+            QVERIFY(entry._ignoreDuration > 0);
+        }
+        QVERIFY(folder.currentRemoteState().children.value(u"enc"_s).children.isEmpty());
+        checkUnlock(replies);
+    }
+
+    void testRefusedMoveIntoEncryptedFolderKeepsSource()
+    {
+        auto initial = FileInfo{};
+        initial.mkdir(u"source"_s);
+        initial.insert(u"source/file.txt"_s);
+        auto replies = MetadataReplies{.upload = httpTooManyRequests};
+        auto folder = FakeFolder{initial};
+        QVERIFY(setupEncryptedFolder(folder, replies));
+        folder.localModifier().rename(u"source"_s, u"enc/moved"_s);
+
+        const ItemCompletedSpy completed(folder);
+        QVERIFY(!folder.syncOnce());
+        QCOMPARE(completed.findItem(u"enc/moved"_s)->_httpErrorCode, httpTooManyRequests);
+        QCOMPARE(replies.unlockRequests.size(), 1);
+        QVERIFY(folder.currentRemoteState().find(u"source/file.txt"_s));
+        QVERIFY(folder.currentLocalState().find(u"enc/moved/file.txt"_s));
+    }
+
+    void testSuccessfulMetadataRetry()
+    {
+        auto replies = MetadataReplies{.lock = httpTooManyRequests};
+        auto folder = FakeFolder{FileInfo{}};
+        QVERIFY(setupEncryptedFolder(folder, replies));
+        checkPropagation(folder, fileDropItem(), SyncFileItem::NormalError);
+        QVERIFY(folder.syncJournal().errorBlacklistEntry(u"enc"_s).isValid());
+
+        replies.lock = HttpErrorCodeSuccess;
+        const auto retry = fileDropItem();
+        retry->_hasBlacklistEntry = true;
+        checkPropagation(folder, retry, SyncFileItem::Success);
+        QVERIFY(!folder.syncJournal().errorBlacklistEntry(u"enc"_s).isValid());
+        checkUnlock(replies);
+    }
+
+    void testUpdateMetadataJobWithoutRootFolderRecord()
+    {
+        auto fakeFolder = FakeFolder{FileInfo{}};
+        const auto item = fileDropItem();
+        checkPropagation(fakeFolder, item, SyncFileItem::NormalError);
+        QVERIFY(!item->_errorString.isEmpty());
     }
 };
 

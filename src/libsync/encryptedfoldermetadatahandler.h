@@ -8,8 +8,9 @@
 #include "owncloudlib.h"
 
 #include "account.h"
-#include "rootencryptedfolderinfo.h"
 #include "common/syncjournaldb.h"
+#include "rootencryptedfolderinfo.h"
+#include "syncfileitem.h"
 
 #include <QHash>
 #include <QMutex>
@@ -47,6 +48,9 @@ public:
     Q_ENUM(UnlockFolderWithResult);
 
     explicit EncryptedFolderMetadataHandler(const AccountPtr &account, const QString &folderPath, const QString &remoteFolderRoot, SyncJournalDb *const journalDb, const QString &pathForTopLevelFolder, QObject *parent = nullptr);
+
+    // Server refusals use per-item backoff. Local failures have no HTTP status.
+    static void setItemError(SyncFileItem &item, int httpErrorCode);
 
     [[nodiscard]] QSharedPointer<FolderMetadata> folderMetadata() const;
 
@@ -87,9 +91,6 @@ private Q_SLOTS:
     void slotUploadMetadataSuccess(const QByteArray &folderId);
     void slotUploadMetadataError(const QByteArray &folderId, int httpReturnCode);
 
-    void slotEmitUploadSuccess();
-    void slotEmitUploadError();
-
 public: Q_SIGNALS:
     void fetchFinished(int code, const QString &message = {});
     void uploadFinished(int code, const QString &message = {});
@@ -106,8 +107,6 @@ private:
     QSharedPointer<FolderMetadata> _folderMetadata;
 
     RootEncryptedFolderInfo _rootEncryptedFolderInfo;
-
-    int _uploadErrorCode = 200;
 
     FetchMode _fetchMode = FetchMode::NonEmptyMetadata;
     bool _isFolderLocked = false;

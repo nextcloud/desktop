@@ -752,8 +752,14 @@ void DiscoverySingleDirectoryJob::metadataReceived(const QJsonDocument &json, in
 
 void DiscoverySingleDirectoryJob::metadataError(const QByteArray &fileId, int httpReturnCode)
 {
-    qCWarning(lcDiscovery) << "E2EE Metadata job error. Trying to proceed without it." << fileId << httpReturnCode;
-    Q_EMIT finished(_results);
+    if (httpReturnCode == HttpErrorCodeNotFound) {
+        qCInfo(lcDiscovery) << "E2EE folder has no metadata yet, proceeding without it." << fileId;
+        Q_EMIT finished(_results);
+    } else {
+        // The raw listing contains mangled names and would make local files look deleted.
+        qCWarning(lcDiscovery) << "E2EE Metadata job error, skipping the folder." << fileId << httpReturnCode;
+        Q_EMIT finished(HttpError{httpReturnCode, tr("Could not fetch the encryption metadata of this folder. It will be synced again later.")}, true);
+    }
     deleteLater();
 }
 }

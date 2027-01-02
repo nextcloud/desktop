@@ -66,6 +66,23 @@ class TestRemoteDiscovery : public QObject
 
     static constexpr auto listingFileCount = 1000;
 
+    static void checkEncryptedListing(FakeFolder &folder, const QString &encryptedFolder, const int metadataHttpCode)
+    {
+        const auto oldLocalB = folder.currentLocalState().children[u"B"_s];
+        const ItemCompletedSpy completeSpy(folder);
+        QVERIFY(folder.syncOnce());
+        QVERIFY(folder.currentLocalState().find(u"A/z2"_s));
+
+        const auto folderItem = completeSpy.findItem(encryptedFolder);
+        if (metadataHttpCode == 404) {
+            QVERIFY(folderItem->_errorString.isEmpty());
+            return;
+        }
+        QCOMPARE(folderItem->_instruction, CSYNC_INSTRUCTION_IGNORE);
+        QVERIFY(folderItem->_errorString.contains(u"encryption metadata"_s));
+        QCOMPARE(folder.currentLocalState().children[u"B"_s], oldLocalB);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -214,6 +231,56 @@ private Q_SLOTS:
         QVERIFY(completeSpy.findItem("noetag")->_errorString.contains("File is not accessible on the server"));
         QVERIFY(completeSpy.findItem("nofileid")->_errorString.contains("File is not accessible on the server"));
         QVERIFY(completeSpy.findItem("nopermissions/A")->_errorString.contains("File is not accessible on the server"));
+    }
+
+    void testEncryptedFolderMetadataError_data()
+    {
+        QTest::addColumn<int>("metadataHttpCode");
+        QTest::addColumn<QString>("encryptedFolder");
+
+        QTest::newRow("429 rate limited") << 429 << u"B"_s;
+        QTest::newRow("423 locked") << 423 << u"B"_s;
+        QTest::newRow("500 server error") << 500 << u"B"_s;
+        QTest::newRow("404 no metadata yet") << 404 << u"B"_s;
+        QTest::newRow("429 new nested folder") << 429 << u"B/z2"_s;
+    }
+
+    // An encrypted folder whose metadata cannot be fetched must not be synced with its mangled listing.
+    void testEncryptedFolderMetadataError()
+    {
+        QFETCH(int, metadataHttpCode);
+        QFETCH(const QString, encryptedFolder);
+
+        auto fakeFolder = FakeFolder{FileInfo::A12_B12_C12_S12()};
+        fakeFolder.account()->setCapabilities(QVariantMap{
+            {u"end-to-end-encryption"_s, QVariantMap{{u"enabled"_s, true}, {u"api-version"_s, u"2.0"_s}}},
+        });
+        fakeFolder.remoteModifier().mkdir(u"B/z2"_s);
+        fakeFolder.remoteModifier().insert(u"A/z2"_s);
+
+        auto metadataRequests = 0;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *) -> QNetworkReply * {
+            // Report encryption only in the folder's own listing, keeping the server ETags unchanged.
+            if (req.attribute(QNetworkRequest::CustomVerbAttribute).toString() == u"PROPFIND"_s && getFilePathFromUrl(req.url()) == encryptedFolder) {
+                auto listing = fakeFolder.currentRemoteState();
+                listing.find(encryptedFolder)->isEncrypted = true;
+                return new FakePropfindReply(listing, op, req, this);
+            }
+            if (op == QNetworkAccessManager::GetOperation && req.url().path().contains(u"/end_to_end_encryption/api/v2/meta-data/"_s)) {
+                ++metadataRequests;
+                return new FakeErrorReply(op, req, this, metadataHttpCode);
+            }
+            return nullptr;
+        });
+
+        checkEncryptedListing(fakeFolder, encryptedFolder, metadataHttpCode);
+        QCOMPARE(metadataRequests, 1);
+        if (metadataHttpCode != 404) {
+            metadataHttpCode = 404;
+            QVERIFY(fakeFolder.syncOnce());
+            QCOMPARE(metadataRequests, 2);
+        }
+        QVERIFY(fakeFolder.currentLocalState().find(u"B/z2"_s));
     }
 
     void testQuotaReportedAsDouble()

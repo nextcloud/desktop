@@ -86,7 +86,8 @@ public:
         NormalQuery,
         ParentDontExist, // Do not query this folder because it does not exist
         ParentNotChanged, // No need to query this folder because it has not changed from what is in the DB
-        InBlackList // Do not query this folder because it is in the blacklist (remote entries only)
+        InBlackList, // Do not query this folder because it is in the blacklist (remote entries only)
+        MetadataUnavailable, // Skip the encrypted listing until the next sync
     };
     Q_ENUM(QueryMode)
 
@@ -226,6 +227,8 @@ private:
      * It fills _serverNormalQueryEntries and sets _serverQueryDone when done.
      */
     DiscoverySingleDirectoryJob *startAsyncServerQuery();
+    void updateFolderMetadata(const DiscoverySingleDirectoryJob &serverJob);
+    void handleServerQueryError(const HttpError &error, bool retryOnNextSync);
 
     /** Discover the local directory
       *
