@@ -76,7 +76,8 @@ IgnoreListEditor::IgnoreListEditor(QWidget *parent, const QString &folderPath)
         const auto globalLink = u"global-ignore-list"_s;
         //: %1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.
         ui->ignorePatternsDescription->setText(
-            tr("These patterns apply to “%1”. <a href=\"%2\">Global exclusion settings</a> also apply.").arg(folderName.toHtmlEscaped(), globalLink));
+            tr("These patterns apply to “%1” and its subfolders. <a href=\"%2\">Global exclusion settings</a> and patterns from parent folders also apply.")
+                .arg(folderName.toHtmlEscaped(), globalLink));
         ui->ignorePatternsDescription->setTextFormat(Qt::RichText);
         ui->ignorePatternsDescription->setTextInteractionFlags(Qt::TextBrowserInteraction);
         connect(ui->ignorePatternsDescription, &QLabel::linkActivated, this, [this, globalLink](const QString &link) {

@@ -110,6 +110,10 @@ bool SyncStatusSummary::syncing() const
 
 void SyncStatusSummary::onFolderListChanged(const OCC::Folder::Map &folderMap)
 {
+    std::erase_if(_foldersWithErrors, [&folderMap, this](const QString &alias) {
+        const auto folder = folderMap.value(alias);
+        return !folder || folder->accountState() != _accountState.data();
+    });
     connectToFoldersProgress(folderMap);
 }
 

@@ -250,6 +250,76 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(createdItem.isUploaded)
     }
 
+    private func createFolderForPersistenceTest(
+        template: Item, remoteInterface: MockRemoteInterface
+    ) async -> (Item?, Error?) {
+        await Item.create(
+            basedOn: template,
+            contents: nil,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            progress: Progress(),
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+    }
+
+    func testCreateFolderRetriesAfterMetadataWriteFailure() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        var metadata = SendableItemMetadata(
+            ocId: "folder-template", fileName: "folder", account: Self.account
+        )
+        metadata.directory = true
+        metadata.classFile = NKTypeClassFile.directory.rawValue
+        metadata.serverUrl = Self.account.davFilesUrl
+
+        var previous = metadata
+        previous.ocId = "old-folder"
+        Self.dbManager.addItemMetadata(previous)
+        XCTAssertTrue(Self.dbManager.deleteItemMetadata(ocId: previous.ocId))
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: previous.ocId)?.deleted, true)
+
+        let template = Item(
+            metadata: metadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+
+        try Self.dbManager.setItemMetadataWriteFailureForTesting(true)
+        defer { try? Self.dbManager.setItemMetadataWriteFailureForTesting(false) }
+        let (failedItem, error) = await createFolderForPersistenceTest(
+            template: template, remoteInterface: remoteInterface
+        )
+
+        XCTAssertNil(failedItem)
+        let writeError = try XCTUnwrap(error) as NSError
+        XCTAssertEqual(writeError.domain, NSCocoaErrorDomain)
+        XCTAssertEqual(writeError.code, NSFileWriteUnknownError)
+        XCTAssertEqual(rootItem.children.count, 1)
+        let remoteFolder = try XCTUnwrap(rootItem.children.first)
+        let remoteIdentifier = remoteFolder.identifier
+        XCTAssertEqual(remoteFolder.name, metadata.fileName)
+        XCTAssertNotEqual(remoteIdentifier, previous.ocId)
+        XCTAssertNil(Self.dbManager.itemMetadata(ocId: remoteIdentifier))
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: previous.ocId)?.deleted, true)
+
+        try Self.dbManager.setItemMetadataWriteFailureForTesting(false)
+        let (retriedItem, retryError) = await createFolderForPersistenceTest(
+            template: template, remoteInterface: remoteInterface
+        )
+
+        XCTAssertNil(retryError)
+        XCTAssertEqual(retriedItem?.itemIdentifier.rawValue, remoteIdentifier)
+        XCTAssertEqual(rootItem.children.map(\.identifier), [remoteIdentifier])
+        let persisted = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: remoteIdentifier))
+        XCTAssertFalse(persisted.deleted)
+        XCTAssertTrue(persisted.downloaded)
+        XCTAssertTrue(persisted.visitedDirectory)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: previous.ocId)?.deleted, true)
+    }
+
     private func createFolderWhereServerHasItem(directory: Bool) async -> (remoteItem: MockRemoteItem, createdItem: Item?, error: Error?) {
         let remoteItem = MockRemoteItem(
             identifier: "existing-id",

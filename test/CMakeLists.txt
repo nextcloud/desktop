@@ -60,6 +60,7 @@ set_tests_properties(LoggerDebugTest PROPERTIES ENVIRONMENT "QT_LOGGING_RULES=;Q
 
 nextcloud_add_test(ClientSideEncryption)
 nextcloud_add_test(ClientSideEncryptionV2)
+nextcloud_add_test(UploadLockState)
 
 nextcloud_add_test(ExcludedFiles)
 
@@ -70,6 +71,9 @@ if (APPLE)
 endif()
 
 nextcloud_add_test(SyncEngine)
+if(NOT WIN32)
+    add_dependencies(SyncEngineTest nextcloudsync_vfs_suffix)
+endif()
 nextcloud_add_test(SyncVirtualFiles)
 add_dependencies(SyncVirtualFilesTest nextcloudsync_vfs_suffix)
 
@@ -81,6 +85,7 @@ nextcloud_add_test(Download)
 nextcloud_add_test(ChunkingNg)
 nextcloud_add_test(AsyncOp)
 nextcloud_add_test(UploadReset)
+nextcloud_add_test(E2eeUploadDiscovery)
 nextcloud_add_test(AllFilesDeleted)
 nextcloud_add_test(Blacklist)
 nextcloud_add_test(LocalDiscovery)
@@ -146,8 +151,8 @@ if(NOT APPLE)
     set_tests_properties(TrayAccountMenuQtTest PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen:configfile=trayaccountmenuqt-offscreen.json;QT_SCALE_FACTOR=1;QT_SCREEN_SCALE_FACTORS=1;QT_FONT_DPI=96;QT_FORCE_STDERR_LOGGING=1")
     if(WIN32)
-        file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" tray_menu_font_dir)
-        set_property(TEST TrayAccountMenuQtTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${tray_menu_font_dir}")
+        file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" windows_test_font_dir)
+        set_property(TEST TrayAccountMenuQtTest APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${windows_test_font_dir}")
     endif()
 endif()
 nextcloud_add_test(TrayActivationPolicy)
@@ -167,12 +172,12 @@ nextcloud_add_test(UnifiedSearchListmodel)
 nextcloud_add_test(AssistantController)
 target_sources(AssistantControllerTest PRIVATE assistant/fakeassistantclient.cpp)
 nextcloud_add_test(AssistantModels)
+nextcloud_add_test(AssistantAttachments)
 add_executable(AssistantQmlTest
     qml/assistant/assistantqmltestrunner.cpp
     assistant/fakeassistantclient.cpp
-    testhelper.h
 )
-target_link_libraries(AssistantQmlTest PRIVATE nextcloudCore Qt::QuickTest)
+target_link_libraries(AssistantQmlTest PRIVATE nextcloudCore testutils cmdCore Qt::QuickTest)
 target_include_directories(AssistantQmlTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 set_target_properties(AssistantQmlTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${BIN_OUTPUT_DIRECTORY}
@@ -183,6 +188,10 @@ add_test(NAME AssistantQmlTest
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 set_tests_properties(AssistantQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    set_property(TEST AssistantQmlTest APPEND PROPERTY ENVIRONMENT
+        "QT_QPA_FONTDIR=${windows_test_font_dir}" "QT_FORCE_STDERR_LOGGING=1" "QT_QUICK_BACKEND=software")
+endif()
 add_executable(WindowCloseQmlTest
     qml/windowclose/windowcloseqmltestrunner.cpp
 )
@@ -334,6 +343,17 @@ set_tests_properties(LeaveShareTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offs
 if(WIN32)
     nextcloud_add_test(SocketApi)
 endif()
+
+if(MSVC AND BUILD_SHELL_INTEGRATION)
+    foreach(shell_extension NCContextMenu NCOverlays)
+        add_test(NAME ${shell_extension}StaticRuntimeTest
+            COMMAND ${CMAKE_COMMAND}
+                "-DBINARY=$<TARGET_FILE:${shell_extension}>"
+                -P "${CMAKE_SOURCE_DIR}/cmake/modules/CheckStaticMsvcRuntime.cmake"
+        )
+    endforeach()
+endif()
+
 nextcloud_add_test(FolderWizard)
 # folderwizard.h includes the ui_*.h headers generated for nextcloudCore.
 target_include_directories(FolderWizardTest PRIVATE "$<TARGET_PROPERTY:nextcloudCore,BINARY_DIR>/nextcloudCore_autogen/include")
@@ -353,6 +373,12 @@ nextcloud_add_test(NetworkSettings)
 nextcloud_add_test(UpdateChannel)
 nextcloud_add_test(FileActionsModel)
 nextcloud_add_test(UriSchemeHandler)
+
+add_test(NAME VisualElementsManifest
+    COMMAND ${CMAKE_COMMAND}
+        "-DMANIFEST=${CMAKE_SOURCE_DIR}/theme/${APPLICATION_EXECUTABLE}.VisualElementsManifest.xml"
+        "-DICON_NAME=${APPLICATION_ICON_NAME}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/visualelementsmanifest.cmake")
 
 configure_file(test_journal.db "${PROJECT_BINARY_DIR}/bin/test_journal.db" COPYONLY)
 

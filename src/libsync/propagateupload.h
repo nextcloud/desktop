@@ -146,7 +146,7 @@ Q_SIGNALS:
  * replies with an etag.
  * @ingroup libsync
  */
-class PollJob : public AbstractNetworkJob
+class OWNCLOUDSYNC_EXPORT PollJob : public AbstractNetworkJob
 {
     Q_OBJECT
     SyncJournalDb *_journal;

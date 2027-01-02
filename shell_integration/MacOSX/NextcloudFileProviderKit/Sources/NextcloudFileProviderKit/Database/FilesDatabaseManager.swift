@@ -411,6 +411,13 @@ public final class FilesDatabaseManager: Sendable {
         itemMetadata(ocId: identifier.rawValue)
     }
 
+    /// Whether there is no row for the identifier. A failed read is not taken as an absent row.
+    func isItemUnknown(_ identifier: NSFileProviderItemIdentifier) -> Bool {
+        read("Could not check whether an item is stored.", [.item: identifier]) { db in
+            try ItemMetadataRecord.filter(key: identifier.rawValue).isEmpty(db)
+        } ?? false
+    }
+
     /// Look up metadata for a server operation, skipping deleted items and pending conflict copies.
     func itemMetadataForRemoteAction(_ identifier: NSFileProviderItemIdentifier) -> SendableItemMetadata? {
         guard let metadata = itemMetadata(identifier), metadata.allowsRemoteActions else { return nil }
@@ -2028,6 +2035,15 @@ public final class FilesDatabaseManager: Sendable {
     public func addItemMetadata(_ metadata: SendableItemMetadata, durability: WriteDurability = .full) {
         write("Failed to add item metadata.", [.item: metadata.ocId, .name: metadata.fileName, .url: metadata.serverUrl], durability: durability) { db in
             try insertItemMetadata(metadata, in: db)
+        }
+    }
+
+    /// Persist a created directory before returning it to File Provider.
+    func persistCreatedDirectory(_ metadata: SendableItemMetadata) async throws {
+        try await writer.writeWithoutTransaction { database in
+            try self.writeTransaction(in: database, durability: .full) { database in
+                try self.insertItemMetadata(metadata, in: database)
+            }
         }
     }
 

@@ -4,7 +4,7 @@
     <message>
         <location filename="../src/gui/wizard/browserreauthcontroller.cpp" line="133"/>
         <source>Unable to open the Browser, please copy the link to your Browser.</source>
-        <translation>No s&apos;ha pogut obrir el navegador. Copieu l&apos;enllaç al navegador.</translation>
+        <translation>No s’ha pogut obrir el navegador. Copieu l’enllaç al navegador.</translation>
     </message>
 </context>
 <context>
@@ -22,7 +22,7 @@
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="149"/>
         <source>The secure connection failed. You can retry without encryption, or add a client certificate and try again.</source>
-        <translation>La connexió segura ha fallat. Podeu tornar-ho a provar sense xifratge o afegir un certificat de client i tornar-ho a provar.</translation>
+        <translation>La connexió segura ha fallat. Podeu tornar-ho a provar sense xifratge o bé afegir un certificat de client abans de tornar-ho a provar.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="150"/>
@@ -59,12 +59,12 @@
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="320"/>
         <source>Sign up</source>
-        <translation>Registreu-vos</translation>
+        <translation>Registra’t</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="332"/>
         <source>Self-host</source>
-        <translation>Allotjament propi</translation>
+        <translation>Guia d’autoallotjament</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AccountWizardWindow.qml" line="347"/>
@@ -142,7 +142,7 @@
     <message>
         <location filename="../src/gui/activity/qml/ActivityItem.qml" line="38"/>
         <source>In %1</source>
-        <translation>En %1</translation>
+        <translation>Ubicació: %1</translation>
     </message>
 </context>
 <context>
@@ -183,12 +183,12 @@
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="44"/>
         <source>Ask before syncing folders larger than</source>
-        <translation>Pregunta abans de sincronitzar carpetes més grans de</translation>
+        <translation>Pregunta abans de sincronitzar carpetes de més de</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="62"/>
         <source>Large folder threshold</source>
-        <translation>Llindar de carpeta gran</translation>
+        <translation>Llindar de mida per a carpetes grans</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="64"/>
@@ -198,12 +198,102 @@
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="71"/>
         <source>Ask before syncing external storage</source>
-        <translation>Pregunta abans de sincronitzar emmagatzematge extern</translation>
+        <translation>Pregunta abans de sincronitzar l’emmagatzematge extern</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/AdvancedOptionsDialog.qml" line="90"/>
         <source>Done</source>
         <translation>Fet</translation>
+    </message>
+</context>
+<context>
+    <name>AssistantActionConfirmation</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="62"/>
+        <source>The Assistant wants to perform sensitive actions on your behalf.</source>
+        <translation>L’Assistent vol fer accions sensibles en nom vostre.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="86"/>
+        <source>Cancel</source>
+        <translation>Cancel·la</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="92"/>
+        <source>Confirm actions</source>
+        <translation>Confirma les accions</translation>
+    </message>
+</context>
+<context>
+    <name>AssistantActionDetails</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="30"/>
+        <source>Action details are unavailable.</source>
+        <translation>Els detalls de les accions no estan disponibles.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="42"/>
+        <source>%1: %2</source>
+        <extracomment>%1 is an action parameter name, %2 is its value, which may contain formatted JSON.</extracomment>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="53"/>
+        <source>These actions only affect you.</source>
+        <translation>Aquestes accions només us afecten a vós.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="54"/>
+        <source>These actions affect specific other people.</source>
+        <translation>Aquestes accions afecten altres persones concretes.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="55"/>
+        <source>These actions affect a group or team of people.</source>
+        <translation>Aquestes accions afecten un grup o un equip de persones.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="56"/>
+        <source>These actions may affect people or services outside this Nextcloud instance.</source>
+        <translation>Aquestes accions poden afectar persones o serveis externs a aquesta instància del Nextcloud.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="65"/>
+        <source>Some content may be lost.</source>
+        <translation>Es pot perdre part del contingut.</translation>
+    </message>
+</context>
+<context>
+    <name>AssistantAttachmentDelegate</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="49"/>
+        <source>Attachment</source>
+        <translation>Fitxer adjunt</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="67"/>
+        <source>Attachment preview</source>
+        <translation>Previsualització del fitxer adjunt</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="81"/>
+        <source>Preview unavailable</source>
+        <translation>Previsualització no disponible</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="94"/>
+        <source>Open in Nextcloud</source>
+        <translation>Obre al Nextcloud</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="101"/>
+        <source>Download</source>
+        <translation>Baixa</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="108"/>
+        <source>Retry preview</source>
+        <translation>Torna a provar de previsualitzar</translation>
     </message>
 </context>
 <context>
@@ -221,12 +311,26 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="100"/>
         <source>Assistant is thinking…</source>
-        <translation>L&apos;assistent està pensant…</translation>
+        <translation>L’Assistent està pensant…</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="110"/>
         <source>Retry response generation</source>
         <translation>Torna a generar la resposta</translation>
+    </message>
+</context>
+<context>
+    <name>AssistantConversationDelegate</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantConversationDelegate.qml" line="60"/>
+        <source>Delete conversation &quot;%1&quot;</source>
+        <extracomment>%1 is the title of the conversation to delete.</extracomment>
+        <translation>Suprimeix la conversa «%1»</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantConversationDelegate.qml" line="85"/>
+        <source>Delete conversation</source>
+        <translation>Suprimeix la conversa</translation>
     </message>
 </context>
 <context>
@@ -243,17 +347,41 @@
     </message>
 </context>
 <context>
+    <name>AssistantDeleteConversationDialog</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="41"/>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="44"/>
+        <source>Delete conversation?</source>
+        <translation>Voleu suprimir la conversa?</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="74"/>
+        <source>This permanently deletes the conversation and its messages from the server, including in the web interface.</source>
+        <translation>La conversa i els missatges que conté se suprimiran definitivament del servidor i també desapareixeran de la interfície web.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="92"/>
+        <source>Cancel</source>
+        <translation>Cancel·la</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="98"/>
+        <source>Delete</source>
+        <translation>Suprimeix</translation>
+    </message>
+</context>
+<context>
     <name>AssistantDeleteTaskDialog</name>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="37"/>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="40"/>
         <source>Delete assistant task?</source>
-        <translation>Voleu suprimir la tasca de l&apos;assistent?</translation>
+        <translation>Voleu suprimir la tasca de l’Assistent?</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="49"/>
         <source>This removes the task from the server.</source>
-        <translation>Això elimina la tasca del servidor.</translation>
+        <translation>Se suprimirà la tasca del servidor.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantDeleteTaskDialog.qml" line="66"/>
@@ -298,7 +426,7 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantTaskList.qml" line="52"/>
         <source>No assistant tasks for this type.</source>
-        <translation>No hi ha cap tasca de l&apos;assistent d&apos;aquest tipus.</translation>
+        <translation>No hi ha cap tasca de l’Assistent d’aquest tipus.</translation>
     </message>
 </context>
 <context>
@@ -307,7 +435,7 @@
         <location filename="../src/gui/assistant/qml/AssistantTaskTypeDelegate.qml" line="101"/>
         <source>Select assistant task type %1</source>
         <extracomment>%1 is the name of an assistant task type, for example &quot;Chat&quot;.</extracomment>
-        <translation>Selecciona el tipus de tasca de l&apos;assistent %1</translation>
+        <translation>Selecciona el tipus de tasca de l’Assistent «%1»</translation>
     </message>
 </context>
 <context>
@@ -390,17 +518,17 @@
     <message>
         <location filename="../src/gui/tray/CallNotificationDialog.qml" line="229"/>
         <source>Answer Talk call notification</source>
-        <translation>Respon la notificació de trucada del Talk</translation>
+        <translation>Respon a la trucada de Converses</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/CallNotificationDialog.qml" line="236"/>
         <source>Decline</source>
-        <translation>Rebutjar</translation>
+        <translation>Rebutja</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/CallNotificationDialog.qml" line="246"/>
         <source>Decline Talk call notification</source>
-        <translation>Declina la notificació de trucada del Talk</translation>
+        <translation>Rebutja la trucada de Converses</translation>
     </message>
 </context>
 <context>
@@ -495,7 +623,7 @@
         <location filename="../src/gui/cloudproviders/cloudproviderwrapper.cpp" line="239"/>
         <source>Open %1 Desktop</source>
         <comment>Open Nextcloud main window. Placeholer will be the application name. Please keep it.</comment>
-        <translation>Obre el %1 Desktop</translation>
+        <translation>Obre el client d’escriptori del %1</translation>
     </message>
     <message>
         <location filename="../src/gui/cloudproviders/cloudproviderwrapper.cpp" line="246"/>
@@ -571,7 +699,7 @@
     <message>
         <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="21"/>
         <source>This removes the share and its access for all recipients.</source>
-        <translation>Això elimina la compartició i l&apos;accés de tots els destinataris.</translation>
+        <translation>Se suprimirà la compartició i tots els destinataris hi perdran l’accés.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/DeleteShareConfirmation.qml" line="28"/>
@@ -589,7 +717,7 @@
     <message>
         <location filename="../src/gui/tray/EditFileLocallyLoadingDialog.qml" line="85"/>
         <source>Opening file for local editing</source>
-        <translation>Obrint el fitxer per la edició local</translation>
+        <translation>S’està obrint el fitxer per editar-lo localment</translation>
     </message>
 </context>
 <context>
@@ -684,7 +812,7 @@
         <location filename="../src/gui/filedetails/FileDetailsWindow.qml" line="29"/>
         <source>File details of %1 · %2</source>
         <extracomment>%1 is the file name. %2 is the application window title, for example &quot;Nextcloud&quot;.</extracomment>
-        <translation>Detalls del fitxer de %1 · %2</translation>
+        <translation>Detalls del fitxer %1 · %2</translation>
     </message>
 </context>
 <context>
@@ -754,7 +882,7 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="201"/>
         <source>Assign labels to the file to manage its sensitivity, retention, and legal hold policies.</source>
-        <translation>Assigneu etiquetes al fitxer per a gestionar-ne les polítiques de confidencialitat, de conservació i de retenció legal.</translation>
+        <translation>Assigneu etiquetes al fitxer per gestionar-ne les polítiques de confidencialitat, de retenció i de conservació per obligació legal.</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="219"/>
@@ -764,12 +892,12 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="246"/>
         <source>Retention labels</source>
-        <translation>Etiquetes de conservació</translation>
+        <translation>Etiquetes de retenció</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="273"/>
         <source>Legal hold labels</source>
-        <translation>Etiquetes de retenció legal</translation>
+        <translation>Etiquetes de conservació per obligació legal</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="321"/>
@@ -789,12 +917,12 @@
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="256"/>
         <source>Select retention label</source>
-        <translation>Selecciona l&apos;etiqueta de conservació</translation>
+        <translation>Selecciona l’etiqueta de retenció</translation>
     </message>
     <message>
         <location filename="../src/gui/GovernanceLabelsDialog.qml" line="282"/>
         <source>Select legal hold label</source>
-        <translation>Selecciona l&apos;etiqueta de retenció legal</translation>
+        <translation>Selecciona l’etiqueta de conservació per obligació legal</translation>
     </message>
 </context>
 <context>
@@ -802,7 +930,7 @@
     <message>
         <location filename="../src/gui/localnetworkpermission.cpp" line="21"/>
         <source>Local Network access is disabled. Enable it to connect to the server.</source>
-        <translation>L&apos;accés a la xarxa local està inhabilitat. Habiliteu-lo per a connectar-vos al servidor.</translation>
+        <translation>L’accés a la xarxa local està inhabilitat. Habiliteu-lo per connectar-vos al servidor.</translation>
     </message>
 </context>
 <context>
@@ -884,12 +1012,12 @@
     <message>
         <location filename="../src/libsync/account.cpp" line="1144"/>
         <source>Lock operation on %1 failed with error %2</source>
-        <translation>L&apos;operació de bloqueig a %1 ha fallat amb l&apos;error %2</translation>
+        <translation>No s’ha pogut bloquejar %1. Error %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/account.cpp" line="1146"/>
         <source>Unlock operation on %1 failed with error %2</source>
-        <translation>L&apos;operació de desbloqueig a %1 ha fallat amb l&apos;error %2</translation>
+        <translation>No s’ha pogut desbloquejar %1. Error %2</translation>
     </message>
 </context>
 <context>
@@ -982,7 +1110,7 @@ Voleu importar el compte?</translation>
         <location filename="../src/gui/accountsettings.ui" line="640"/>
         <location filename="../src/gui/accountsettings.cpp" line="1533"/>
         <source>Log out, log back in, or remove this account from the client.</source>
-        <translation>Tanqueu la sessió, torneu-la a iniciar o elimineu aquest compte del client.</translation>
+        <translation>Tanqueu la sessió, torneu-la a iniciar o traieu aquest compte del client.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="656"/>
@@ -994,7 +1122,7 @@ Voleu importar el compte?</translation>
         <location filename="../src/gui/accountsettings.ui" line="669"/>
         <location filename="../src/gui/accountsettings.cpp" line="1530"/>
         <source>Remove account</source>
-        <translation>Elimina el compte</translation>
+        <translation>Treu el compte</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.ui" line="338"/>
@@ -1037,18 +1165,18 @@ Voleu importar el compte?</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="98"/>
         <source>End-to-end Encryption with Virtual Files</source>
-        <translation>Xifratge d&apos;extrem a extrem amb Fitxers virtuals</translation>
+        <translation>Xifratge d’extrem a extrem amb fitxers virtuals</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="99"/>
         <source>You seem to have the Virtual Files feature enabled on this folder. At the moment, it is not possible to implicitly download virtual files that are end-to-end encrypted. To get the best experience with virtual files and end-to-end encryption, make sure the encrypted folder is marked with &quot;Make always available locally&quot;.</source>
-        <translation>Sembla que tens la funció de fitxers virtuals habilitada en aquesta carpeta. De moment, no és possible baixar implícitament fitxers virtuals xifrats d&apos;extrem a extrem. Per obtenir la millor experiència amb els fitxers virtuals i el xifratge d&apos;extrem a extrem, assegureu-vos que la carpeta xifrada estigui marcada amb &quot;Fes sempre disponible localment&quot;.</translation>
+        <translation>Sembla que teniu activada la funció de fitxers virtuals en aquesta carpeta. Ara com ara, no es poden baixar automàticament els fitxers virtuals xifrats d’extrem a extrem. Per aprofitar al màxim aquestes dues funcions, assegureu-vos que la carpeta xifrada tingui activada l’opció «Fes que sempre estigui disponible localment».</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="102"/>
         <source>This will encrypt your folder and all files within it. These files will no longer be accessible without your encryption mnemonic key. 
 &lt;b&gt;This process is not reversible. Are you sure you want to proceed?&lt;/b&gt;</source>
-        <translation>Això xifrarà la carpeta i tots els fitxers que conté. No es podrà accedir a aquests fitxers sense la clau mnemotècnica de xifratge. 
+        <translation>Es xifraran la carpeta i tots els fitxers que conté. No podreu accedir a aquests fitxers sense la frase mnemotècnica de xifratge. 
 &lt;b&gt;Aquest procés no es pot desfer. Segur que voleu continuar?&lt;/b&gt;</translation>
     </message>
     <message>
@@ -1069,7 +1197,7 @@ Voleu importar el compte?</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="391"/>
         <source>Encryption is set-up. Remember to &lt;b&gt;Encrypt&lt;/b&gt; a folder to end-to-end encrypt any new files added to it.</source>
-        <translation>El xifratge està configurat. Recordeu &lt;b&gt;xifrar&lt;/b&gt; una carpeta per a xifrar d&apos;extrem a extrem tots els fitxers nous que s&apos;hi afegeixin.</translation>
+        <translation>El xifratge està configurat. Recordeu que heu de &lt;b&gt;xifrar&lt;/b&gt; la carpeta perquè es xifrin d’extrem a extrem tots els fitxers nous que hi afegiu.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="424"/>
@@ -1112,7 +1240,7 @@ Wait for the new sync, then encrypt it.</source>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="548"/>
         <source>Could not encrypt folder because the folder does not exist anymore</source>
-        <translation>No s&apos;ha pogut encriptar la carpeta perquè ja no existeix</translation>
+        <translation>No s’ha pogut xifrar la carpeta perquè ja no existeix</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="664"/>
@@ -1166,7 +1294,7 @@ Wait for the new sync, then encrypt it.</source>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="794"/>
         <source>Enable virtual file support %1 …</source>
-        <translation>Habilitar el suport de fitxer virtual %1…</translation>
+        <translation>Habilita la compatibilitat amb fitxers virtuals %1…</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="794"/>
@@ -1251,12 +1379,12 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1228"/>
         <source>End-to-end encryption mnemonic</source>
-        <translation>Clau mnemotècnica del xifratge d&apos;extrem a extrem</translation>
+        <translation>Frase mnemotècnica del xifratge d’extrem a extrem</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1230"/>
         <source>To protect your Cryptographic Identity, we encrypt it with a mnemonic of 12 dictionary words. Please note it down and keep it safe. You will need it to set-up the synchronization of encrypted folders on your other devices.</source>
-        <translation>Per a protegir la vostra identitat criptogràfica, la xifrem amb una clau mnemotècnica de 12 paraules del diccionari. Anoteu-la i guardeu-la en un lloc segur. La necessitareu per a configurar la sincronització de les carpetes xifrades en els altres dispositius.</translation>
+        <translation>Per protegir la vostra identitat criptogràfica, la xifrem amb una frase mnemotècnica de 12 paraules del diccionari. Anoteu-la i deseu-la en un lloc segur. Us caldrà per a configurar la sincronització de les carpetes xifrades als altres dispositius.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1258"/>
@@ -1309,7 +1437,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1532"/>
         <source>Remove this public share connection from the client.</source>
-        <translation>Elimineu aquesta connexió de compartició pública del client.</translation>
+        <translation>Traieu del client aquesta connexió a una compartició pública.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1720"/>
@@ -1324,7 +1452,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1902"/>
         <source>End-to-end encryption has been initialized on this account with another device.&lt;br&gt;Enter the unique mnemonic to have the encrypted folders synchronize on this device as well.</source>
-        <translation>El xifratge d&apos;extrem a extrem s&apos;ha inicialitzat en aquest compte des d&apos;un altre dispositiu.&lt;br&gt;Introduïu la clau mnemotècnica única perquè les carpetes xifrades també se sincronitzin en aquest dispositiu.</translation>
+        <translation>El xifratge d’extrem a extrem d’aquest compte s’ha inicialitzat des d’un altre dispositiu.&lt;br&gt;Introduïu la frase mnemotècnica única perquè les carpetes xifrades també se sincronitzin en aquest dispositiu.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1975"/>
@@ -1354,7 +1482,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1977"/>
         <source>Set up encryption</source>
-        <translation>Habilita el xifratge</translation>
+        <translation>Configura el xifratge</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsettings.cpp" line="1479"/>
@@ -1475,7 +1603,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/gui/accountsetupfromcommandlinejob.cpp" line="244"/>
         <source>Access forbidden by server. To verify that you have proper access, &lt;a href=&quot;%1&quot;&gt;click here&lt;/a&gt; to access the service with your browser.</source>
-        <translation>El servidor ha prohibit l&apos;accés. Per a comprovar que teniu l&apos;accés adequat, &lt;a href=&quot;%1&quot;&gt;feu clic aquí&lt;/a&gt; per a accedir al servei amb el navegador.</translation>
+        <translation>El servidor ha denegat l’accés. Per comprovar si teniu els permisos necessaris, &lt;a href=&quot;%1&quot;&gt;obriu el servei al navegador&lt;/a&gt;.</translation>
     </message>
     <message>
         <location filename="../src/gui/accountsetupfromcommandlinejob.cpp" line="252"/>
@@ -1631,7 +1759,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1207"/>
         <source>Access forbidden by server. To verify that you have proper access, open the service in your browser.</source>
-        <translation>El servidor ha prohibit l&apos;accés. Per a comprovar que teniu l&apos;accés adequat, obriu el servei al navegador.</translation>
+        <translation>El servidor ha denegat l’accés. Per comprovar si teniu els permisos necessaris, obriu el servei al navegador.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/accountwizardcontroller.cpp" line="1225"/>
@@ -1768,7 +1896,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="50"/>
         <source>Ask for confirmation before synchronizing new folders larger than</source>
-        <translation>Demana confirmació abans de sincronitzar carpetes noves més grans de</translation>
+        <translation>Demana confirmació abans de sincronitzar carpetes noves de més de</translation>
     </message>
     <message>
         <location filename="../src/gui/advancedsettings.ui" line="70"/>
@@ -1938,17 +2066,26 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     </message>
 </context>
 <context>
+    <name>OCC::AssistantAttachment</name>
+    <message>
+        <location filename="../src/gui/assistant/assistantattachment.cpp" line="38"/>
+        <source>File %1</source>
+        <extracomment>%1 is the numeric identifier of a chat attachment whose filename is not available.</extracomment>
+        <translation>Fitxer %1</translation>
+    </message>
+</context>
+<context>
     <name>OCC::AssistantController</name>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="219"/>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="337"/>
         <source>Assistant is not available for this account.</source>
-        <translation>L&apos;assistent no està disponible per a aquest compte.</translation>
+        <translation>L’Assistent no està disponible per a aquest compte.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="342"/>
         <source>Assistant is already processing a request.</source>
-        <translation>L&apos;assistent ja està processant una petició.</translation>
+        <translation>L’Assistent ja està processant una petició.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="431"/>
@@ -1957,25 +2094,45 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
         <translation>Encara no hi ha resposta. Torneu-ho a provar més tard.</translation>
     </message>
     <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="672"/>
+        <source>The action result is not available yet. Reload the conversation to check its status.</source>
+        <translation>El resultat de l’acció encara no està disponible. Torneu a carregar la conversa per comprovar-ne l’estat.</translation>
+    </message>
+    <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="480"/>
         <source>No supported assistant task types were returned.</source>
-        <translation>No s&apos;ha retornat cap tipus de tasca de l&apos;assistent compatible.</translation>
+        <translation>No s’ha retornat cap tipus de tasca compatible amb l’Assistent.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="557"/>
         <source>Assistant task scheduled.</source>
-        <translation>S&apos;ha programat la tasca de l&apos;assistent.</translation>
+        <translation>S’ha programat la tasca de l’Assistent.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1023"/>
+        <source>The requested actions are no longer pending.</source>
+        <translation>Les accions sol·licitades ja no estan pendents.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1024"/>
+        <source>The requested actions have changed. Review them before deciding.</source>
+        <translation>Les accions sol·licitades han canviat. Reviseu-les abans de decidir.</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="770"/>
         <source>Scheduling assistant task…</source>
-        <translation>S&apos;està programant la tasca de l&apos;assistent…</translation>
+        <translation>S’està programant la tasca de l’Assistent…</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="840"/>
         <source>Assistant request failed (%1).</source>
         <extracomment>%1 is the HTTP status code returned by the server.</extracomment>
-        <translation>La petició a l&apos;assistent ha fallat (%1).</translation>
+        <translation>Ha fallat la petició a l’Assistent (%1).</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1137"/>
+        <source>The action result could not be retrieved. Reload the conversation to check its status.</source>
+        <translation>No s’ha pogut obtenir el resultat de l’acció. Torneu a carregar la conversa per comprovar-ne l’estat.</translation>
     </message>
 </context>
 <context>
@@ -2044,7 +2201,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
         <location filename="../src/libsync/basepropagateremotedeleteencrypted.cpp" line="86"/>
         <source>&quot;%1 Failed to unlock encrypted folder %2&quot;.</source>
         <extracomment>%1 is the HTTP status code. %2 is the encrypted folder identifier.</extracomment>
-        <translation>«%1 No s&apos;ha pogut desbloquejar la carpeta xifrada %2».</translation>
+        <translation>«%1: no s’ha pogut desbloquejar la carpeta xifrada %2».</translation>
     </message>
     <message>
         <location filename="../src/libsync/basepropagateremotedeleteencrypted.cpp" line="128"/>
@@ -2086,22 +2243,22 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="182"/>
         <source>File contains leading or trailing spaces and couldn&apos;t be renamed</source>
-        <translation>El fitxer conté espais inicials o finals i no se n&apos;ha pogut canviar el nom</translation>
+        <translation>El nom del fitxer conté espais al principi o al final i no s’ha pogut canviar</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="200"/>
         <source>File %1 has invalid modified time. Do not upload to the server.</source>
-        <translation>El fitxer %1 té una hora modificada no vàlida. No el pugis al servidor.</translation>
+        <translation>L’hora de modificació del fitxer %1 no és vàlida. No el pugeu al servidor.</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="352"/>
         <source>File Removed (start upload) %1</source>
-        <translation>S&apos;ha suprimit el fitxer (inicia la pujada) %1</translation>
+        <translation>S’ha suprimit el fitxer en iniciar la pujada: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="371"/>
         <source>File %1 has invalid modification time. Do not upload to the server.</source>
-        <translation>El fitxer %1 té una hora de modificació no vàlida. No el pugis al servidor.</translation>
+        <translation>L’hora de modificació del fitxer %1 no és vàlida. No el pugeu al servidor.</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="384"/>
@@ -2110,32 +2267,32 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="398"/>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="734"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="732"/>
         <source>Local file changed during sync.</source>
         <translation>El fitxer local ha canviat durant la sincronització.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="508"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="506"/>
         <source>Network error: %1</source>
         <translation>Error de xarxa. %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="554"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="552"/>
         <source>Error updating metadata: %1</source>
         <translation>S&apos;ha produït un error en actualitzar les metadades: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="557"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="555"/>
         <source>The file %1 is currently in use</source>
-        <translation>El fitxer %1 s&apos;està utilitzant</translation>
+        <translation>El fitxer %1 està en ús</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="716"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="714"/>
         <source>The local file was removed during sync.</source>
         <translation>S&apos;ha suprimit el fitxer local durant la sincronització.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="764"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="765"/>
         <source>Restoration failed: %1</source>
         <translation>S&apos;ha produït un error en la restauració: %1</translation>
     </message>
@@ -2150,7 +2307,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/libsync/caseclashconflictsolver.cpp" line="111"/>
         <source>Could not rename file. Please make sure you are connected to the server.</source>
-        <translation>No s&apos;ha pogut canviar el nom del fitxer. Assegureu-vos que esteu connectat al servidor.</translation>
+        <translation>No s’ha pogut canviar el nom del fitxer. Comproveu la connexió amb el servidor.</translation>
     </message>
     <message>
         <location filename="../src/libsync/caseclashconflictsolver.cpp" line="163"/>
@@ -2262,7 +2419,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.cpp" line="94"/>
         <source>%1 does not support equal file names with only letter casing differences.</source>
-        <translation>%1 no admet noms de fitxer iguals que només es diferencien per les majúscules i minúscules.</translation>
+        <translation>%1 no admet noms de fitxer que només es diferenciïn per les majúscules i les minúscules.</translation>
     </message>
     <message>
         <location filename="../src/gui/caseclashfilenamedialog.cpp" line="239"/>
@@ -2636,7 +2793,7 @@ Aquesta acció anul·larà qualsevol sincronització en execució.</translation>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="541"/>
         <source>File %1 now locked.</source>
-        <translation>El fitxer %1 ja està bloquejat.</translation>
+        <translation>S’ha bloquejat el fitxer %1.</translation>
     </message>
     <message>
         <location filename="../src/gui/editlocallyjob.cpp" line="549"/>
@@ -2761,7 +2918,7 @@ This can be an issue with your OpenSSL libraries.</source>
         <source>No file actions were returned by the server for %1 files.</source>
         <comment>file mimetype, e.g text/plain files</comment>
         <extracomment>TRANSLATOR Placeholder contains file MIME type</extracomment>
-        <translation>El servidor no ha retornat cap acció de fitxer per als fitxers %1.</translation>
+        <translation>El servidor no ha retornat cap acció per als fitxers de tipus %1.</translation>
     </message>
     <message>
         <location filename="../src/gui/integration/fileactionsmodel.cpp" line="372"/>
@@ -2788,13 +2945,13 @@ This can be an issue with your OpenSSL libraries.</source>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="119"/>
         <source>%1 minute(s) ago</source>
         <comment>minutes elapsed since file last modified</comment>
-        <translation><numerusform>Fa %n minuts</numerusform><numerusform>Fa %1 minuts</numerusform></translation>
+        <translation><numerusform>fa %1 minut</numerusform><numerusform>fa %1 minuts</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/filedetails/filedetails.cpp" line="122"/>
         <source>%1 hour(s) ago</source>
         <comment>hours elapsed since file last modified</comment>
-        <translation><numerusform>Fa %1 hores</numerusform><numerusform>Fa %n hores</numerusform></translation>
+        <translation><numerusform>fa %1 hora</numerusform><numerusform>fa %1 hores</numerusform></translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/filedetails/filedetails.cpp" line="125"/>
@@ -2818,31 +2975,31 @@ This can be an issue with your OpenSSL libraries.</source>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="174"/>
         <source>Syncing</source>
         <comment>sync status of the file shown in the file details</comment>
-        <translation type="unfinished"/>
+        <translation>S’està sincronitzant…</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="176"/>
         <source>Synced with warnings</source>
         <comment>sync status of the file shown in the file details</comment>
-        <translation type="unfinished"/>
+        <translation>Sincronitzat amb avisos</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="178"/>
         <source>Synced</source>
         <comment>sync status of the file shown in the file details</comment>
-        <translation type="unfinished"/>
+        <translation>Sincronitzat</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="180"/>
         <source>Sync error</source>
         <comment>sync status of the file shown in the file details</comment>
-        <translation type="unfinished"/>
+        <translation>Error de sincronització</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="182"/>
         <source>Excluded from sync</source>
         <comment>sync status of the file shown in the file details</comment>
-        <translation type="unfinished"/>
+        <translation>Exclòs de la sincronització</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/filedetails/filedetails.cpp" line="163"/>
@@ -2857,7 +3014,7 @@ This can be an issue with your OpenSSL libraries.</source>
         <location filename="../src/gui/creds/flow2auth.cpp" line="279"/>
         <source>Please sign in as %1 to reconnect this account.</source>
         <extracomment>%1 is the login name saved for the existing account.</extracomment>
-        <translation>Inicieu la sessió com a %1 per a tornar a connectar aquest compte.</translation>
+        <translation>Inicieu la sessió com a %1 per tornar a connectar aquest compte.</translation>
     </message>
     <message>
         <location filename="../src/gui/creds/flow2auth.cpp" line="309"/>
@@ -3021,7 +3178,7 @@ This can be an issue with your OpenSSL libraries.</source>
         <location filename="../src/gui/folder.cpp" line="1564"/>
         <source>A folder has surpassed the set folder size limit of %1MB: %2.
 %3</source>
-        <translation>Una carpeta ha superat el límit de mida de carpeta establert de %1 MB: %2.
+        <translation>Una carpeta ha superat el límit de %1 MB establert per a les carpetes: %2.
 %3</translation>
     </message>
     <message>
@@ -3037,7 +3194,7 @@ This can be an issue with your OpenSSL libraries.</source>
     <message>
         <location filename="../src/gui/folder.cpp" line="1594"/>
         <source>The folder %1 has surpassed the set folder size limit of %2MB.</source>
-        <translation>La carpeta %1 ha superat el límit de mida de carpeta establert de %2 MB.</translation>
+        <translation>La carpeta %1 ha superat el límit de mida establert de %2 MB.</translation>
     </message>
     <message>
         <location filename="../src/gui/folder.cpp" line="1595"/>
@@ -3069,7 +3226,7 @@ This means that the synchronization client might not upload local changes immedi
         <translation>La baixada del fitxer virtual ha fallat amb el codi «%1», l&apos;estat «%2» i el missatge d&apos;error «%3»</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1820"/>
+        <location filename="../src/gui/folder.cpp" line="1823"/>
         <source>A large number of files in the server have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by uploading from &apos;%1&apos; folder to the server.</source>
@@ -3078,7 +3235,7 @@ Confirmeu si voleu continuar amb aquestes supressions.
 També podeu restaurar tots els fitxers suprimits pujant-los de la carpeta «%1» al servidor.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1821"/>
+        <location filename="../src/gui/folder.cpp" line="1824"/>
         <source>A large number of files in your local '%1' folder have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by downloading them from the server.</source>
@@ -3087,22 +3244,22 @@ Confirmeu si voleu continuar amb aquestes supressions.
 També podeu restaurar tots els fitxers suprimits baixant-los del servidor.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1822"/>
+        <location filename="../src/gui/folder.cpp" line="1825"/>
         <source>Remove all files?</source>
         <translation>Voleu suprimir tots els fitxers?</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1826"/>
+        <location filename="../src/gui/folder.cpp" line="1829"/>
         <source>Proceed with Deletion</source>
         <translation>Continua amb la supressió</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files to Server</source>
         <translation>Restaura els fitxers al servidor</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files from Server</source>
         <translation>Restaura els fitxers des del servidor</translation>
     </message>
@@ -3275,7 +3432,7 @@ To resolve this issue: please remove %1 from one of the accounts and create a ne
 For advanced users: this issue might be related to multiple sync database files found in one folder. Please check %1 for outdated and unused .sync_*.db files and remove them.</source>
         <translation>La carpeta %1 està enllaçada a diversos comptes.
 Aquesta configuració pot provocar la pèrdua de dades i ja no és compatible.
-Per a resoldre aquest problema, traieu %1 d&apos;un dels comptes i creeu una carpeta de sincronització nova.
+Per resoldre aquest problema, traieu %1 d&apos;un dels comptes i creeu una carpeta de sincronització nova.
 Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxers de base de dades de sincronització trobats en una mateixa carpeta. Comproveu si hi ha fitxers .sync_*.db obsolets i no utilitzats a %1 i suprimiu-los.</translation>
     </message>
     <message>
@@ -3286,7 +3443,7 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
     <message>
         <location filename="../src/gui/folderman.cpp" line="433"/>
         <source>Please open the app settings to grant access to the sync folders.</source>
-        <translation>Obriu els paràmetres de l&apos;aplicació per a concedir accés a les carpetes de sincronització.</translation>
+        <translation>Obriu els paràmetres de l’aplicació per concedir accés a les carpetes de sincronització.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderman.cpp" line="2055"/>
@@ -3467,7 +3624,7 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
     <message numerus="yes">
         <location filename="../src/gui/folderstatusmodel.cpp" line="1195"/>
         <source>Waiting for %n other folder(s) …</source>
-        <translation><numerusform>S&apos;està esperant %n carpeta més …</numerusform><numerusform>S&apos;està esperant %n carpetes més …</numerusform></translation>
+        <translation><numerusform>S’està esperant %n carpeta més…</numerusform><numerusform>S’estan esperant %n carpetes més…</numerusform></translation>
     </message>
     <message>
         <location filename="../src/gui/folderstatusmodel.cpp" line="1195"/>
@@ -3483,7 +3640,7 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
 <context>
     <name>OCC::FolderWatcher</name>
     <message>
-        <location filename="../src/gui/folderwatcher.cpp" line="176"/>
+        <location filename="../src/gui/folderwatcher.cpp" line="186"/>
         <source>The watcher did not receive a test notification.</source>
         <translation>El supervisor no ha rebut cap notificació de prova.</translation>
     </message>
@@ -3491,7 +3648,7 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
 <context>
     <name>OCC::FolderWatcherPrivate</name>
     <message>
-        <location filename="../src/gui/folderwatcher_linux.cpp" line="81"/>
+        <location filename="../src/gui/folderwatcher_linux.cpp" line="85"/>
         <source>This problem usually happens when the inotify watches are exhausted. Check the FAQ for details.</source>
         <translation>Aquest problema normalment es produeix quan s&apos;han esgotat les supervisions d&apos;inotify. Consulteu les PMF per a obtenir més informació.</translation>
     </message>
@@ -3594,7 +3751,7 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="657"/>
         <source>Virtual files are not supported for Windows partition roots as local folder. Please choose a valid subfolder under drive letter.</source>
-        <translation>Els fitxers virtuals no són compatibles amb les arrels de partició de Windows com a carpeta local. Trieu una subcarpeta vàlida dins de la lletra d&apos;unitat.</translation>
+        <translation>Si utilitzeu fitxers virtuals, no podeu triar l’arrel d’una partició del Windows com a carpeta local. Trieu una subcarpeta vàlida de la unitat.</translation>
     </message>
     <message>
         <location filename="../src/gui/folderwizard.cpp" line="689"/>
@@ -3655,7 +3812,7 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
     <message>
         <location filename="../src/gui/generalsettings.ui" line="46"/>
         <source>&amp;Launch on System Startup</source>
-        <translation>&amp;Executa en iniciar el sistema</translation>
+        <translation>&amp;Executa l’aplicació en iniciar el sistema</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.ui" line="149"/>
@@ -3730,12 +3887,12 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="274"/>
         <source>File Provider will be enabled for all accounts. Your files will appear in Finder under the &quot;Locations&quot; section. Accounts added later will also be set up as File Providers.</source>
-        <translation>El File Provider s&apos;habilitarà per a tots els comptes. Els fitxers apareixeran al Finder a la secció «Ubicacions». Els comptes que s&apos;afegeixin més endavant també es configuraran com a File Provider.</translation>
+        <translation>S’habilitarà el File Provider per a tots els comptes. Els fitxers apareixeran a la secció «Ubicacions» del Finder. Els comptes que afegiu més endavant també utilitzaran el File Provider.</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="283"/>
         <source>This removes classic sync folder connections from the following accounts:</source>
-        <translation>Això elimina les connexions de carpetes de sincronització clàssiques dels comptes següents:</translation>
+        <translation>Es desconnectaran les carpetes de sincronització clàssica dels comptes següents:</translation>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.cpp" line="287"/>
@@ -3801,7 +3958,9 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
         <source>Could not retrieve or create the public link share. Error:
 
 %1</source>
-        <translation>No s&apos;ha pogut recuperar ni crear l&apos;enllaç públic de compartició. Error: %1</translation>
+        <translation>No s’ha pogut obtenir ni crear l’enllaç públic de compartició. Error:
+
+%1</translation>
     </message>
 </context>
 <context>
@@ -4015,6 +4174,12 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
+        <source>These patterns apply to “%1” and its subfolders. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; and patterns from parent folders also apply.</source>
+        <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
         <source>These patterns apply to “%1”. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; also apply.</source>
         <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
         <translation>Aquests patrons s&apos;apliquen a «%1». També s&apos;hi apliquen els &lt;a href=&quot;%2&quot;&gt;paràmetres d&apos;exclusió globals&lt;/a&gt;.</translation>
@@ -4060,11 +4225,11 @@ Per a usuaris avançats: aquest problema pot estar relacionat amb diversos fitxe
 End a pattern with / to match folders only. For example, Cache/ ignores every folder named Cache at any depth, including its contents.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation>Els fitxers o carpetes que coincideixin amb algun patró no se sincronitzaran.
+        <translation>Els fitxers i les carpetes que coincideixin amb algun patró no se sincronitzaran.
 
-Acabeu un patró amb / perquè només coincideixi amb carpetes. Per exemple, Cache/ ignora totes les carpetes anomenades Cache a qualsevol nivell, incloent-hi el contingut.
+Acabeu el patró amb / perquè només coincideixi amb carpetes. Per exemple, Cache/ fa que s’ignorin totes les carpetes anomenades Cache i el seu contingut, independentment del nivell on es trobin.
 
-Els elements que es puguin suprimir se suprimiran si impedeixen que se suprimeixi una carpeta. Això és útil per a les metadades.</translation>
+Si un element impedeix suprimir una carpeta i es permet suprimir-lo, també se suprimirà. Això és útil per a les metadades.</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisttablewidget.cpp" line="34"/>
@@ -4129,7 +4294,7 @@ Items where deletion is allowed will be deleted if they prevent a directory from
     <message>
         <location filename="../src/gui/infosettings.ui" line="216"/>
         <source>&amp;Restart &amp;&amp; Update</source>
-        <translation>&amp;Reinicia &amp;&amp; actualitza</translation>
+        <translation>&amp;Reinicia i actualitza</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.ui" line="229"/>
@@ -4181,7 +4346,7 @@ Downgrading versions is not possible immediately: changing from beta to stable m
         <translation>- beta: conté versions amb funcionalitats noves que potser no s&apos;han provat a fons
 - diari: conté versions creades diàriament només per a proves i desenvolupament
 
-No es pot tornar a una versió anterior immediatament: per a passar de beta a estable, cal esperar la versió estable nova.</translation>
+No es pot tornar a una versió anterior immediatament: per passar de beta a estable, cal esperar la versió estable nova.</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="273"/>
@@ -4191,7 +4356,7 @@ Downgrading versions is not possible immediately: changing from stable to enterp
         <comment>list of available update channels to enterprise users and downgrading warning</comment>
         <translation>- empresarial: conté versions estables per a clients.
 
-No es pot tornar a una versió anterior immediatament: per a passar d&apos;estable a empresarial, cal esperar la versió empresarial nova.</translation>
+No es pot tornar a una versió anterior immediatament: per passar d&apos;estable a empresarial, cal esperar la versió empresarial nova.</translation>
     </message>
     <message>
         <location filename="../src/gui/infosettings.cpp" line="280"/>
@@ -4204,7 +4369,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
 - stable: contains tested versions considered reliable
 </source>
         <comment>starts list of available update channels, stable is always available</comment>
-        <translation>El canal determina quines actualitzacions s&apos;oferiran per a instal·lar:
+        <translation>El canal determina quines actualitzacions s’oferiran per a la instal·lació:
 - estable: conté versions provades que es consideren fiables
 </translation>
     </message>
@@ -4229,7 +4394,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/invalidfilenamedialog.ui" line="23"/>
         <source>The file could not be synced because it contains characters which are not allowed on this system.</source>
-        <translation>No s&apos;ha pogut sincronitzar el fitxer perquè conté caràcters que no es permeten en aquest sistema.</translation>
+        <translation>No s’ha pogut sincronitzar el fitxer perquè el nom conté caràcters que no es permeten en aquest sistema.</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.ui" line="39"/>
@@ -4289,7 +4454,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="128"/>
         <source>Checking rename permissions …</source>
-        <translation>S&apos;estan comprovant els permisos per a canviar el nom …</translation>
+        <translation>S’estan comprovant els permisos per a canviar el nom…</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="159"/>
@@ -4299,7 +4464,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="163"/>
         <source>Failed to fetch permissions with error %1</source>
-        <translation>No s&apos;han pogut obtenir els permisos; error: %1</translation>
+        <translation>No s’han pogut obtenir els permisos. Error: %1</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="180"/>
@@ -4329,7 +4494,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="257"/>
         <source>Could not rename file. Please make sure you are connected to the server.</source>
-        <translation>No s&apos;ha pogut canviar el nom del fitxer. Assegureu-vos que esteu connectat al servidor.</translation>
+        <translation>No s’ha pogut canviar el nom del fitxer. Comproveu la connexió amb el servidor.</translation>
     </message>
     <message>
         <location filename="../src/gui/invalidfilenamedialog.cpp" line="268"/>
@@ -4397,7 +4562,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="34"/>
         <source>Could not start editing locally.</source>
-        <translation>No s&apos;ha pogut començar l&apos;edició local.</translation>
+        <translation>No s’ha pogut iniciar l’edició local.</translation>
     </message>
     <message>
         <location filename="../src/gui/macOS/fileprovidereditlocallyjob.cpp" line="34"/>
@@ -4590,7 +4755,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="147"/>
         <source>Downloading %1 …</source>
-        <translation>S&apos;està baixant %1 …</translation>
+        <translation>S’està baixant %1…</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="149"/>
@@ -4600,22 +4765,22 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="152"/>
         <source>Could not download update. Please open &lt;a href=&apos;%1&apos;&gt;%1&lt;/a&gt; to download the update manually.</source>
-        <translation>No s&apos;ha pogut baixar l&apos;actualització. Obriu &lt;a href=&apos;%1&apos;&gt;%1&lt;/a&gt; per a baixar l&apos;actualització manualment.</translation>
+        <translation>No s’ha pogut baixar l’actualització. Obriu &lt;a href=&apos;%1&apos;&gt;%1&lt;/a&gt; per baixar-la manualment.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="154"/>
         <source>Could not download update. Please open %1 to download the update manually.</source>
-        <translation>No s&apos;ha pogut baixar l&apos;actualització. Obriu %1 per a baixar l&apos;actualització manualment.</translation>
+        <translation>No s’ha pogut baixar l’actualització. Obriu %1 per baixar-la manualment.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="160"/>
         <source>New %1 is available. Please open &lt;a href=&apos;%2&apos;&gt;%2&lt;/a&gt; to download the update.</source>
-        <translation>Hi ha disponible la versió nova %1. Obriu &lt;a href=&apos;%2&apos;&gt;%2&lt;/a&gt; per a baixar l&apos;actualització.</translation>
+        <translation>Hi ha disponible la versió nova %1. Obriu &lt;a href=&apos;%2&apos;&gt;%2&lt;/a&gt; per baixar l’actualització.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="162"/>
         <source>New %1 is available. Please open %2 to download the update.</source>
-        <translation>Hi ha disponible la versió nova %1. Obriu %2 per a baixar l&apos;actualització.</translation>
+        <translation>Hi ha disponible la versió nova %1. Obriu %2 per baixar l’actualització.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="167"/>
@@ -4644,7 +4809,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="201"/>
         <source>Unable to claim the sync root for files on demand, the folder is already claimed by %1</source>
         <extracomment>%1: system user name who is the owner of the sync root directory</extracomment>
-        <translation>No es pot reclamar l&apos;arrel de sincronització per als fitxers sota demanda; %1 ja ha reclamat la carpeta</translation>
+        <translation>No es pot registrar l’arrel de sincronització dels fitxers sota demanda perquè %1 ja ha registrat la carpeta</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="204"/>
@@ -4654,7 +4819,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="466"/>
         <source>Cannot dehydrate a placeholder because the file changed</source>
-        <translation>No es pot deshidratar un marcador de posició perquè el fitxer ha canviat</translation>
+        <translation>No es pot alliberar l’espai local del fitxer virtual perquè el fitxer ha canviat</translation>
     </message>
 </context>
 <context>
@@ -4682,17 +4847,17 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="314"/>
         <source>The sync path is already claimed by %1</source>
-        <translation>%1 ja ha reclamat el camí de sincronització</translation>
+        <translation>%1 ja ha registrat el camí de sincronització</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="318"/>
         <source>OpenVFS executable not found, please install it</source>
-        <translation>No s&apos;ha trobat l&apos;executable d&apos;OpenVFS; instal·leu-lo</translation>
+        <translation>No s’ha trobat l’executable de l’OpenVFS. Instal·leu-lo</translation>
     </message>
     <message>
         <location filename="../src/libsync/vfs/openvfs/vfs_openvfs.cpp" line="324"/>
         <source>Failed to find the OpenVFS config file, please check your installation.</source>
-        <translation>No s&apos;ha trobat el fitxer de configuració d&apos;OpenVFS; comproveu la instal·lació.</translation>
+        <translation>No s’ha trobat el fitxer de configuració de l’OpenVFS. Comproveu la instal·lació.</translation>
     </message>
 </context>
 <context>
@@ -4838,6 +5003,28 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
         <translation>El nom del fitxer no es permet al servidor.</translation>
     </message>
     <message>
+        <location filename="../src/libsync/discovery.cpp" line="1249"/>
+        <source>The upload of %1 exceeds your remaining storage quota of %2.</source>
+        <extracomment>%1 is the upload size and %2 is the available personal storage.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1252"/>
+        <source>The upload of %1 exceeds the remaining storage quota of %2 for folder %3.</source>
+        <extracomment>%1 is the upload size, %2 is the available storage and %3 is the remote folder path.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1354"/>
+        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
+        <translation>La pujada de %1 supera l&apos;espai lliure (%2) dels fitxers personals.</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1357"/>
+        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
+        <translation>La pujada de %1 supera l&apos;espai lliure (%2) de la carpeta %3.</translation>
+    </message>
+    <message>
         <location filename="../src/libsync/discovery.cpp" line="2178"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
         <translation>S&apos;ha ignorat perquè està exclòs a «Trieu què voleu sincronitzar»</translation>
@@ -4883,16 +5070,6 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
         <location filename="../src/libsync/discovery.cpp" line="1338"/>
         <source>Cannot sync due to invalid modification time</source>
         <translation>No es pot sincronitzar perquè l&apos;hora de modificació no és vàlida</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1354"/>
-        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
-        <translation>La pujada de %1 supera l&apos;espai lliure (%2) dels fitxers personals.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1357"/>
-        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
-        <translation>La pujada de %1 supera l&apos;espai lliure (%2) de la carpeta %3.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1373"/>
@@ -4966,7 +5143,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1598"/>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1604"/>
         <source>The folder %1 cannot be made read-only: %2</source>
-        <translation>No es pot fer que la carpeta %1 sigui de només lectura: %2</translation>
+        <translation>No s’ha pogut establir la carpeta %1 com a només de lectura: %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1567"/>
@@ -4982,7 +5159,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/libsync/owncloudpropagator.cpp" line="1615"/>
         <source>File is currently in use</source>
-        <translation>El fitxer s&apos;està utilitzant</translation>
+        <translation>El fitxer està en ús</translation>
     </message>
 </context>
 <context>
@@ -5049,7 +5226,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="1385"/>
         <source>The file %1 is currently in use</source>
-        <translation>El fitxer %1 s&apos;està utilitzant</translation>
+        <translation>El fitxer %1 està en ús</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="504"/>
@@ -5095,7 +5272,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
         <location filename="../src/libsync/propagatorjobs.cpp" line="342"/>
         <location filename="../src/libsync/propagatorjobs.cpp" line="348"/>
         <source>The folder %1 cannot be made read-only: %2</source>
-        <translation>No es pot fer que la carpeta %1 sigui de només lectura: %2</translation>
+        <translation>No s’ha pogut establir la carpeta %1 com a només de lectura: %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="348"/>
@@ -5110,7 +5287,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="384"/>
         <source>The file %1 is currently in use</source>
-        <translation>El fitxer %1 s&apos;està utilitzant</translation>
+        <translation>El fitxer %1 està en ús</translation>
     </message>
 </context>
 <context>
@@ -5124,7 +5301,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
         <location filename="../src/libsync/propagatorjobs.cpp" line="219"/>
         <location filename="../src/libsync/propagatorjobs.cpp" line="229"/>
         <source>Temporary error when removing local item removed from server.</source>
-        <translation>S&apos;ha produït un error temporal en eliminar l&apos;element local que s&apos;ha eliminat del servidor.</translation>
+        <translation>S’ha produït un error temporal en suprimir la còpia local de l’element suprimit del servidor.</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="238"/>
@@ -5164,7 +5341,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="592"/>
         <source>The file %1 is currently in use</source>
-        <translation>El fitxer %1 s&apos;està utilitzant</translation>
+        <translation>El fitxer %1 està en ús</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="629"/>
@@ -5228,7 +5405,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/libsync/propagateremotemkdir.cpp" line="286"/>
         <source>The file %1 is currently in use</source>
-        <translation>El fitxer %1 s&apos;està utilitzant</translation>
+        <translation>El fitxer %1 està en ús</translation>
     </message>
 </context>
 <context>
@@ -5248,7 +5425,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
         <location filename="../src/libsync/propagateremotemove.cpp" line="226"/>
         <location filename="../src/libsync/propagateremotemove.cpp" line="298"/>
         <source>The file %1 is currently in use</source>
-        <translation>El fitxer %1 s&apos;està utilitzant</translation>
+        <translation>El fitxer %1 està en ús</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="240"/>
@@ -5279,60 +5456,60 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
 <context>
     <name>OCC::PropagateUploadFileCommon</name>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="289"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="288"/>
         <source>File %1 cannot be uploaded because another file with the same name, differing only in case, exists</source>
         <translation>No es pot pujar el fitxer %1 perquè existeix un altre fitxer amb el mateix nom que només es distingeix per les majúscules i les minúscules</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="344"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="420"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="433"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="343"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="419"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="432"/>
         <source>File %1 has invalid modification time. Do not upload to the server.</source>
-        <translation>El fitxer %1 té una hora de modificació no vàlida. No el pugeu al servidor.</translation>
+        <translation>L’hora de modificació del fitxer %1 no és vàlida. No el pugeu al servidor.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="443"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="442"/>
         <source>Local file changed during syncing. It will be resumed.</source>
         <translation>El fitxer local ha canviat durant la sincronització. Es reprendrà.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="470"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="469"/>
         <source>Local file changed during sync.</source>
         <translation>El fitxer local ha canviat durant la sincronització.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="480"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="484"/>
         <source>Failed to unlock encrypted folder.</source>
         <translation>No s&apos;ha pogut desbloquejar la carpeta xifrada.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="768"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="772"/>
         <source>Unable to upload an item with invalid characters</source>
         <translation>No es pot pujar un element amb caràcters no vàlids</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="862"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="866"/>
         <source>Error updating metadata: %1</source>
         <translation>S&apos;ha produït un error en actualitzar les metadades: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="865"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="869"/>
         <source>The file %1 is currently in use</source>
-        <translation>El fitxer %1 s&apos;està utilitzant</translation>
+        <translation>El fitxer %1 està en ús</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="300"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="762"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="299"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="766"/>
         <source>Upload of %1 exceeds the quota for the folder</source>
         <translation>La pujada de %1 supera la quota de la carpeta</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="254"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="253"/>
         <source>Failed to upload encrypted file.</source>
         <translation>No s&apos;ha pogut pujar el fitxer xifrat.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="417"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="416"/>
         <source>File Removed (start upload) %1</source>
         <translation>S&apos;ha suprimit el fitxer (inicia la càrrega) %1</translation>
     </message>
@@ -5371,13 +5548,13 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
         <translation>Falta l&apos;ID de fitxer del servidor</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="553"/>
         <source>Folder is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>La carpeta no és accessible al servidor.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="555"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
         <source>File is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>El fitxer no és accessible al servidor.</translation>
@@ -5555,7 +5732,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="738"/>
         <source>Secure file drop link</source>
-        <translation>Enllaç de dipòsit segur de fitxers</translation>
+        <translation>Enllaç segur de només pujada</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/sharemodel.cpp" line="741"/>
@@ -5664,32 +5841,32 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="243"/>
         <source>File Actions</source>
-        <translation>Accions de fitxer</translation>
+        <translation>Accions del fitxer</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="244"/>
         <source>Leave This Share</source>
-        <translation>Abandona aquest element compartit</translation>
+        <translation>Abandona aquesta compartició</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="245"/>
         <source>Apply Labels</source>
-        <translation>Aplica etiquetes</translation>
+        <translation>Aplica les etiquetes</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="246"/>
         <source>Resolve Conflict …</source>
-        <translation>Resol el conflicte …</translation>
+        <translation>Resol el conflicte…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="247"/>
         <source>Move and Rename …</source>
-        <translation>Mou i canvia el nom …</translation>
+        <translation>Mou i canvia el nom…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="248"/>
         <source>Move, Rename and Upload …</source>
-        <translation>Mou, canvia el nom i puja …</translation>
+        <translation>Mou, canvia el nom i puja…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="249"/>
@@ -5699,7 +5876,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="250"/>
         <source>Move and Upload …</source>
-        <translation>Mou i puja …</translation>
+        <translation>Mou i puja…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="251"/>
@@ -5709,7 +5886,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="252"/>
         <source>Send Private Link by Email …</source>
-        <translation>Envia l&apos;enllaç privat per correu electrònic …</translation>
+        <translation>Envia l’enllaç privat per correu electrònic…</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="687"/>
@@ -5719,7 +5896,7 @@ No es pot tornar a una versió anterior immediatament: per a passar d&apos;estab
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="688"/>
         <source>The account %1 does not have end-to-end encryption configured. Please configure this in your account settings to enable folder encryption.</source>
-        <translation>El compte %1 no té configurat el xifratge d&apos;extrem a extrem. Configureu-lo als paràmetres del compte per a habilitar el xifratge de carpetes.</translation>
+        <translation>El compte %1 no té configurat el xifratge d’extrem a extrem. Configureu-lo als paràmetres del compte per habilitar el xifratge de carpetes.</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="707"/>
@@ -5748,7 +5925,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="227"/>
         <source>File actions</source>
-        <translation>Accions de fitxer</translation>
+        <translation>Accions del fitxer</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="1329"/>
@@ -5760,7 +5937,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="228"/>
         <source>Leave this share</source>
-        <translation>Abandona aquest element compartit</translation>
+        <translation>Abandona aquesta compartició</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="1364"/>
@@ -5801,7 +5978,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="229"/>
         <source>Apply labels</source>
-        <translation>Aplica etiquetes</translation>
+        <translation>Aplica les etiquetes</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="230"/>
@@ -6249,7 +6426,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
         <location filename="../src/gui/systray.cpp" line="573"/>
         <source>Open %1 Desktop</source>
         <comment>Open Nextcloud main window. Placeholer will be the application name. Please keep it.</comment>
-        <translation>Obre el %1 Desktop</translation>
+        <translation>Obre el client d’escriptori del %1</translation>
     </message>
     <message>
         <location filename="../src/gui/systray.cpp" line="576"/>
@@ -6333,7 +6510,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/search/unifiedsearchpeoplemodel.cpp" line="192"/>
         <source>Could not load people. Try again.</source>
-        <translation>No s&apos;han pogut carregar les persones. Torneu-ho a provar.</translation>
+        <translation>No s’ha pogut carregar la llista de persones. Torneu-ho a provar.</translation>
     </message>
 </context>
 <context>
@@ -6480,7 +6657,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="111"/>
         <source>Could not add or remove user %1 to access folder %2</source>
-        <translation>No s&apos;ha pogut afegir ni treure l&apos;accés de l&apos;usuari %1 a la carpeta %2</translation>
+        <translation>No s’ha pogut concedir ni revocar l’accés de l’usuari %1 a la carpeta %2</translation>
     </message>
     <message>
         <location filename="../src/libsync/updatee2eefolderusersmetadatajob.cpp" line="231"/>
@@ -6561,7 +6738,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1903"/>
         <source>Quota is updated; %1 percent of the total space is used.</source>
-        <translation>S&apos;ha actualitzat la quota; s&apos;utilitza el %1 per cent de l&apos;espai total.</translation>
+        <translation>S’ha actualitzat la quota. S’utilitza el %1 per cent de l’espai total.</translation>
     </message>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="1923"/>
@@ -6599,7 +6776,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/tray/usermodel.cpp" line="2375"/>
         <source>Remove account</source>
-        <translation>Elimina el compte</translation>
+        <translation>Treu el compte</translation>
     </message>
 </context>
 <context>
@@ -6607,32 +6784,32 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="167"/>
         <source>Could not fetch predefined statuses. Make sure you are connected to the server.</source>
-        <translation>No s&apos;han pogut obtenir els estats predefinits. Assegureu-vos que esteu connectat al servidor.</translation>
+        <translation>No s’han pogut obtenir els estats predefinits. Comproveu la connexió amb el servidor.</translation>
     </message>
     <message>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="175"/>
         <source>Could not fetch status. Make sure you are connected to the server.</source>
-        <translation>No s&apos;ha pogut obtenir l&apos;estat. Assegureu-vos que esteu connectat al servidor.</translation>
+        <translation>No s’ha pogut obtenir l’estat. Comproveu la connexió amb el servidor.</translation>
     </message>
     <message>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="183"/>
         <source>Status feature is not supported. You will not be able to set your status.</source>
-        <translation>La funcionalitat d&apos;estat no és compatible. No podreu establir el vostre estat.</translation>
+        <translation>No s’admet la funció d’estat. No podreu definir el vostre estat.</translation>
     </message>
     <message>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="187"/>
         <source>Emojis are not supported. Some status functionality may not work.</source>
-        <translation>Els emojis no són compatibles. És possible que algunes funcions de l&apos;estat no funcionin.</translation>
+        <translation>No s’admeten els emojis. És possible que algunes funcions de l’estat no estiguin disponibles.</translation>
     </message>
     <message>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="194"/>
         <source>Could not set status. Make sure you are connected to the server.</source>
-        <translation>No s&apos;ha pogut establir l&apos;estat. Assegureu-vos que esteu connectat al servidor.</translation>
+        <translation>No s’ha pogut definir l’estat. Comproveu la connexió amb el servidor.</translation>
     </message>
     <message>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="198"/>
         <source>Could not clear status message. Make sure you are connected to the server.</source>
-        <translation>No s&apos;ha pogut esborrar el missatge d&apos;estat. Assegureu-vos que esteu connectat al servidor.</translation>
+        <translation>No s’ha pogut esborrar el missatge d’estat. Comproveu la connexió amb el servidor.</translation>
     </message>
     <message>
         <location filename="../src/gui/userstatusselectormodel.cpp" line="441"/>
@@ -6846,7 +7023,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="852"/>
         <source>Select new location …</source>
-        <translation>Selecciona una ubicació nova …</translation>
+        <translation>Selecciona una ubicació nova…</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="924"/>
@@ -6966,7 +7143,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
         <location filename="../src/common/utility.cpp" line="401"/>
         <source>%nd</source>
         <comment>delay in days after an activity</comment>
-        <translation><numerusform>%nd</numerusform><numerusform>%nd</numerusform></translation>
+        <translation><numerusform>%n d</numerusform><numerusform>%n d</numerusform></translation>
     </message>
     <message>
         <location filename="../src/common/utility.cpp" line="405"/>
@@ -6977,7 +7154,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
         <location filename="../src/common/utility.cpp" line="410"/>
         <source>%nh</source>
         <comment>delay in hours after an activity</comment>
-        <translation><numerusform>%nh</numerusform><numerusform>%nh</numerusform></translation>
+        <translation><numerusform>%n h</numerusform><numerusform>%n h</numerusform></translation>
     </message>
     <message>
         <location filename="../src/common/utility.cpp" line="416"/>
@@ -6988,13 +7165,13 @@ El servidor ha respost amb l&apos;error: %2</translation>
         <location filename="../src/common/utility.cpp" line="418"/>
         <source>1min</source>
         <comment>one minute after activity date and time</comment>
-        <translation>1min</translation>
+        <translation>1 min</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/common/utility.cpp" line="421"/>
         <source>%nmin</source>
         <comment>delay in minutes after an activity</comment>
-        <translation><numerusform>%nmin</numerusform><numerusform>%nmin</numerusform></translation>
+        <translation><numerusform>%n min</numerusform><numerusform>%n min</numerusform></translation>
     </message>
     <message>
         <location filename="../src/common/utility.cpp" line="425"/>
@@ -7068,12 +7245,12 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="498"/>
         <source>We couldn’t process your request. Please try syncing again later. If this keeps happening, contact your server administrator for help.</source>
-        <translation>No s&apos;ha pogut processar la petició. Torneu a provar de sincronitzar més tard. Si continua passant, poseu-vos en contacte amb l&apos;administrador del servidor per a obtenir ajuda.</translation>
+        <translation>No s&apos;ha pogut processar la petició. Torneu a provar de sincronitzar més tard. Si continua passant, poseu-vos en contacte amb l&apos;administrador del servidor per obtenir ajuda.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="501"/>
         <source>You need to sign in to continue. If you have trouble with your credentials, please reach out to your server administrator.</source>
-        <translation>Heu d&apos;iniciar la sessió per a continuar. Si teniu problemes amb les credencials, poseu-vos en contacte amb l&apos;administrador del servidor.</translation>
+        <translation>Heu d’iniciar la sessió per continuar. Si teniu problemes amb les credencials, poseu-vos en contacte amb l’administrador del servidor.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="504"/>
@@ -7113,32 +7290,32 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="525"/>
         <source>The file is too big to upload. You might need to choose a smaller file or contact your server administrator for assistance.</source>
-        <translation>El fitxer és massa gran per a pujar-lo. És possible que hàgiu de triar un fitxer més petit o posar-vos en contacte amb l&apos;administrador del servidor per a obtenir ajuda.</translation>
+        <translation>El fitxer és massa gran per a pujar-lo. És possible que hàgiu de triar un fitxer més petit o posar-vos en contacte amb l&apos;administrador del servidor per obtenir ajuda.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="528"/>
         <source>The address used to make the request is too long for the server to handle. Please try shortening the information you’re sending or contact your server administrator for assistance.</source>
-        <translation>L&apos;adreça utilitzada per a fer la petició és massa llarga perquè el servidor la pugui gestionar. Proveu d&apos;escurçar la informació que envieu o poseu-vos en contacte amb l&apos;administrador del servidor per a obtenir ajuda.</translation>
+        <translation>L&apos;adreça utilitzada per a fer la petició és massa llarga perquè el servidor la pugui gestionar. Proveu d&apos;escurçar la informació que envieu o poseu-vos en contacte amb l&apos;administrador del servidor per obtenir ajuda.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="531"/>
         <source>This file type isn’t supported. Please contact your server administrator for assistance.</source>
-        <translation>Aquest tipus de fitxer no és compatible. Poseu-vos en contacte amb l&apos;administrador del servidor per a obtenir ajuda.</translation>
+        <translation>Aquest tipus de fitxer no és compatible. Poseu-vos en contacte amb l&apos;administrador del servidor per obtenir ajuda.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="534"/>
         <source>The server couldn’t process your request because some information was incorrect or incomplete. Please try syncing again later, or contact your server administrator for assistance.</source>
-        <translation>El servidor no ha pogut processar la petició perquè alguna informació era incorrecta o incompleta. Torneu a provar de sincronitzar més tard o poseu-vos en contacte amb l&apos;administrador del servidor per a obtenir ajuda.</translation>
+        <translation>El servidor no ha pogut processar la petició perquè alguna informació era incorrecta o incompleta. Torneu a provar de sincronitzar més tard o poseu-vos en contacte amb l&apos;administrador del servidor per obtenir ajuda.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="537"/>
         <source>The resource you are trying to access is currently locked and cannot be modified. Please try changing it later, or contact your server administrator for assistance.</source>
-        <translation>El recurs al qual intenteu accedir està bloquejat i no es pot modificar. Proveu de canviar-lo més tard o poseu-vos en contacte amb l&apos;administrador del servidor per a obtenir ajuda.</translation>
+        <translation>El recurs al qual intenteu accedir està bloquejat i no es pot modificar. Proveu de canviar-lo més tard o poseu-vos en contacte amb l&apos;administrador del servidor per obtenir ajuda.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="540"/>
         <source>This request could not be completed because it is missing some required conditions. Please try again later, or contact your server administrator for help.</source>
-        <translation>No s&apos;ha pogut completar aquesta petició perquè no compleix algunes condicions necessàries. Torneu-ho a provar més tard o poseu-vos en contacte amb l&apos;administrador del servidor per a obtenir ajuda.</translation>
+        <translation>No s&apos;ha pogut completar aquesta petició perquè no compleix algunes condicions necessàries. Torneu-ho a provar més tard o poseu-vos en contacte amb l&apos;administrador del servidor per obtenir ajuda.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="543"/>
@@ -7148,12 +7325,12 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="546"/>
         <source>Something went wrong on the server. Please try syncing again later, or contact your server administrator if the issue persists.</source>
-        <translation>Alguna cosa ha anat malament al servidor. Torneu a provar de sincronitzar més tard o poseu-vos en contacte amb l&apos;administrador del servidor si el problema persisteix.</translation>
+        <translation>S’ha produït un error al servidor. Torneu a provar de sincronitzar més tard o poseu-vos en contacte amb l’administrador del servidor si el problema persisteix.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="549"/>
         <source>The server does not recognize the request method. Please contact your server administrator for help.</source>
-        <translation>El servidor no reconeix el mètode de la petició. Poseu-vos en contacte amb l&apos;administrador del servidor per a obtenir ajuda.</translation>
+        <translation>El servidor no reconeix el mètode de la petició. Poseu-vos en contacte amb l&apos;administrador del servidor per obtenir ajuda.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="552"/>
@@ -7173,12 +7350,12 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="561"/>
         <source>The server does not support the version of the connection being used. Contact your server administrator for help.</source>
-        <translation>El servidor no admet la versió de la connexió que s&apos;utilitza. Poseu-vos en contacte amb l&apos;administrador del servidor per a obtenir ajuda.</translation>
+        <translation>El servidor no admet la versió de la connexió que s&apos;utilitza. Poseu-vos en contacte amb l&apos;administrador del servidor per obtenir ajuda.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="564"/>
         <source>The server does not have enough space to complete your request. Please check how much quota your user has by contacting your server administrator.</source>
-        <translation>El servidor no té prou espai per a completar la petició. Poseu-vos en contacte amb l&apos;administrador del servidor per a comprovar quanta quota té el vostre usuari.</translation>
+        <translation>El servidor no té prou espai per a completar la petició. Poseu-vos en contacte amb l’administrador del servidor per comprovar quina quota teniu assignada.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="567"/>
@@ -7188,7 +7365,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="570"/>
         <source>You don’t have permission to access this resource. If you believe this is an error, contact your server administrator to ask for assistance.</source>
-        <translation>No teniu permís per a accedir a aquest recurs. Si creieu que és un error, poseu-vos en contacte amb l&apos;administrador del servidor per a demanar-li ajuda.</translation>
+        <translation>No teniu permís per a accedir a aquest recurs. Si creieu que és un error, demaneu ajuda a l’administrador del servidor.</translation>
     </message>
     <message>
         <location filename="../src/libsync/abstractnetworkjob.cpp" line="573"/>
@@ -7284,13 +7461,13 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="126"/>
         <source>Search files, messages, events …</source>
-        <translation>Cerca fitxers, missatges, esdeveniments …</translation>
+        <translation>Cerca fitxers, missatges, esdeveniments…</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="171"/>
         <source>Remove %1 filter</source>
         <extracomment>%1 is an active search filter label, such as a provider name, date range, or person name.</extracomment>
-        <translation>Elimina el filtre %1</translation>
+        <translation>Treu el filtre %1</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="195"/>
@@ -7311,12 +7488,12 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="271"/>
         <source>Less from connected services</source>
-        <translation>Menys dels serveis connectats</translation>
+        <translation>Menys resultats dels serveis connectats</translation>
     </message>
     <message>
         <location filename="../src/gui/search/SearchWindow.qml" line="271"/>
         <source>More from connected services</source>
-        <translation>Més dels serveis connectats</translation>
+        <translation>Més resultats dels serveis connectats</translation>
     </message>
 </context>
 <context>
@@ -7329,7 +7506,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/wizard/qml/ServerPage.qml" line="32"/>
         <source>Enter the link to your %1 web interface from the browser or the link to a folder shared with you.</source>
-        <translation>Introduïu l&apos;enllaç de la interfície web de %1 que apareix al navegador o l&apos;enllaç d&apos;una carpeta que us han compartit.</translation>
+        <translation>Introduïu l’enllaç de la interfície web de %1 que apareix al navegador o l’enllaç d’una carpeta que algú ha compartit amb vós.</translation>
     </message>
     <message>
         <location filename="../src/gui/wizard/qml/ServerPage.qml" line="175"/>
@@ -7447,7 +7624,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="569"/>
         <source>Set expiration date</source>
-        <translation>Estableix la data de venciment</translation>
+        <translation>Estableix la data de caducitat</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/ShareDetailsPage.qml" line="654"/>
@@ -7641,7 +7818,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/sharing/ShareRow.qml" line="69"/>
         <source>Not active — select to finish</source>
-        <translation>No està activa — seleccioneu-la per a acabar</translation>
+        <translation>No està activa. Seleccioneu-la per acabar de configurar-la</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/sharing/ShareRow.qml" line="74"/>
@@ -7973,7 +8150,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="144"/>
         <source>Custom range …</source>
-        <translation>Interval personalitzat …</translation>
+        <translation>Interval personalitzat…</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchFilterBar.qml" line="148"/>
@@ -8002,12 +8179,12 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/search/UnifiedSearchInputContainer.qml" line="30"/>
         <source>Search files, messages, events …</source>
-        <translation>Cerca fitxers, missatges, esdeveniments …</translation>
+        <translation>Cerca fitxers, missatges, esdeveniments…</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchInputContainer.qml" line="85"/>
         <source>Clear search</source>
-        <translation>Neteja la cerca</translation>
+        <translation>Esborra la cerca</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchInputContainer.qml" line="86"/>
@@ -8033,7 +8210,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/search/UnifiedSearchPlaceholderView.qml" line="31"/>
         <source>Start typing to search</source>
-        <translation>Escriviu per a cercar</translation>
+        <translation>Comenceu a escriure per cercar</translation>
     </message>
 </context>
 <context>
@@ -8052,7 +8229,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultDelegate.qml" line="194"/>
         <source>Loading more results …</source>
-        <translation>S&apos;estan carregant més resultats …</translation>
+        <translation>S’estan carregant més resultats…</translation>
     </message>
     <message>
         <location filename="../src/gui/search/UnifiedSearchResultDelegate.qml" line="196"/>
@@ -8103,7 +8280,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
         <location filename="../src/gui/search/UnifiedSearchResultSectionItem.qml" line="26"/>
         <source>Search results section %1</source>
         <extracomment>%1 is the search results section heading, for example &quot;Partial matches&quot;.</extracomment>
-        <translation>Secció de resultats de la cerca %1</translation>
+        <translation>Secció de resultats de la cerca «%1»</translation>
     </message>
 </context>
 <context>
@@ -8155,7 +8332,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="128"/>
         <source>Mute all notifications</source>
-        <translation>Silencieu totes les notificacions</translation>
+        <translation>Silencia totes les notificacions </translation>
     </message>
     <message>
         <location filename="../src/gui/UserStatusWindow.qml" line="139"/>
@@ -8206,7 +8383,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
         <location filename="../src/gui/UserStatusWindowPredefinedStatusRow.qml" line="30"/>
         <source>%1, resets after %2</source>
         <extracomment>%1 is the status text and %2 is a time string.</extracomment>
-        <translation>%1, es restableix: %2</translation>
+        <translation>%1, es restableix al cap de %2</translation>
     </message>
 </context>
 <context>
@@ -8272,7 +8449,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/common/checksums.cpp" line="260"/>
         <source>The checksum header is malformed.</source>
-        <translation>La capçalera de la suma de verificació està mal formada.</translation>
+        <translation>La capçalera del resum de verificació està mal formada. </translation>
     </message>
     <message>
         <location filename="../src/common/checksums.cpp" line="295"/>
@@ -8283,7 +8460,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
         <location filename="../src/common/checksums.cpp" line="301"/>
         <source>The downloaded file does not match the checksum, it will be resumed. &quot;%1&quot; != &quot;%2&quot;</source>
         <extracomment>%1 is the checksum expected from the server. %2 is the checksum calculated from the downloaded file.</extracomment>
-        <translation>El fitxer baixat no coincideix amb el resum de verificació; es reprendrà. «%1» != «%2»</translation>
+        <translation>El resum de verificació del fitxer baixat no coincideix amb l’esperat. Es reprendrà la baixada. «%1» != «%2»</translation>
     </message>
 </context>
 <context>
@@ -8446,7 +8623,7 @@ El servidor ha respost amb l&apos;error: %2</translation>
     <message>
         <location filename="../src/libsync/theme.cpp" line="117"/>
         <source>Waiting to start syncing</source>
-        <translation>S&apos;està esperant per a iniciar la sincronització</translation>
+        <translation>S’està esperant per iniciar la sincronització</translation>
     </message>
     <message>
         <location filename="../src/libsync/theme.cpp" line="120"/>
@@ -8581,7 +8758,7 @@ Aquest és un mode nou i experimental. Si decidiu utilitzar-lo, informeu de qual
     <message>
         <location filename="../src/gui/guiutility.cpp" line="162"/>
         <source>Stay safe</source>
-        <translation>Opta per la seguretat</translation>
+        <translation>Mantén la configuració actual</translation>
     </message>
 </context>
 <context>

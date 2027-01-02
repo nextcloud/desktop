@@ -202,6 +202,61 @@ private Q_SLOTS:
         QVERIFY(pathExists(destinationPath));
     }
 
+    // Regression for issue #6915: Explorer ignores the custom icon of a folder without the read-only attribute
+    void testCustomizedFolderKeepsReadOnlyAttribute()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        const auto folderPath = tempDir.filePath(u"customized"_s);
+        QVERIFY(QDir{}.mkdir(folderPath));
+        QFile desktopIni{folderPath + u"/desktop.ini"_s};
+        QVERIFY(desktopIni.open(QFile::WriteOnly));
+        desktopIni.close();
+
+        const auto longPath = FileSystem::longWinPath(folderPath);
+        const auto rawPath = reinterpret_cast<const wchar_t *>(longPath.utf16());
+        QVERIFY(SetFileAttributesW(rawPath, FILE_ATTRIBUTE_READONLY));
+
+        QVERIFY(FileSystem::setFolderPermissions(folderPath, FileSystem::FolderPermissions::ReadWrite));
+        QVERIFY(GetFileAttributesW(rawPath) & FILE_ATTRIBUTE_READONLY);
+
+        QVERIFY(FileSystem::removeRecursively(folderPath));
+        QVERIFY(!QFileInfo::exists(folderPath));
+    }
+
+    void testRemoveWindowsShortcut_data()
+    {
+        QTest::addColumn<bool>("removeTargetFirst");
+        QTest::newRow("live-target") << false;
+        QTest::newRow("missing-target") << true;
+    }
+
+    void testRemoveWindowsShortcut()
+    {
+        QFETCH(bool, removeTargetFirst);
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        const auto targetPath = tempDir.filePath(u"target.txt"_s);
+        QFile target(targetPath);
+        QVERIFY(target.open(QIODevice::WriteOnly));
+        target.close();
+
+        const auto shortcutPath = tempDir.filePath(u"shortcut.lnk"_s);
+        QVERIFY(QFile::link(targetPath, shortcutPath));
+        if (removeTargetFirst) {
+            QVERIFY(QFile::remove(targetPath));
+        }
+
+        QVERIFY(FileSystem::fileExists(shortcutPath));
+        QVERIFY(!FileSystem::isSymLink(shortcutPath));
+        QString error;
+        QVERIFY2(FileSystem::remove(shortcutPath, &error), qPrintable(error));
+        QVERIFY(!FileSystem::fileExists(shortcutPath));
+        QCOMPARE(QFileInfo::exists(targetPath), !removeTargetFirst);
+    }
+
     void testAclWithManyDeniedAces()
     {
         // Regression from client versions < 4.0.2; see GH issue nextcloud/desktop#8860
@@ -466,6 +521,41 @@ private Q_SLOTS:
         QVERIFY(!FileSystem::setModTime(link, newModTime));
         QVERIFY(!FileSystem::setModTime(FileSystem::toFilesystemPath(link), newModTime));
         QCOMPARE(FileSystem::getModTime(outside.path()), targetModTime);
+    }
+
+    void testFlushFileToDisk()
+    {
+        QTemporaryDir root;
+        const auto fileName = root.filePath(u"file"_s);
+        const auto content = QByteArrayLiteral("content");
+        {
+            QFile file{fileName};
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(content), content.size());
+        }
+
+        QString errorString;
+        QVERIFY(FileSystem::flushFileToDisk(fileName, &errorString));
+        QVERIFY(errorString.isEmpty());
+        QFile file{fileName};
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), content);
+
+        QVERIFY(!FileSystem::flushFileToDisk(root.filePath(u"missing"_s), &errorString));
+        QVERIFY(!errorString.isEmpty());
+    }
+
+    void testFlushFolderToDisk()
+    {
+        QTemporaryDir root;
+        QString errorString;
+        QVERIFY(FileSystem::flushFolderToDisk(root.path(), &errorString));
+        QVERIFY(errorString.isEmpty());
+
+#ifndef Q_OS_WIN
+        QVERIFY(!FileSystem::flushFolderToDisk(root.filePath(u"missing"_s), &errorString));
+        QVERIFY(!errorString.isEmpty());
+#endif
     }
 };
 

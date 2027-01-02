@@ -8,6 +8,7 @@
  * any purpose.
  */
 
+#include <QTimeZone>
 #include <QtTest>
 
 #include "libsync/cookiejar.h"
@@ -24,8 +25,8 @@ private Q_SLOTS:
         QTemporaryDir tmp;
         const QString nonexistingPath = tmp.filePath("someNonexistingDir/test.db");
         QNetworkCookie cookieA = QNetworkCookie("foo", "bar");
-        // tomorrow rounded
-        cookieA.setExpirationDate(QDateTime::currentDateTimeUtc().addDays(1).date().startOfDay());
+        // Tomorrow at midnight UTC, independent of the test runner's local time zone.
+        cookieA.setExpirationDate(QDateTime::currentDateTimeUtc().addDays(1).date().startOfDay(QTimeZone::utc()));
         const QList<QNetworkCookie> cookies = {cookieA, QNetworkCookie("foo2", "bar")};
         CookieJar jar;
         jar.setAllCookies(cookies);

@@ -61,10 +61,13 @@ class SocketConnect(GObject.GObject):
         if self._connectToSocketServer():
             GObject.timeout_add(5000, self._connectToSocketServer)
 
-    def reconnect(self):
+    def reconnect(self, remove_watch=True):
         self._sock.close()
         self.connected = False
-        GObject.source_remove(self._watch_id)
+        if remove_watch:
+            GObject.source_remove(self._watch_id)
+        self._watch_id = 0
+        self._remainder = b''
         GObject.timeout_add(5000, self._connectToSocketServer)
 
     def sendCommand(self, cmd):
@@ -88,7 +91,7 @@ class SocketConnect(GObject.GObject):
             try:
                 self._sock.connect(sock_file) # fails if sock_file doesn't exist
                 self.connected = True
-                self._watch_id = GObject.io_add_watch(self._sock, GObject.IO_IN, self._handle_notify)
+                self._watch_id = GObject.io_add_watch(self._sock, GObject.IO_IN | GObject.IO_HUP, self._handle_notify)
 
                 self.sendCommand('VERSION:\n')
                 self.sendCommand('GET_STRINGS:\n')
@@ -129,10 +132,20 @@ class SocketConnect(GObject.GObject):
     # Notify is the raw answer from the socket
     def _handle_notify(self, source, condition):
         # Blocking is ok since we're notified of available data
-        self._remainder += self._sock.recv(1024)
-
-        if len(self._remainder) == 0:
+        received = self._sock.recv(1024)
+        if not received:
+            # Returning False retires this watch; reconnect must not remove it again.
+            self.reconnect(remove_watch=False)
+            self.registered_paths.clear()
+            items = list(self.nautilusVFSFile_table.values())
+            for entry in items:
+                # Keep the visible item handles so REGISTER_PATH can refresh them.
+                entry['state'] = None
+                entry['skipNextUpdate'] = False
+                entry['item'].invalidate_extension_info()
             return False
+
+        self._remainder += received
 
         for line in self.get_available_responses():
             self.handle_server_response(line)

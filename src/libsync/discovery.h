@@ -107,7 +107,6 @@ public:
                                  PinState basePinState,
                                  const PathTuple &path,
                                  const SyncFileItemPtr &dirItem,
-                                 const SyncFileItemPtr &parentDirItem,
                                  QueryMode queryLocal,
                                  QObject *parent);
 
@@ -126,7 +125,6 @@ public:
     }
 
     SyncFileItemPtr _dirItem;
-    SyncFileItemPtr _dirParentItem;
 
 private:
     struct Entries
@@ -304,8 +302,9 @@ private:
     bool _isInsideEncryptedTree = false; // this directory is encrypted or is within the tree of directories with root directory encrypted
 
     FolderQuota _folderQuota;
+    bool _quotaRefreshScheduled = false;
 
-    [[nodiscard]] int64_t folderBytesAvailable(const SyncFileItemPtr &item, const FolderQuota::ServerEntry serverEntry) const;
+    void reserveUploadQuota(const SyncFileItemPtr &item);
 
 Q_SIGNALS:
     void finished();

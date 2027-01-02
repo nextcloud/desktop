@@ -1974,11 +1974,11 @@ void FolderMan::trayOverallStatus(const QList<Folder *> &folders,
 
         if (errorsSeen) {
             *status = SyncResult::Error;
-        } else if (abortOrPausedSeen) {
-            // only if all folders are paused
-            *status = SyncResult::Paused;
         } else if (runSeen) {
+            // A paused folder must not hide another folder's active sync.
             *status = SyncResult::SyncRunning;
+        } else if (abortOrPausedSeen) {
+            *status = SyncResult::Paused;
         } else if (goodSeen) {
             *status = SyncResult::Success;
         } else if (initialStateSeen) {
