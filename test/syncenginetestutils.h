@@ -454,6 +454,8 @@ public:
     QByteArray _body;
 
     QMap<QNetworkRequest::KnownHeaders, QByteArray> _additionalHeaders;
+    // compressed or chunked responses carry no Content-Length header
+    bool _sendContentLength = true;
 
     static const int defaultDelay = 10;
 };
