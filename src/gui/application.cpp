@@ -15,6 +15,7 @@
 #include "configfile.h"
 #include "connectionvalidator.h"
 #include "creds/abstractcredentials.h"
+#include "enterkeybuttonactivation.h"
 #include "folder.h"
 #include "folderman.h"
 #include "logger.h"
@@ -465,6 +466,10 @@ Application::Application(int &argc, char **argv, StartupMode startupMode)
     }
 
     setQuitOnLastWindowClosed(false);
+#ifndef Q_OS_MACOS
+    // On macOS, Return only triggers a window's default button, not the focused one.
+    installEventFilter(new EnterKeyButtonActivation(this));
+#endif
 
     // Setting up the gui class will allow tray notifications for the
     // setup that follows, like folder setup

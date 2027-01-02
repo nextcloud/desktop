@@ -76,6 +76,8 @@ set(client_SRCS
     invalidfilenamedialog.cpp
     caseclashfilenamedialog.h
     caseclashfilenamedialog.cpp
+    enterkeybuttonactivation.h
+    enterkeybuttonactivation.cpp
     callstatechecker.h
     callstatechecker.cpp
     notificationsoundplayer.h
