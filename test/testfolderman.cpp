@@ -697,6 +697,81 @@ private Q_SLOTS:
         QVERIFY(unmanagedFolder->syncPaused());
     }
 
+    void testTrayOverallStatusWithPausedFolder_data()
+    {
+        QTest::addColumn<SyncResult::Status>("firstStatus");
+        QTest::addColumn<SyncResult::Status>("otherStatus");
+        QTest::addColumn<bool>("includeError");
+        QTest::addColumn<SyncResult::Status>("expected");
+
+        QTest::newRow("running") << SyncResult::Paused << SyncResult::SyncRunning << false << SyncResult::SyncRunning;
+        QTest::newRow("preparing") << SyncResult::Paused << SyncResult::SyncPrepare << false << SyncResult::SyncRunning;
+        QTest::newRow("running while another aborts") << SyncResult::SyncAbortRequested << SyncResult::SyncRunning << false << SyncResult::SyncRunning;
+        QTest::newRow("all paused") << SyncResult::Paused << SyncResult::Paused << false << SyncResult::Paused;
+        QTest::newRow("paused and successful") << SyncResult::Paused << SyncResult::Success << false << SyncResult::Paused;
+        QTest::newRow("running with error") << SyncResult::Paused << SyncResult::SyncRunning << true << SyncResult::Error;
+    }
+
+    void testTrayOverallStatusWithPausedFolder()
+    {
+        QFETCH(SyncResult::Status, firstStatus);
+        QFETCH(SyncResult::Status, otherStatus);
+        QFETCH(bool, includeError);
+        QFETCH(SyncResult::Status, expected);
+
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        QVERIFY(ConfigFile::setConfDir(tempDir.path()));
+        FolderMan::resetInstance();
+        const auto resetFolderMan = qScopeGuard([] {
+            FolderMan::resetInstance();
+        });
+
+        const QDir dir(tempDir.path());
+        QVERIFY(dir.mkdir(u"paused"_s));
+        QVERIFY(dir.mkdir(u"other"_s));
+        QVERIFY(dir.mkdir(u"error"_s));
+
+        auto fakeQnam = std::make_unique<FakeQNAM>(FileInfo{});
+        auto account = Account::create();
+        account->setCredentials(new FakeCredentials{fakeQnam.get()});
+        account->setUrl(QUrl{u"https://example.invalid"_s});
+        const auto accountState = AccountStatePtr(new FakeAccountState(account));
+
+        const auto definitionFor = [&dir](const QString &name) {
+            FolderDefinition definition;
+            definition.localPath = dir.filePath(name);
+            definition.targetPath = u"/"_s;
+            definition.alias = name;
+            definition.journalPath = u"sync.db"_s;
+            return definition;
+        };
+
+        auto firstDefinition = definitionFor(u"paused"_s);
+        firstDefinition.paused = firstStatus == SyncResult::Paused;
+        Folder firstFolder(firstDefinition, accountState.data(), createVfsFromPlugin(Vfs::Off));
+        firstFolder.setSyncState(firstStatus);
+
+        auto otherDefinition = definitionFor(u"other"_s);
+        otherDefinition.paused = otherStatus == SyncResult::Paused;
+        Folder otherFolder(otherDefinition, accountState.data(), createVfsFromPlugin(Vfs::Off));
+        otherFolder.setSyncState(otherStatus);
+
+        Folder errorFolder(definitionFor(u"error"_s), accountState.data(), createVfsFromPlugin(Vfs::Off));
+        errorFolder.setSyncState(SyncResult::SetupError);
+
+        QList<Folder *> folders{&firstFolder, &otherFolder};
+        if (includeError) {
+            folders.append(&errorFolder);
+        }
+
+        auto status = SyncResult::Undefined;
+        bool unresolvedConflicts = false;
+        ProgressInfo *progress = nullptr;
+        FolderMan::trayOverallStatus(folders, &status, &unresolvedConflicts, &progress);
+        QCOMPARE(status, expected);
+    }
+
     void testMacFileProviderModeEnabledConfig()
     {
         QTemporaryDir dir;
