@@ -625,7 +625,8 @@ bool FileSystem::remove(const QString &fileName, QString *errorString)
     setFileReadOnly(windowsSafeFileName, false);
 #endif
     const auto deletedFileInfo = QFileInfo{windowsSafeFileName};
-    if (!deletedFileInfo.exists()) {
+    // On Windows, QFileInfo::exists() can follow a shortcut to its missing target.
+    if (!fileExists(windowsSafeFileName, deletedFileInfo)) {
         qCInfo(lcFileSystem()) << windowsSafeFileName << "has been already deleted";
         Q_ASSERT(false);
         return true;
