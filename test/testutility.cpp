@@ -8,8 +8,13 @@
  * any purpose.
  */
 
-#include <QtTest>
+#include <QProcess>
+#include <QSemaphore>
 #include <QTemporaryDir>
+#include <QtTest>
+
+#include <chrono>
+#include <cstdlib>
 
 #include "common/utility.h"
 #include "config.h"
@@ -447,6 +452,27 @@ private Q_SLOTS:
         QFETCH(QStringList, expected);
 
         QCOMPARE(OCC::Utility::expandCommandLineOptionValues(arguments), expected);
+    }
+
+    void testEndProcessAfter()
+    {
+        using namespace Qt::StringLiterals;
+        using namespace std::chrono_literals;
+
+        constexpr auto blockedProcessVariable = "NEXTCLOUD_TEST_BLOCKED_PROCESS";
+        if (qEnvironmentVariableIsSet(blockedProcessVariable)) {
+            endProcessAfter(100ms);
+            QSemaphore{}.acquire();
+        }
+
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QLatin1StringView{blockedProcessVariable}, u"1"_s);
+        QProcess blockedProcess;
+        blockedProcess.setProcessEnvironment(environment);
+        blockedProcess.start(QCoreApplication::applicationFilePath(), {QString::fromLatin1(QTest::currentTestFunction())});
+        QVERIFY2(blockedProcess.waitForFinished(), qPrintable(blockedProcess.errorString()));
+        QCOMPARE(blockedProcess.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(blockedProcess.exitCode(), EXIT_FAILURE);
     }
 };
 

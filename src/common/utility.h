@@ -7,16 +7,16 @@
 #ifndef UTILITY_H
 #define UTILITY_H
 
-
 #include "csync/ocsynclib.h"
-#include <QString>
 #include <QByteArray>
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QLoggingCategory>
 #include <QMap>
+#include <QString>
 #include <QUrl>
 #include <QUrlQuery>
+#include <chrono>
 #include <functional>
 #include <memory>
 
@@ -220,6 +220,13 @@ namespace Utility {
     OCSYNC_EXPORT QString platformName();
     // crash helper for --debug
     OCSYNC_EXPORT void crash();
+
+    /**
+     * @brief Ends the process after the given time unless it ends by itself before
+     *
+     * This works even when every other thread is blocked, so nothing is logged or cleaned up.
+     */
+    OCSYNC_EXPORT void endProcessAfter(const std::chrono::milliseconds timeLimit);
 
     // Case preserving file system underneath?
     // if this function returns true, the file system is case preserving,

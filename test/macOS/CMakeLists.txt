@@ -13,6 +13,7 @@ set_property(TARGET MacSandboxUtilityTest PROPERTY TEST_LAUNCHER "")
 
 nextcloud_add_test(CocoaInitializerMacOS)
 nextcloud_add_test(MacQuitRequest)
+nextcloud_add_test(MacApplicationQuit)
 nextcloud_add_test(FinderSyncServiceBranding)
 nextcloud_add_test(LocalNetworkPermissionMacOS)
 target_sources(LocalNetworkPermissionMacOSTest PRIVATE localnetworkpermissiontestconnection.mm)
@@ -69,6 +70,7 @@ endif()
 set_source_files_properties(
     testcocoainitializermacos.cpp
     testmacquitrequest.cpp
+    testmacapplicationquit.cpp
     testfindersyncservicebranding.cpp
     testlocalnetworkpermissionmacos.cpp
     testsparkleupdatermacos.cpp

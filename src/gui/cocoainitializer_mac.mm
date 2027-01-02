@@ -6,10 +6,12 @@
 
 #include "cocoainitializer.h"
 
+#import <AppKit/NSApplication.h>
+#import <AppKit/NSWindow.h>
+#import <CoreFoundation/CFRunLoop.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSProcessInfo.h>
 #import <Foundation/NSThread.h>
-#import <AppKit/NSApplication.h>
 
 #include "application.h"
 
@@ -97,6 +99,7 @@ class CocoaInitializer::Private {
 public:
     URLEventHandler* handler = nil;
     id<NSObject> appNapActivity = nil;
+    CFRunLoopObserverRef runLoopObserver = nullptr;
 };
 
 int CocoaInitializer::run(const std::function<int()> &mainFunction)
@@ -132,6 +135,19 @@ CocoaInitializer::CocoaInitializer() {
     d->handler = [[URLEventHandler alloc] init];
     NSApplicationLoad();
 
+    // AppKit drops a request to quit without telling the application when the open modal window or sheet does not allow
+    // it, which is the default. Qt and AppKit create some of these windows, so allow it for every window before the main
+    // run loop handles the next event.
+    d->runLoopObserver =
+        CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault, kCFRunLoopEntry | kCFRunLoopBeforeWaiting, true, 0, ^(CFRunLoopObserverRef, CFRunLoopActivity) {
+            @autoreleasepool {
+                for (NSWindow *const window in NSApp.windows) {
+                    window.preventsApplicationTerminationWhenModal = NO;
+                }
+            }
+        });
+    CFRunLoopAddObserver(CFRunLoopGetMain(), d->runLoopObserver, kCFRunLoopCommonModes);
+
     // As an LSUIElement agent we usually have no visible window, which makes macOS
     // throttle us via App Nap and lets RunningBoard suspend (and later jetsam-reap)
     // the process while it is idle in the background. Holding an NSActivityBackground
@@ -144,6 +160,8 @@ CocoaInitializer::CocoaInitializer() {
 
 CocoaInitializer::~CocoaInitializer() {
     [d->handler invalidate];
+    CFRunLoopObserverInvalidate(d->runLoopObserver);
+    CFRelease(d->runLoopObserver);
     if (d->appNapActivity) {
         [[NSProcessInfo processInfo] endActivity:d->appNapActivity];
     }
