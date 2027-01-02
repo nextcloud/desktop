@@ -2,6 +2,7 @@
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
 import Foundation
+import GRDB
 @testable import NextcloudFileProviderKit
 import NextcloudKit
 import Testing
@@ -111,6 +112,31 @@ extension DatabaseTestSuites {
             #expect(try manager.clearLock(rawServerUrl: parentUrl, rawFileName: "Report.docx") == false)
         }
 
+        @Test(arguments: [
+            ("Cafe\u{0301}", "Report.docx"),
+            ("Projects", "Re\u{0301}sume\u{0301}.docx")
+        ])
+        func updatingALockRequiresAByteExactLocation(folder: String, fileName: String) throws {
+            let serverUrl = parentUrl + "/" + folder
+            let file = DatabaseTestSuites.makeFile(ocId: "nfd", fileName: fileName, serverUrl: serverUrl)
+            try manager.insertForTesting(file, normalizedServerUrl: serverUrl, normalizedFileName: fileName)
+
+            let equivalentUrl = serverUrl.precomposedStringWithCanonicalMapping
+            let equivalentName = fileName.precomposedStringWithCanonicalMapping
+            #expect(manager.repairPersistedLogicalAddresses().repaired == 1)
+            #expect(manager.itemMetadata(account: file.account, locatedAtRemoteUrl: file.remotePath())?.ocId == file.ocId)
+            #expect(manager.itemMetadata(rawServerUrl: serverUrl, rawFileName: fileName)?.ocId == file.ocId)
+            #expect(manager.itemMetadata(rawServerUrl: equivalentUrl, rawFileName: equivalentName) == nil)
+
+            #expect(try manager.applyLock(makeLock(), rawServerUrl: equivalentUrl, rawFileName: equivalentName) == false)
+            #expect(manager.itemMetadata(ocId: file.ocId)?.lock == false)
+            try #require(try manager.applyLock(makeLock(), rawServerUrl: serverUrl, rawFileName: fileName))
+            #expect(try manager.clearLock(rawServerUrl: equivalentUrl, rawFileName: equivalentName) == false)
+            #expect(manager.itemMetadata(ocId: file.ocId)?.lock == true)
+            #expect(try manager.clearLock(rawServerUrl: serverUrl, rawFileName: fileName))
+            #expect(manager.itemMetadata(ocId: file.ocId)?.lock == false)
+        }
+
         @Test func rawLocationLookupComparesTheStoredBytesWithoutNormalization() {
             let decomposed = "Re\u{0301}sume\u{0301}.docx"
             let precomposed = decomposed.precomposedStringWithCanonicalMapping
@@ -125,6 +151,50 @@ extension DatabaseTestSuites {
             _ = seed(ocId: "gone", fileName: "Old.docx", deleted: true)
 
             #expect(manager.itemMetadata(rawServerUrl: parentUrl, rawFileName: "Old.docx")?.deleted == true)
+        }
+
+        @Test func lockLookupsSearchTheLocationIndex() throws {
+            let folderCount = 10
+            let filesPerFolder = 200
+            let otherRows = folderCount * filesPerFolder
+            let files = (0 ..< otherRows).map { index in
+                DatabaseTestSuites.makeFile(
+                    ocId: "file-\(index)",
+                    fileName: "File \(index % filesPerFolder).docx",
+                    serverUrl: parentUrl + "/Folder \(index / filesPerFolder)"
+                )
+            }
+            try #require(manager.persistPaginatedMetadata(target: nil, children: files)?.count == otherRows)
+            let target = seed()
+
+            let applying = try StatementProfiles.capture(on: { manager.writer.writeWithoutTransaction($0) }) {
+                try #require(try manager.applyLock(makeLock(), rawServerUrl: parentUrl, rawFileName: target.fileName))
+            }
+            let clearing = try StatementProfiles.capture(on: { manager.writer.writeWithoutTransaction($0) }) {
+                try #require(try manager.clearLock(rawServerUrl: parentUrl, rawFileName: target.fileName))
+            }
+            let reading = try StatementProfiles.capture(on: { try manager.writer.read($0) }) {
+                try #require(manager.itemMetadata(rawServerUrl: parentUrl, rawFileName: target.fileName)?.ocId == target.ocId)
+            }
+
+            for (operation, statements) in [
+                ("applyLock", applying),
+                ("clearLock", clearing),
+                ("itemMetadata", reading)
+            ] {
+                let lookups = statements.filter { $0.sql.hasPrefix("SELECT") && $0.sql.contains(#"FROM "itemMetadata""#) }
+                try #require(lookups.count == 1, "Expected one target lookup for \(operation)")
+                let lookup = lookups[0]
+                let plan = try manager.writer.read { db in
+                    try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + lookup.sql)
+                        .map { $0["detail"] as String }
+                        .joined(separator: " | ")
+                }
+                let report = "\(operation) took \(lookup.steps) steps, plan \(plan): \(lookup.sql)"
+                #expect(plan.contains("itemMetadata_on_location"), "\(report)")
+                #expect(!plan.contains("SCAN itemMetadata"), "\(report)")
+                #expect(lookup.steps < otherRows, "\(report)")
+            }
         }
     }
 }

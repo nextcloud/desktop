@@ -5,15 +5,14 @@
 import Foundation
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
+import NextcloudKit
 import TestInterface
 import XCTest
 
 ///
 /// Timing benchmarks for the metadata database, run only when `NCFPK_BENCHMARKS=1` is set.
 ///
-/// The benchmarks use a file-backed database and XCTest's `measure(metrics:options:)` to report timing and memory metrics.
-///
-/// Each iteration builds its own fixture outside of the measured interval.
+/// Fixture setup is excluded from the measurements. The lock benchmark reuses a warm file-backed database for each sample size.
 ///
 final class FilesDatabaseManagerBenchmarkTests: NextcloudFileProviderKitTestCase {
     static let account = Account(
@@ -140,6 +139,63 @@ final class FilesDatabaseManagerBenchmarkTests: NextcloudFileProviderKitTestCase
         }
 
         BenchmarkReport.print("PersistPaginatedMetadataColdAndWarm", items: 2 * rows.count, durations: durations)
+    }
+
+    /// Compare the same lock and unlock requests while only the number of unrelated rows grows.
+    func testBenchmarkLockLookupScaling() throws {
+        let smallRowCount = 2000
+        let largeRowCount = 20000
+        let pairsPerSample = 100
+        let folderUrl = Self.account.davFilesUrl + "/Documents"
+        let files = (0 ..< largeRowCount).map {
+            makeFile(index: $0, parentUrl: folderUrl + "/Folder-\($0 / Self.treeChildCount)", etag: "v1")
+        }
+        let targetStride = smallRowCount / pairsPerSample
+        let targets = (0 ..< pairsPerSample).map { files[$0 * targetStride] }
+        let lock = NKLock(owner: "alice", ownerEditor: "text", ownerType: .app, ownerDisplayName: "Alice", time: Date(), timeOut: nil, token: "token")
+
+        func medianDuration(in manager: FilesDatabaseManager, rowCount: Int, hit: Bool) throws -> Duration {
+            let locations = targets.map { ($0.serverUrl, hit ? $0.fileName : "missing-" + $0.fileName) }
+            var durations: [Duration] = []
+            for iteration in 0 ... Self.iterationCount {
+                var applied = 0
+                var cleared = 0
+                let duration = try ContinuousClock().measure {
+                    for (parent, name) in locations {
+                        if try manager.applyLock(lock, rawServerUrl: parent, rawFileName: name) {
+                            applied += 1
+                        }
+                        if try manager.clearLock(rawServerUrl: parent, rawFileName: name) {
+                            cleared += 1
+                        }
+                    }
+                }
+                XCTAssertEqual(applied, hit ? locations.count : 0)
+                XCTAssertEqual(cleared, hit ? locations.count : 0)
+                if iteration > 0 {
+                    durations.append(duration)
+                }
+            }
+            let name = hit ? "LockHitPairs" : "LockMissPairs"
+            BenchmarkReport.print("\(name)-\(rowCount)", items: locations.count, durations: durations)
+            return durations.sorted()[durations.count / 2]
+        }
+
+        func medians(rowCount: Int) throws -> (hit: Duration, miss: Duration) {
+            let manager = makeManager()
+            let rows = Array(files.prefix(rowCount))
+            XCTAssertEqual(manager.persistPaginatedMetadata(target: nil, children: rows)?.count, rowCount)
+            let hit = try medianDuration(in: manager, rowCount: rowCount, hit: true)
+            let miss = try medianDuration(in: manager, rowCount: rowCount, hit: false)
+            return (hit, miss)
+        }
+
+        let small = try medians(rowCount: smallRowCount)
+        let large = try medians(rowCount: largeRowCount)
+        // Allow for variation in durable writes while detecting a full scan as the table grows tenfold.
+        let maximumGrowth = 3
+        XCTAssertLessThan(large.hit, small.hit * maximumGrowth)
+        XCTAssertLessThan(large.miss, small.miss * maximumGrowth)
     }
 
     ///
