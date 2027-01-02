@@ -291,6 +291,12 @@ protected:
     void checkResettingErrors();
 
     /**
+     * Deletes the error blacklist entry of the item after a chunk was uploaded,
+     * unless it backs off a local file that keeps changing.
+     */
+    void wipeBlacklistEntryOnChunkSuccess();
+
+    /**
      * Error handling functionality that is shared between jobs.
      */
     void commonErrorHandling(AbstractNetworkJob *job);

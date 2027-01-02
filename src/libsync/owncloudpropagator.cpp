@@ -123,6 +123,9 @@ static qint64 getMaxBlacklistTime()
     return 24 * 60 * 60; // 1 day
 }
 
+/// Upper bound of the backoff for a file that keeps changing, so it is uploaded soon after it settles.
+constexpr qint64 maxLocalFileChangedBlacklistTime = std::chrono::seconds(std::chrono::hours(1)).count();
+
 /** Creates a blacklist entry, possibly taking into account an old one.
  *
  * The old entry may be invalid, then a fresh entry is created.
@@ -157,7 +160,15 @@ static SyncJournalErrorBlacklistRecord createBlacklistEntry(
 
     entry._ignoreDuration = qBound(minBlacklistTime, entry._ignoreDuration, maxBlacklistTime);
 
-    if (item._status == SyncFileItem::SoftError) {
+    if (item._localFileChangedDuringUpload) {
+        entry._errorCategory = SyncJournalErrorBlacklistRecord::LocalFileChanged;
+        if (old._errorCategory == SyncJournalErrorBlacklistRecord::LocalFileChanged) {
+            entry._ignoreDuration = qMin(entry._ignoreDuration, maxLocalFileChangedBlacklistTime);
+        } else {
+            // A file that changed once is retried right away, only one that keeps changing is backed off.
+            entry._ignoreDuration = 0;
+        }
+    } else if (item._status == SyncFileItem::SoftError) {
         // Track these errors, but don't actively suppress them.
         entry._ignoreDuration = 0;
     }
@@ -177,13 +188,11 @@ void blacklistUpdate(SyncJournalDb *journal, SyncFileItem &item)
 {
     SyncJournalErrorBlacklistRecord oldEntry = journal->errorBlacklistEntry(item._file);
 
-    bool mayBlacklist =
-        item._errorMayBeBlacklisted // explicitly flagged for blacklisting
-        || ((item._status == SyncFileItem::NormalError
-                || item._status == SyncFileItem::SoftError
-                || item._status == SyncFileItem::DetailError)
-               && item._httpErrorCode != 0 // or non-local error
-               );
+    bool mayBlacklist = item._errorMayBeBlacklisted // explicitly flagged for blacklisting
+        || item._localFileChangedDuringUpload
+        || ((item._status == SyncFileItem::NormalError || item._status == SyncFileItem::SoftError || item._status == SyncFileItem::DetailError)
+            && item._httpErrorCode != 0 // or non-local error
+        );
 
     // No new entry? Possibly remove the old one, then done.
     if (!mayBlacklist) {
@@ -1158,6 +1167,27 @@ void OwncloudPropagator::setScheduleDelayedTasks(bool active)
 void OwncloudPropagator::clearDelayedTasks()
 {
     _delayedTasks.clear();
+}
+
+void OwncloudPropagator::markLocalFileChanged(SyncFileItem &item)
+{
+    _anotherSyncNeeded = true;
+    item._localFileChangedDuringUpload = true;
+}
+
+bool OwncloudPropagator::localFileChangedDuringUpload(SyncFileItem &item, const QString &filePath, const bool uploadFinished)
+{
+    if (FileSystem::verifyFileUnchanged(filePath, item._size, item._modtime)) {
+        return false;
+    }
+
+    if (uploadFinished) {
+        _anotherSyncNeeded = true;
+        return false;
+    }
+
+    markLocalFileChanged(item);
+    return true;
 }
 
 void OwncloudPropagator::addToBulkUploadBlackList(const QString &file)
