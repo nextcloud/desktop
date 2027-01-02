@@ -13,6 +13,7 @@
 #include "testhelper.h"
 
 using namespace OCC;
+using namespace Qt::StringLiterals;
 
 namespace {
 static const QByteArray client_integration = R"(
@@ -95,6 +96,20 @@ private:
     FileActionsModel _model;
     QString _mimeType;
 
+    const QStringList allFileActions{u"Visualize data in Analytics"_s};
+    const QStringList textActions = allFileActions + QStringList{u"Summarize using AI"_s, u"Text-To-Speech using AI"_s};
+
+    void checkActions(QStringList expected) const
+    {
+        auto actual = QStringList{};
+        for (auto row = 0; row < _model.rowCount(); ++row) {
+            actual.append(_model.index(row).data(FileActionsModel::DataRole::FileActionNameRole).toString());
+        }
+        actual.sort();
+        expected.sort();
+        QCOMPARE(actual, expected);
+    }
+
 private Q_SLOTS:
 
     void initTestCase()
@@ -150,8 +165,7 @@ private Q_SLOTS:
         _model.setRemoteItemPath(_fakeFolder->localPath());
         QCOMPARE(fileChangedSpy.count(), 2);
         QCOMPARE(_model.remoteItemPath(), _fakeFolder->localPath());
-        // get file actions from capabilities
-        QCOMPARE(_model.rowCount(), 6);
+        checkActions(textActions);
     }
 
     void testFileChangedImage()
@@ -174,8 +188,7 @@ private Q_SLOTS:
         QCOMPARE(_model.localPath(), _fakeFolder->localPath() + fileName);
         QCOMPARE(_model.mimeType().name(), QStringLiteral("image/png"));
         QVERIFY(!_model.fileIcon().isEmpty());
-        // get file actions from capabilities
-        QCOMPARE(_model.rowCount(), 4);
+        checkActions(allFileActions);
     }
 
     void testFileChangedVideo()
@@ -198,8 +211,7 @@ private Q_SLOTS:
         QCOMPARE(_model.localPath(), _fakeFolder->localPath() + fileName);
         QCOMPARE(_model.mimeType().name(), QStringLiteral("video/mp4"));
         QVERIFY(!_model.fileIcon().isEmpty());
-        // get file actions from capabilities
-        QCOMPARE(_model.rowCount(), 4);
+        checkActions(allFileActions);
     }
 
     void testFileChangedPlainText()
@@ -222,8 +234,7 @@ private Q_SLOTS:
         QCOMPARE(_model.localPath(), _fakeFolder->localPath() + fileName);
         QCOMPARE(_model.mimeType().name(), QStringLiteral("text/plain"));
         QVERIFY(!_model.fileIcon().isEmpty());
-        // get file actions from capabilities
-        QCOMPARE(_model.rowCount(), 4);
+        checkActions(textActions);
     }
 
     void testFileChangedContact()
@@ -250,8 +261,7 @@ private Q_SLOTS:
         QCOMPARE(_model.mimeType().name(), QStringLiteral("text/vcard"));
 #endif
         QVERIFY(!_model.fileIcon().isEmpty());
-        // get file actions from capabilities
-        QCOMPARE(_model.rowCount(), 5);
+        checkActions(textActions + QStringList{u"Import contacts"_s});
     }
 
     void testDataRoles()
@@ -268,8 +278,7 @@ private Q_SLOTS:
         QCOMPARE(_model.fileId(), fileInfo->fileId);
         // Q_EMIT fileChanged
         _model.setLocalPath(_fakeFolder->localPath() + fileName);
-        // get file actions from capabilities
-        QCOMPARE(_model.rowCount(), 6);
+        checkActions(textActions);
         // check for data roles
         for (auto i = 0; i < _model.rowCount(); ++i) {
             const auto index = _model.index(i);
@@ -297,8 +306,7 @@ private Q_SLOTS:
         QCOMPARE(_model.fileId(), fileInfo->fileId);
         // Q_EMIT fileChanged
         _model.setLocalPath(_fakeFolder->localPath() + fileName);
-        // get file actions from capabilities
-        QCOMPARE(_model.rowCount(), 4);
+        checkActions(textActions);
         // parse request url
         for (auto i = 0; i < _model.rowCount(); ++i) {
             auto index = _model.index(i);
