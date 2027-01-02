@@ -8,7 +8,6 @@
 #include "capture.h"
 #include "captureguard.h"
 #include "cocoainitializer.h"
-#include "configfile.h"
 #include "exporter.h"
 #include "iconexport.h"
 #include "livecapture.h"
@@ -22,14 +21,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QLocale>
 #include <QLoggingCategory>
 #include <QQmlExtensionPlugin>
-#include <QQuickStyle>
-#include <QQuickWindow>
-#include <QSettings>
+#include <QStandardPaths>
 #include <QStyleHints>
-#include <QSurfaceFormat>
 #include <QTemporaryDir>
 #include <vector>
 
@@ -75,22 +70,10 @@ int main(int argc, char **argv)
             return 2;
         }
         QTemporaryDir configuration;
-        if (!configuration.isValid() || !copyEnglishConfiguration(profile->directory, configuration.path())
-            || !OCC::ConfigFile::setConfDir(configuration.path())) {
+        if (!configuration.isValid() || !copyEnglishConfiguration(profile->directory, configuration.path()) || !prepareEnvironment(configuration.path())) {
             qCritical() << "Cannot prepare the English capture profile";
             return 1;
         }
-        QSettings::setDefaultFormat(QSettings::IniFormat);
-        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, configuration.path());
-        QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, configuration.path());
-        qputenv("QML_DISABLE_DISK_CACHE", "1");
-        qputenv("QT_SHADER_CACHE_PATH", configuration.path().toUtf8());
-        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
-        auto surfaceFormat = QSurfaceFormat::defaultFormat();
-        surfaceFormat.setOption(QSurfaceFormat::ResetNotification);
-        QSurfaceFormat::setDefaultFormat(surfaceFormat);
-        QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
-        QQuickStyle::setStyle(QStringLiteral("macOS"));
         auto executable = QFile::encodeName(normalizedArguments.first());
         auto confdirOption = QByteArrayLiteral("--confdir");
         auto profilePath = QFile::encodeName(configuration.path());
@@ -126,6 +109,7 @@ int main(int argc, char **argv)
         qCCritical(lcDocAssets) << "Cannot create temporary capture configuration";
         return 1;
     }
+    QStandardPaths::setTestModeEnabled(true);
     QApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("NextcloudDocAssets"));
     app.setApplicationName(QStringLiteral("DocAssetsCapture"));

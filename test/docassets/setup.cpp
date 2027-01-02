@@ -16,7 +16,6 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSettings>
-#include <QStandardPaths>
 #include <QSurfaceFormat>
 
 namespace OCC::DocAssets
@@ -52,7 +51,6 @@ bool prepareEnvironment(const QString &configurationDirectory)
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, configurationDirectory);
     QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, configurationDirectory);
-    QStandardPaths::setTestModeEnabled(true);
     qputenv("QML_DISABLE_DISK_CACHE", "1");
     qputenv("QT_SHADER_CACHE_PATH", configurationDirectory.toUtf8());
     QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));

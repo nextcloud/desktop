@@ -26,6 +26,7 @@
 #include <QProcessEnvironment>
 #include <QSet>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -272,6 +273,7 @@ int main(int argc, char **argv)
     if (!configuration.isValid() || !prepareEnvironment(configuration.path())) {
         return 1;
     }
+    QStandardPaths::setTestModeEnabled(true);
     QApplication application(argc, argv);
     application.setOrganizationName(QStringLiteral("NextcloudDocAssetsTest"));
     application.setApplicationName(QStringLiteral("DocAssetsCaptureTest"));
