@@ -11,10 +11,7 @@
 
 namespace OCC::DocAssets
 {
-inline const auto scenarioId = QStringLiteral("wizard-server");
-inline const auto screenshotFilename = QStringLiteral("wizard-server.png");
 inline const auto windowSource = QUrl(QStringLiteral("qrc:/qml/src/gui/wizard/qml/AccountWizardWindow.qml"));
-inline const auto fixtureServer = QStringLiteral("https://cloud.example.com");
 inline constexpr auto captureTimeoutMs = 15000;
 inline constexpr auto workerStartupTimeoutMs = 10000;
 inline constexpr auto captureSkippedExitCode = 77;

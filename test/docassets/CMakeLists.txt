@@ -13,7 +13,7 @@ add_library(docAssetsSupport STATIC
     setup.cpp setup.h
     accountwizardcontrollertestaccess.h
     catalogue.cpp catalogue.h
-    capturescene.cpp capturescene.h
+    capturescene.h
     exporter.cpp exporter.h
     iconexport.cpp iconexport.h
     livecapture.cpp livecapture.h

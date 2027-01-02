@@ -9,6 +9,6 @@
 
 namespace OCC::DocAssets
 {
-bool captureScenario(const QString &scenario, const QString &stagingDirectory, int timeoutMs, QString *error, const QUrl &sourceOverride = {});
+bool captureScenario(const QString &scenario, const QString &stagingDirectory, int timeoutMs, QString *error);
 void recordQmlWarnings(const QList<QQmlError> &messages, QString *error);
 }

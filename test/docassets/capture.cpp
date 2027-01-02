@@ -22,7 +22,6 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTimer>
-#include <QWidget>
 #include <memory>
 
 namespace OCC::DocAssets
@@ -92,7 +91,7 @@ void recordQmlWarnings(const QList<QQmlError> &messages, QString *error)
     }
 }
 
-bool captureScenario(const QString &scenario, const QString &stagingDirectory, int timeoutMs, QString *error, const QUrl &sourceOverride)
+bool captureScenario(const QString &scenario, const QString &stagingDirectory, int timeoutMs, QString *error)
 {
     error->clear();
     const auto filename = captureFilename(scenario);
@@ -124,42 +123,27 @@ bool captureScenario(const QString &scenario, const QString &stagingDirectory, i
     QObject::connect(&engine, &QQmlEngine::warnings, &engine, [&](const QList<QQmlError> &warnings) {
         recordQmlWarnings(warnings, error);
     });
-    std::unique_ptr<QObject> root;
-    QQuickWindow *window = nullptr;
-    if (!scene.widget) {
-        QQmlComponent component(&engine);
-        if (!sourceOverride.isEmpty()) {
-            component.loadUrl(sourceOverride);
-        } else if (!scene.module.isEmpty()) {
-            component.loadFromModule(scene.module, scene.type);
-        } else {
-            component.loadUrl(scene.source);
-        }
-        root.reset(component.createWithInitialProperties(scene.properties));
-        window = qobject_cast<QQuickWindow *>(root.get());
-        if (!window || component.isError()) {
-            *error = QStringLiteral("Could not create production window: %1").arg(component.errorString());
-            return false;
-        }
+    QQmlComponent component(&engine, windowSource);
+    const auto root = std::unique_ptr<QObject>(component.createWithInitialProperties(scene.properties));
+    auto *window = qobject_cast<QQuickWindow *>(root.get());
+    if (!window || component.isError()) {
+        using namespace Qt::StringLiterals;
+        *error = u"Could not create production window: %1"_s.arg(component.errorString());
+        return false;
     }
     QEventLoop loop;
     auto renderedFrames = 0;
     auto readyFrame = -1;
-    auto stableWidgetTicks = 0;
     auto captured = false;
     auto activated = false;
     auto readySize = QSize{};
     QQuickWindow *target = nullptr;
     QMetaObject::Connection frameConnection;
-    if (window) {
-        window->setIcon(Theme::instance()->applicationIcon());
-        window->show();
-        window->raise();
-        window->requestActivate();
-        styleNativeTitleBar(window, true);
-    } else {
-        scene.widget->show();
-    }
+    window->setIcon(Theme::instance()->applicationIcon());
+    window->show();
+    window->raise();
+    window->requestActivate();
+    styleNativeTitleBar(window, true);
     QTimer deadline;
     deadline.setSingleShot(true);
     QObject::connect(&deadline, &QTimer::timeout, &loop, [&] {
@@ -169,7 +153,7 @@ bool captureScenario(const QString &scenario, const QString &stagingDirectory, i
     deadline.start(qMax(0, timeoutMs));
     QTimer readiness;
     QObject::connect(&readiness, &QTimer::timeout, &loop, [&] {
-        if ((window && !window->isVisible()) || (scene.widget && !scene.widget->isVisible())) {
+        if (!window->isVisible()) {
             *error = QStringLiteral("Capture cancelled");
             loop.quit();
             return;
@@ -187,24 +171,8 @@ bool captureScenario(const QString &scenario, const QString &stagingDirectory, i
             return;
         }
         if (!activated) {
-            activated = scene.activate(window, error);
-            return;
-        }
-        if (!scene.settled(window, error)) {
-            readyFrame = -1;
-            return;
-        }
-        if (scene.widget) {
-            const auto size = scene.widget->size();
-            if (size != readySize) {
-                readySize = size;
-                stableWidgetTicks = 0;
-            }
-            if (++stableWidgetTicks < requiredRenderedFrames) {
-                return;
-            }
-            captured = saveImage(scene.widget->grab().toImage(), QDir(stagingDirectory).filePath(filename), error);
-            loop.quit();
+            scene.activate();
+            activated = true;
             return;
         }
         auto *nextTarget = scene.expectsPopup ? popupWindow(window) : window;

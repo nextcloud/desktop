@@ -6,9 +6,7 @@
 #include "wizardfixtures.h"
 #include "accountwizardcontrollertestaccess.h"
 #include "capturescene.h"
-#include "catalogue.h"
 #include "configfile.h"
-#include <QQuickWindow>
 
 namespace OCC::DocAssets
 {
@@ -24,12 +22,10 @@ bool prepareWizard(CaptureScene &scene, const QString &scenario, QString *error)
     auto step = AccountWizardController::ServerStep;
     if (scenario == QStringLiteral("wizard-browser-auth")) {
         step = AccountWizardController::BrowserAuthStep;
-
     } else if (scenario.startsWith(QStringLiteral("wizard-sync-")) || scenario == QStringLiteral("wizard-advanced-options")) {
         step = AccountWizardController::SyncOptionsStep;
     }
     AccountWizardControllerTestAccess::prepare(*controller, step);
-    scene.source = windowSource;
     scene.properties.insert(QStringLiteral("controller"), QVariant::fromValue<QObject *>(controller));
     scene.ready = [controller, step](QString *failure) {
         if (AccountWizardControllerTestAccess::hasLiveServices(*controller) || controller->currentStep() != step || controller->busy()) {
@@ -40,7 +36,7 @@ bool prepareWizard(CaptureScene &scene, const QString &scenario, QString *error)
     };
     scene.expectsPopup = scenario == QStringLiteral("wizard-advanced-options") || scenario == QStringLiteral("wizard-proxy-settings")
         || scenario == QStringLiteral("wizard-client-certificate") || scenario == QStringLiteral("wizard-secure-connection");
-    scene.activate = [controller, scenario](QQuickWindow *, QString *) {
+    scene.activate = [controller, scenario]() {
         if (scenario == QStringLiteral("wizard-advanced-options")) {
             controller->openAdvancedOptions();
         } else if (scenario == QStringLiteral("wizard-proxy-settings")) {
@@ -50,7 +46,6 @@ bool prepareWizard(CaptureScene &scene, const QString &scenario, QString *error)
         } else if (scenario == QStringLiteral("wizard-secure-connection")) {
             Q_EMIT controller->secureConnectionFailed(QStringLiteral("cloud.example.com"), true);
         }
-        return true;
     };
     return true;
 }
