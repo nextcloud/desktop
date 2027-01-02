@@ -322,37 +322,9 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
 
         userInfoDict["displayKeepDownloaded"] = !metadata.keepDownloaded
         userInfoDict["displayAllowAutoEvicting"] = metadata.keepDownloaded
-        // "Remove download" is split into two actions that share the same evict
-        // handler but carry different, statically-declared labels (#10085):
-        //
-        // - `displayEvict` → "Remove download", for a *file* whose own payload is
-        //   materialized. Files carry that state in `downloaded`.
-        // - `displayEvictDescendants` → "Remove downloaded items", for a *folder*
-        //   (including the root) that holds at least one *evictable* descendant
-        //   file: downloaded, not pinned via "Always keep downloaded" (an
-        //   individually-pinned descendant is not removable and can't be evicted —
-        //   -2008 NonEvictable, #9891). Folders never get `downloaded == true`
-        //   during sync, and the file label would misdescribe a folder. Sub-folders
-        //   alone do not count; unlike the sticky `visitedDirectory`, this clears
-        //   itself after eviction because it tracks descendants' `downloaded` flags,
-        //   which the materialized-set observer resets.
-        //
-        // Both are restricted to non-pinned items so the action only appears once
-        // the framework has refreshed `contentPolicy` to `.inherited`. This field
-        // and `contentPolicy` are read from the same `Item` returned by
-        // `item(for:)`, so they always agree — preventing the -2008 NonEvictable
-        // race that would otherwise occur if we tried to evict while
-        // `requestModification`'s unpin signal was still queued (#9891). Pinning a
-        // folder recursively sets `keepDownloaded` on the folder itself, so the
-        // same guard keeps the folder action hidden until the two-step unpin flow.
-        let notPinned = !metadata.keepDownloaded
-        if metadata.directory {
-            userInfoDict["displayEvict"] = false
-            userInfoDict["displayEvictDescendants"] = dbManager.hasEvictableDescendantFile(directoryMetadata: metadata) && notPinned
-        } else {
-            userInfoDict["displayEvict"] = metadata.downloaded && notPinned && !metadata.isPendingConflictCopy
-            userInfoDict["displayEvictDescendants"] = false
-        }
+        // A pinned folder cannot be evicted until its content policy changes (#9891).
+        userInfoDict["displayEvictDescendants"] = metadata.directory && !metadata.keepDownloaded
+            && dbManager.hasEvictableDescendantFile(directoryMetadata: metadata)
 
         // Gate the "Open in browser" context menu action on items that have a
         // server-side counterpart whose private link the main app can resolve.

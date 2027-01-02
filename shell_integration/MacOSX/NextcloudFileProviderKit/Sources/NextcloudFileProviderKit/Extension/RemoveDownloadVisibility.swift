@@ -6,9 +6,9 @@
 ///
 /// Refresh the framework's cached snapshot of every ancestor container of the
 /// given files — up to and including the root container — so their "Remove
-/// download" (`displayEvict`) visibility updates on the whole path (#10085).
+/// downloaded items" (`displayEvictDescendants`) visibility updates on the whole path (#10085).
 ///
-/// A container's `displayEvict` depends on whether it holds a materialized
+/// A container's `displayEvictDescendants` depends on whether it holds a materialized
 /// descendant file, which lives outside the container's own etag, so the
 /// framework must be nudged with `requestModification(of: [.lastUsedDate], …)`
 /// to re-pull the item; the container's `metadataVersion` folds in the same

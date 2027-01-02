@@ -169,7 +169,7 @@ public extension FilesDatabaseManager {
     /// The identifiers of every ancestor container of each given **file**, up to
     /// and including the root container.
     ///
-    /// A folder's `displayEvict` ("Remove download") visibility depends on whether
+    /// A folder's `displayEvictDescendants` ("Remove downloaded items") visibility depends on whether
     /// it holds a materialized descendant file, so when a file materializes or is
     /// evicted the framework's cached snapshot of each container on the path to
     /// the root must be refreshed (#10085). The root container is included so its
@@ -177,7 +177,7 @@ public extension FilesDatabaseManager {
     /// symmetric with pinning the whole file provider "Always keep downloaded".
     /// This returns the set to nudge; the framework signaling is the extension's
     /// job. Non-file ocIds are ignored — only a file's materialization state feeds
-    /// an ancestor's `displayEvict`.
+    /// an ancestor's `displayEvictDescendants`.
     ///
     /// The trash container is excluded: trashed items are not subject to
     /// on-demand eviction. `parentItemIdentifierFromMetadata` maps the account
