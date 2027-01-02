@@ -516,10 +516,15 @@ private Q_SLOTS:
         QVERIFY(fillBenchmarkJournal(journal));
 
         JournalNameCollector collector({&journal}, std::chrono::milliseconds::zero());
-        QVERIFY(runCollector(collector));
+        QSignalSpy finished(&collector, &JournalNameCollector::finished);
+        collector.start();
+        QCoreApplication::processEvents();
+        QVERIFY(!collector.names().isEmpty());
+        QVERIFY(collector.names().size() < expectedNameCount);
+        QVERIFY(finished.isEmpty());
 
+        QVERIFY(finished.wait(collectorTimeoutMilliseconds));
         QVERIFY(collector.isComplete());
-        QVERIFY(collector.sliceCount() > 1);
         QCOMPARE(static_cast<int>(collector.names().size()), expectedNameCount);
     }
 

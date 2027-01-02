@@ -49,8 +49,6 @@ public:
     /** False when a journal was deleted or could not be read, so the names are incomplete. */
     [[nodiscard]] bool isComplete() const;
 
-    [[nodiscard]] qsizetype sliceCount() const;
-
 Q_SIGNALS:
     void finished();
 
@@ -65,7 +63,6 @@ private:
     std::deque<QByteArray> _pendingDirectories; // paths relative to the sync root, of the current journal
     QList<DebugArchiveAnonymizer::JournalName> _names;
     bool _isComplete = true;
-    qsizetype _sliceCount = 0;
 };
 
 } // namespace OCC

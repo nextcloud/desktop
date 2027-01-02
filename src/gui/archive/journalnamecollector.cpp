@@ -36,15 +36,8 @@ bool JournalNameCollector::isComplete() const
     return _isComplete;
 }
 
-qsizetype JournalNameCollector::sliceCount() const
-{
-    return _sliceCount;
-}
-
 void JournalNameCollector::readSlice()
 {
-    ++_sliceCount;
-
     QElapsedTimer sliceTimer;
     sliceTimer.start();
     do {
