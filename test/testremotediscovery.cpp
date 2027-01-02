@@ -92,7 +92,9 @@ struct DirectoryListing {
 DirectoryListing listDirectory(FakeFolder &fakeFolder, const QString &path, bool paginationEnabled)
 {
     DirectoryListing listing;
+    QObject owner;
     auto job = new LsColJob(fakeFolder.account(), path);
+    job->setParent(&owner);
     job->setProperties(LsColJob::defaultProperties(LsColJob::FolderType::ChildFolder, fakeFolder.account()));
     job->setPaginationEnabled(paginationEnabled);
     QObject::connect(job, &LsColJob::directoryListingIterated, job, [&listing](const QString &name, const QMap<QString, QString> &properties) {
@@ -113,8 +115,8 @@ DirectoryListing listDirectory(FakeFolder &fakeFolder, const QString &path, bool
     });
     QSignalSpy destroyedSpy(job, &QObject::destroyed);
     job->start();
-    if (!destroyedSpy.wait(listingTimeout)) {
-        qWarning() << "listing of" << path << "did not finish";
+    if (destroyedSpy.isEmpty() && !destroyedSpy.wait(listingTimeout)) {
+        QTest::qFail("Directory listing timed out", __FILE__, __LINE__);
     }
     return listing;
 }
