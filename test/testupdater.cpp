@@ -209,8 +209,10 @@ private Q_SLOTS:
         QVERIFY(updateInfoUrl.isValid());
 
         NSISUpdater updater(updateInfoUrl);
+        auto ranOnGuiThread = true;
         QStringList checkedInstallers;
         updater.setInstallerSignatureReader([&](const QString &installerPath) {
+            ranOnGuiThread = QThread::currentThread() == qApp->thread();
             checkedInstallers.append(installerPath);
             return InstallerSignature{status, signerName};
         });
@@ -219,6 +221,7 @@ private Q_SLOTS:
         updater.checkForUpdate();
         QTRY_VERIFY(updater.downloadState() == OCUpdater::DownloadComplete || updater.downloadState() == OCUpdater::DownloadFailed);
 
+        QVERIFY(!ranOnGuiThread);
         QCOMPARE(checkedInstallers.size(), 1);
         QCOMPARE(QDir::fromNativeSeparators(checkedInstallers.first()), QDir::fromNativeSeparators(downloadedInstaller));
         QCOMPARE(updater.downloadState(), accepted ? OCUpdater::DownloadComplete : OCUpdater::DownloadFailed);
@@ -363,16 +366,20 @@ private Q_SLOTS:
         }
 
         NSISUpdater updater(QUrl("http://localhost:1/updateinfo.xml"_L1));
+        auto ranOnGuiThread = true;
         QStringList checkedInstallers;
         updater.setInstallerSignatureReader([&](const QString &installerPath) {
+            ranOnGuiThread = QThread::currentThread() == qApp->thread();
             checkedInstallers.append(installerPath);
             return InstallerSignature{InstallerSignature::Status::Trusted, u"Example Corp"_s};
         });
 
         updater.slotStartInstaller();
+        updater.slotStartInstaller();
 
+        QTRY_COMPARE(updater.downloadState(), OCUpdater::DownloadFailed);
+        QVERIFY(!ranOnGuiThread);
         QCOMPARE(checkedInstallers, QStringList{installer});
-        QCOMPARE(updater.downloadState(), OCUpdater::DownloadFailed);
         QVERIFY(!QFileInfo::exists(installer));
         const QSettings settings(cfg.configFile(), QSettings::IniFormat);
         QVERIFY(!settings.value("Updater/autoUpdateAttempted"_L1, false).toBool());
