@@ -152,7 +152,7 @@ void ProcessDirectoryJob::process()
         return;
     }
 
-    for (auto &e : _localNormalQueryEntries) {
+    for (const auto &e : std::as_const(_localNormalQueryEntries)) {
         entries[e.name].localEntry = e;
     }
     if (isVfsWithSuffix()) {
@@ -161,7 +161,7 @@ void ProcessDirectoryJob::process()
         // other data about the suffixed file.
         // This is done in a second path in order to not depend on the order of
         // _localNormalQueryEntries.
-        for (auto &e : _localNormalQueryEntries) {
+        for (const auto &e : std::as_const(_localNormalQueryEntries)) {
             if (!e.isVirtualFile && !(e.type == ItemTypeSkipError && hasVirtualFileSuffix(e.name))) {
                 continue;
             }
@@ -186,7 +186,6 @@ void ProcessDirectoryJob::process()
             }
         }
     }
-    _localNormalQueryEntries.clear();
 
     //
     // Iterate over entries and process them
@@ -269,6 +268,7 @@ void ProcessDirectoryJob::process()
 
         processFile(std::move(path), e.localEntry, e.serverEntry, e.dbEntry);
     }
+    _localNormalQueryEntries.clear();
     _discoveryData->_listExclusiveFiles.clear();
     QTimer::singleShot(0, _discoveryData, &DiscoveryPhase::scheduleMoreJobs);
 }
@@ -1366,7 +1366,8 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         processFileFinalize(item, path, recurse, recurseQueryLocal, recurseQueryServer);
     };
 
-    if (localEntry.type == ItemTypeSkipError) {
+    if (const auto missingFromListing = _queryLocal == NormalQuery && !localEntry.isValid() && !noServerEntry && !serverModified;
+        localEntry.type == ItemTypeSkipError || (missingFromListing && !isLocalRemovalConfirmed(path._local))) {
         _childIgnored = true;
         item->_instruction = CSYNC_INSTRUCTION_IGNORE;
         item->_status = SyncFileItem::SoftError;
@@ -2570,7 +2571,20 @@ void ProcessDirectoryJob::startAsyncLocalQuery()
         _discoveryData->_currentlyActiveJobs--;
         _pendingAsyncJobs--;
 
+        if (_pendingAsyncJobs > 0) {
+            // Encrypted metadata can still arrive after the listing ends.
+            _serverJob->disconnect(this);
+            _serverJob->abort();
+            --_discoveryData->_currentlyActiveJobs;
+            --_pendingAsyncJobs;
+        } else if (!_serverQueryDone) {
+            return; // The server query already failed and finished this job.
+        }
+
         if (_dirItem) {
+            if (_queryServer == NormalQuery) {
+                _discoveryData->_skippedRemoteFolders.append(_currentFolder._original);
+            }
             _dirItem->_instruction = CSYNC_INSTRUCTION_IGNORE;
             _dirItem->_errorString = msg;
             Q_EMIT this->finished();
@@ -2596,6 +2610,23 @@ void ProcessDirectoryJob::startAsyncLocalQuery()
     pool->start(localJob); // QThreadPool takes ownership
 }
 
+bool ProcessDirectoryJob::isLocalRemovalConfirmed(const QString &relativePath)
+{
+    auto current = csync_file_stat_t{};
+    if (csync_vio_local_stat(_discoveryData->_localDir + relativePath, &current, false) != 0) {
+        return current.error_status == CSYNC_STATUS_NOT_FOUND;
+    }
+
+    // Index the listing once, only when an unlisted name still resolves. The new
+    // spelling may already be journaled if its upload succeeded before a failed delete.
+    const auto listed = std::exchange(_localNormalQueryEntries, {});
+    for (const auto &entry : listed) {
+        if (entry.inode && !entry.isSymLink && entry.type != ItemTypeSkipError) {
+            _localRenameCandidates.insert({entry.inode, entry.name.toCaseFolded()});
+        }
+    }
+    return _localRenameCandidates.contains({current.inode, QFileInfo(relativePath).fileName().toCaseFolded()});
+}
 
 bool ProcessDirectoryJob::isVfsWithSuffix() const
 {

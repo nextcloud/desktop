@@ -131,9 +131,11 @@ static int _csync_vio_local_stat_mb(const mbchar_t *wuri, csync_file_stat_t *buf
     csync_stat_t sb;
 
     if (_tstat(wuri, &sb) < 0) {
+        buf->error_status = (errno == ENOENT || errno == ENOTDIR) ? CSYNC_STATUS_NOT_FOUND : CSYNC_STATUS_INDIVIDUAL_STAT_FAILED;
         return -1;
     }
 
+    buf->error_status = CSYNC_STATUS_OK;
     switch (sb.st_mode & S_IFMT) {
     case S_IFDIR:
       buf->type = ItemTypeDirectory;

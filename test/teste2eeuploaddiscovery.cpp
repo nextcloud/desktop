@@ -58,6 +58,39 @@ private Q_SLOTS:
         _folder.reset();
     }
 
+    void testAbortStopsNestedMetadataFetch()
+    {
+        auto &remote = _folder->remoteModifier();
+        remote.mkdir(u"Docs"_s);
+        remote.setE2EE(u"Docs"_s, true);
+        remote.mkdir(u"Docs/sub"_s);
+        auto metadataRequests = 0;
+        auto aborted = false;
+        _folder->setServerOverride([&](auto op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (request.url().path().contains(u"/meta-data/"_s)) {
+                ++metadataRequests;
+                if (metadataRequests == 1) {
+                    // The subfolder reports encryption only when listed itself.
+                    remote.setE2EE(u"Docs/sub"_s, true);
+                    return new FakeErrorReply(op, request, _folder->networkAccessManager(), 404);
+                }
+                return new FakeJsonReply(op, request, _folder->networkAccessManager(), 200);
+            }
+            if (metadataRequests == 2 && getFilePathFromUrl(request.url()) == u"Docs"_s) {
+                // Abort while the nested folder is looking up its encrypted root.
+                aborted = true;
+                _folder->syncEngine().abort();
+            }
+            return nullptr;
+        });
+
+        QVERIFY(!_folder->syncOnce());
+        QVERIFY(aborted);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        QCOMPARE(metadataRequests, 2);
+    }
+
     void testUploadUnlockSchedulesDiscovery_data()
     {
         QTest::addColumn<int>("unlockStatus");

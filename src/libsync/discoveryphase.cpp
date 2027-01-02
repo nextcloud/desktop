@@ -354,21 +354,14 @@ void DiscoverySingleLocalDirectoryJob::run() {
 
     auto dh = csync_vio_local_opendir(localPath);
     if (!dh) {
-        qCInfo(lcDiscovery) << "Error while opening directory" << (localPath) << errno;
-        QString errorString = tr("Error while opening directory %1").arg(localPath);
-        if (errno == EACCES) {
-            errorString = tr("Directory not accessible on client, permission denied");
-            Q_EMIT finishedNonFatalError(errorString);
-            return;
-        } else if (errno == ENOENT) {
-            errorString = tr("Directory not found: %1").arg(localPath);
-        } else if (errno == ENOTDIR) {
-            // Not a directory..
-            // Just consider it is empty
-            Q_EMIT finished(QVector<LocalInfo>{});
-            return;
+        const auto error = errno;
+        qCInfo(lcDiscovery) << "Error while opening directory" << localPath << error;
+        const auto openError = tr("Error while opening directory %1").arg(localPath);
+        if (error == EACCES || error == ENOTDIR) {
+            Q_EMIT finishedNonFatalError(error == EACCES ? tr("Directory not accessible on client, permission denied") : openError);
+        } else {
+            Q_EMIT finishedFatalError(error == ENOENT ? tr("Directory not found: %1").arg(localPath) : openError);
         }
-        Q_EMIT finishedFatalError(errorString);
         return;
     }
 
@@ -474,8 +467,10 @@ void DiscoverySingleDirectoryJob::start()
 
 void DiscoverySingleDirectoryJob::abort()
 {
-    if (_lsColJob && _lsColJob->reply()) {
-        _lsColJob->reply()->abort();
+    if (const auto reply = _lsColJob ? _lsColJob->reply() : nullptr) {
+        reply->disconnect(_lsColJob);
+        _lsColJob->deleteLater();
+        reply->abort();
     }
 }
 
@@ -700,14 +695,9 @@ void DiscoverySingleDirectoryJob::metadataReceived(const QJsonDocument &json, in
     const auto folderType = _topLevelE2eeFolderPaths.contains(_subPath) ? FolderMetadata::FolderType::Root : FolderMetadata::FolderType::Nested;
     Q_ASSERT((folderType == FolderMetadata::FolderType::Root) == (rootEncryptedFolderInfo.path == QStringLiteral("/")));
 
-    const auto e2EeFolderMetadata = new FolderMetadata(_account,
-                                                       _remoteRootFolderPath,
-                                                       jsonMetadata,
-                                                       rootEncryptedFolderInfo,
-                                                       job->signature(),
-                                                       folderType);
+    const auto e2EeFolderMetadata = new FolderMetadata(_account, _remoteRootFolderPath, jsonMetadata, rootEncryptedFolderInfo, job->signature(), folderType);
+    e2EeFolderMetadata->setParent(this);
     connect(e2EeFolderMetadata, &FolderMetadata::setupComplete, this, [this, e2EeFolderMetadata] {
-        e2EeFolderMetadata->deleteLater();
         if (!e2EeFolderMetadata->isValid()) {
             Q_EMIT finished(HttpError{0, tr("Encrypted metadata setup error!")});
             deleteLater();
