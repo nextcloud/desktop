@@ -139,6 +139,16 @@ QNetworkAccessManager *HttpCredentials::createQNAM() const
     return qnam;
 }
 
+QSslCertificate HttpCredentials::clientSslCertificate() const
+{
+    return _clientSslCertificate;
+}
+
+QSslKey HttpCredentials::clientSslKey() const
+{
+    return _clientSslKey;
+}
+
 bool HttpCredentials::ready() const
 {
     return _ready;

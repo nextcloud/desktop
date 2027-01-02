@@ -30,9 +30,9 @@ extension FileProviderExtension: ClientCommunicationProtocol {
         completionHandler(domain.identifier.rawValue, nil)
     }
 
-    public func configureAccount(withUser user: String, userId: String, serverUrl: String, password: String, userAgent: String) {
+    public func configureAccount(withUser user: String, userId: String, serverUrl: String, password: String, clientCertificate: String, clientKey: String, userAgent: String) {
         logger.info("Received account to configure.")
-        setupDomainAccount(user: user, userId: userId, serverUrl: serverUrl, password: password, userAgent: userAgent)
+        setupDomainAccount(user: user, userId: userId, serverUrl: serverUrl, password: password, clientCertificate: clientCertificate, clientKey: clientKey, userAgent: userAgent)
     }
 
     public func removeAccountConfig() {

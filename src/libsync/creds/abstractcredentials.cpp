@@ -10,6 +10,9 @@
 #include <QString>
 #include <QCoreApplication>
 
+#include <QSslCertificate>
+#include <QSslKey>
+
 #include "common/asserts.h"
 
 namespace OCC {
@@ -22,6 +25,16 @@ void AbstractCredentials::setAccount(Account *account)
 {
     ENFORCE(!_account, "should only setAccount once");
     _account = account;
+}
+
+QSslCertificate AbstractCredentials::clientSslCertificate() const
+{
+    return QSslCertificate();
+}
+
+QSslKey AbstractCredentials::clientSslKey() const
+{
+    return QSslKey();
 }
 
 QString AbstractCredentials::keychainKey(const QString &url, const QString &user, const QString &accountId, const QString &appName)

@@ -171,6 +171,7 @@ struct AccountSetupCredentialTests {
         #expect(session.password == expectedPassword)
         #expect(provider.keychain.getPassword(for: expectedLogin) == expectedPassword)
         #expect(provider.config.user == expectedLogin)
+        #expect(remote.nkCommonInstance.delegate is ClientCertificateAuthenticator)
         #expect(provider.ncAccount?.ncKitAccount == account.ncKitAccount)
         #expect(provider.dbManager?.workingSetPendingUploads()?.map(\.ocId) == [edit.ocId])
         #expect(provider.dbManager?.pendingCreateUpload(itemIdentifier: create.itemIdentifier)?.attemptIdentifier == create.attemptIdentifier)

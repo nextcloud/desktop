@@ -178,6 +178,10 @@ void FileProviderXPC::authenticateFileProviderDomain(const QString &fileProvider
     NSString *const serverUrl = FileProviderXPCUtils::urlForFileProviderXPC(account->fileProviderServerUrl()).toNSString();
     NSString *const password = credentials->password().toNSString();
     NSString *const passwordDescription = password.length > 0 ? @"SOME PASSWORD" : @"EMPTY PASSWORD";
+    NSString *const clientCertificate = QString::fromUtf8(credentials->clientSslCertificate().toPem()).toNSString();
+    NSString *const clientCertificateDescription = clientCertificate.length > 0 ? @"SOME CLIENT CERTIFICATE" : @"NO CLIENT CERTIFICATE";
+    NSString *const clientKey = QString::fromUtf8(credentials->clientSslKey().toPem()).toNSString();
+    NSString *const clientKeyDescription = clientKey.length > 0 ? @"SOME CLIENT KEY" : @"NO CLIENT KEY";
     NSString *const userAgent = QString::fromUtf8(Utility::userAgentString()).toNSString();
 
     const auto clientCommConnection = _clientCommConnections.value(fileProviderDomainIdentifier);
@@ -190,12 +194,16 @@ void FileProviderXPC::authenticateFileProviderDomain(const QString &fileProvider
                               << "on"
                               << serverUrl
                               << "with"
-                              << passwordDescription;
+                              << passwordDescription
+                              << clientCertificateDescription
+                              << clientKeyDescription;
 
     [clientCommService configureAccountWithUser:user
                                          userId:userId
                                       serverUrl:serverUrl
                                        password:password
+                              clientCertificate:clientCertificate
+                                      clientKey:clientKey
                                       userAgent:userAgent];
 }
 
