@@ -217,7 +217,8 @@ extension Enumerator {
 
     ///
     /// Convert updated items, report the deletions and the updates, finish the batch, then acknowledge it.
-    /// If an update has a missing parent, recover the parent and retry once.
+    /// If an update has a missing parent, recover the parent and retry. Each parent is recovered at most once.
+    /// Updates below a parent which the server does not have are left out, so they do not block the rest of the batch.
     ///
     /// A buffered snapshot which differs from the stored state of a row the system holds a state of is left
     /// out, so newer state is not overwritten, and so is a deletion whose row is live again. Batches are not
@@ -234,7 +235,7 @@ extension Enumerator {
         account: Account,
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager,
-        handleInvalidParent: Bool = true
+        attemptedParentUrls: Set<String> = []
     ) {
         Task { [updated, deleted] in
             do {
@@ -278,7 +279,8 @@ extension Enumerator {
                     }
                 }
             } catch let error as NSError { // This error can only mean a missing parent item identifier
-                guard handleInvalidParent else {
+                let parentURLKey = FilesDatabaseManager.ErrorUserInfoKey.missingParentServerUrlAndFileName.rawValue
+                guard let parentUrl = error.userInfo[parentURLKey] as? String, !attemptedParentUrls.contains(parentUrl) else {
                     logger.error("Not handling invalid parent in change enumeration!")
                     observer.finishEnumeratingWithError(error)
                     return
@@ -286,6 +288,7 @@ extension Enumerator {
 
                 logger.info("Attempting handling invalid parent in change enumeration.")
 
+                let retryUpdates: [SendableItemMetadata]
                 do {
                     let metadata = try await attemptInvalidParentRecovery(
                         error: error,
@@ -295,23 +298,28 @@ extension Enumerator {
                         dbManager: dbManager
                     )
 
-                    // Prepend the recovered parent so it keeps the parent-before-child ordering within
-                    // this batch, then retry once with recovery disabled.
-                    reportBatchUpdates(
-                        observer,
-                        updated: [metadata] + updated,
-                        deleted: deleted,
-                        anchor: anchor,
-                        moreComing: moreComing,
-                        acknowledgement: acknowledgement,
-                        account: account,
-                        remoteInterface: remoteInterface,
-                        dbManager: dbManager,
-                        handleInvalidParent: false
-                    )
+                    // Prepend the recovered parent so it keeps the parent-before-child ordering within this batch.
+                    retryUpdates = [metadata] + updated
+                } catch let recoveryError as NSFileProviderError where recoveryError.code == .noSuchItem {
+                    logger.info("Leaving updates out of the batch because the server does not have their parent.", [.url: parentUrl])
+                    retryUpdates = updated.filter { !$0.isDescendant(of: parentUrl) }
                 } catch {
                     observer.finishEnumeratingWithError(error)
+                    return
                 }
+
+                reportBatchUpdates(
+                    observer,
+                    updated: retryUpdates,
+                    deleted: deleted,
+                    anchor: anchor,
+                    moreComing: moreComing,
+                    acknowledgement: acknowledgement,
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    dbManager: dbManager,
+                    attemptedParentUrls: attemptedParentUrls.union([parentUrl])
+                )
             }
         }
     }
