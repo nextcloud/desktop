@@ -534,6 +534,30 @@ private Q_SLOTS:
         QVERIFY(listing.entries.isEmpty());
     }
 
+    void testTruncatedFinalPage()
+    {
+        FakeFolder folder{remoteStateWithBigFolder(), {}, {}, false};
+        folder.setServerVersion(QString::fromLatin1(paginatingServerVersion));
+        folder.networkAccessManager()->setPropfindPaginationEnabled(true);
+
+        constexpr auto finalOffset = 2 * LsColJob::paginationPageSize;
+        folder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (request.rawHeader("X-NC-Paginate-Offset") != QByteArray::number(finalOffset)) {
+                return nullptr;
+            }
+            auto reply = new FakePropfindReply(folder.remoteModifier(), op, request, this);
+            auto entries = reply->responses.mid(finalOffset);
+            entries.removeLast();
+            reply->payload = FakePropfindReply::multistatusPayload(entries);
+            reply->setRawHeader("X-NC-Paginate", "true");
+            return reply;
+        });
+
+        const auto listing = listDirectory(folder, u"big"_s, true);
+        QCOMPARE(listing.errors, 1);
+        QCOMPARE(listing.successes, 0);
+    }
+
     void testPaginatedListingRestartsWhenServerForgetsToken()
     {
         FakeFolder fakeFolder{remoteStateWithBigFolder(), {}, {}, false};
