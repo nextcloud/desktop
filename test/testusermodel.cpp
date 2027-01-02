@@ -8,11 +8,13 @@
 #include "activitylistmodeltestutils.h"
 #include "configfile.h"
 #include "foldermantestutils.h"
+#include "logger.h"
 #include "syncenginetestutils.h"
 #include "systray.h"
 #include "tray/usermodel.h"
 
 #include <QApplication>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -57,6 +59,52 @@ private Q_SLOTS:
     {
         AccountManager::instance()->removeAccountState(_accountState);
         _accountState = nullptr;
+    }
+
+    void mutedChatStaysInActivityWithoutReplay_data()
+    {
+        QTest::addColumn<QString>("messageId");
+        QTest::newRow("plain notification") << QString();
+        QTest::newRow("replyable notification") << u"42"_s;
+    }
+
+    void mutedChatStaysInActivityWithoutReplay()
+    {
+        QFETCH(const QString, messageId);
+        ConfigFile config;
+        const auto previousOptional = config.optionalServerNotifications();
+        const auto previousChat = config.showChatNotifications();
+        const auto restore = qScopeGuard([&] {
+            config.setOptionalServerNotifications(previousOptional);
+            config.setShowChatNotifications(previousChat);
+        });
+        config.setOptionalServerNotifications(true);
+        config.setShowChatNotifications(false);
+
+        auto account = Account::create();
+        account->setUrl(QUrl(u"https://talk.example.invalid"_s));
+        account->setCredentials(new FakeCredentials(new FakeQNAM({})));
+        auto state = AccountStatePtr(new AccountState(account));
+        User user(state);
+        auto chat = ActivityListModelTestUtils::exampleNotificationActivity(u"alice"_s, 1);
+        chat._objectType = u"chat"_s;
+        chat._shouldNotify = true;
+        chat._talkNotificationData.messageId = messageId;
+
+        const QSignalSpy popup(Logger::instance(), &Logger::guiLog);
+        QVERIFY(popup.isValid());
+        user.slotBuildNotificationDisplay({chat});
+        QVERIFY(popup.isEmpty());
+        const auto &activities = user.getActivityModel()->activityList();
+        QCOMPARE(activities.size(), 1);
+        QCOMPARE(activities.constFirst()._id, chat._id);
+
+        config.setShowChatNotifications(true);
+        // Route any replay through the observable plain notification signal.
+        chat._talkNotificationData.messageId.clear();
+        user.slotBuildNotificationDisplay({chat});
+        QVERIFY(popup.isEmpty());
+        QCOMPARE(activities.size(), 1);
     }
 
     void ignoredFileItemDoesNotRaiseAccountAlert()

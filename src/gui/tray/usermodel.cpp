@@ -568,24 +568,27 @@ void User::showDesktopTalkNotification(const Activity &activity)
 {
     const auto notificationId = activity._id;
 
-    if (!canShowNotification(notificationId) || !ConfigFile().showChatNotifications()) {
+    if (!canShowNotification(notificationId)) {
         return;
     }
 
-    if (activity._talkNotificationData.messageId.isEmpty()) {
+    const auto showChat = ConfigFile().showChatNotifications();
+    if (showChat && activity._talkNotificationData.messageId.isEmpty()) {
         showDesktopNotification(activity._subject, activity._message, notificationId);
         return;
     }
 
     _notifiedNotifications.insert(notificationId);
     _activityModel->addNotificationToActivityList(activity);
-
-    Systray::instance()->showTalkMessage(activity._subject,
-                                         activity._message,
-                                         activity._talkNotificationData.conversationToken,
-                                         activity._talkNotificationData.messageId,
-                                         _account);
     _guiLogTimer.start();
+
+    if (showChat) {
+        Systray::instance()->showTalkMessage(activity._subject,
+                                             activity._message,
+                                             activity._talkNotificationData.conversationToken,
+                                             activity._talkNotificationData.messageId,
+                                             _account);
+    }
 }
 
 void User::slotBuildNotificationDisplay(const ActivityList &list)
