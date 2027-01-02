@@ -10,17 +10,17 @@
 #include "thumbcache.h"
 
 #include <QString>
+#include <mutex>
 
 #include <ntstatus.h>
+
 #include <comdef.h>
 
-namespace VfsShellExtensions {
-std::pair<HBITMAP, WTS_ALPHATYPE> hBitmapAndAlphaTypeFromData(const QByteArray &thumbnailData);
+namespace VfsShellExtensions
+{
+std::pair<HBITMAP, WTS_ALPHATYPE> hBitmapAndAlphaTypeFromData(const QByteArray &thumbnailData, UINT maxDimension = 2048);
 
-_COM_SMARTPTR_TYPEDEF(IShellItem2, IID_IShellItem2);
-
-class __declspec(uuid(CFAPI_SHELLEXT_THUMBNAIL_HANDLER_CLASS_ID)) ThumbnailProvider : public IInitializeWithItem,
-                                                                                      public IThumbnailProvider
+class __declspec(uuid(CFAPI_SHELLEXT_THUMBNAIL_HANDLER_CLASS_ID)) ThumbnailProvider : public IInitializeWithItem, public IThumbnailProvider
 {
 public:
     ThumbnailProvider();
@@ -40,8 +40,9 @@ public:
 private:
     long _referenceCount;
 
-    IShellItem2Ptr _shellItem;
+    mutable std::mutex _initMutex;
+    bool _initialized = false;
     QString _shellItemPath;
-    ThumbnailProviderIpc _thumbnailProviderIpc;
+    bool _isFolder = false;
 };
 }
