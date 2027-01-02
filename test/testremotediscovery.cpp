@@ -51,6 +51,84 @@ struct FakePropfindReplyWithPendingDeletion : FakePropfindReply {
     }
 };
 
+// Entries of "big" without the directory itself: the listing spans three pages
+constexpr auto bigFolderChildCount = 2 * LsColJob::paginationPageSize + LsColJob::paginationPageSize / 2;
+constexpr auto paginatingServerVersion = "33.0.0";
+constexpr auto listingTimeout = std::chrono::seconds{30};
+
+QString bigFolderFile(qint64 index)
+{
+    return u"big/file%1"_s.arg(index, 4, 10, u'0');
+}
+
+// "big" holds a directory, files and another directory, in listing order
+FileInfo remoteStateWithBigFolder(qint64 childCount = bigFolderChildCount)
+{
+    auto remoteState = FileInfo::A12_B12_C12_S12();
+    remoteState.mkdir(u"big"_s);
+    remoteState.mkdir(u"big/aaa-dir"_s);
+    remoteState.insert(u"big/aaa-dir/inside"_s);
+    for (auto index = qint64{0}; index < childCount - 2; ++index) {
+        remoteState.insert(bigFolderFile(index));
+    }
+    remoteState.mkdir(u"big/zzz-dir"_s);
+    remoteState.insert(u"big/zzz-dir/inside"_s);
+    return remoteState;
+}
+
+bool isBigFolderPropfind(const QNetworkRequest &request)
+{
+    return request.attribute(QNetworkRequest::CustomVerbAttribute).toString() == u"PROPFIND"_s && request.url().path().endsWith(u"/big"_s);
+}
+
+struct DirectoryListing {
+    QList<std::pair<QString, QMap<QString, QString>>> entries;
+    QList<QStringList> subfolderSignals;
+    int restarts = 0;
+    int errors = 0;
+    int successes = 0;
+};
+
+DirectoryListing listDirectory(FakeFolder &fakeFolder, const QString &path, bool paginationEnabled)
+{
+    DirectoryListing listing;
+    QObject owner;
+    auto job = new LsColJob(fakeFolder.account(), path);
+    job->setParent(&owner);
+    job->setProperties(LsColJob::defaultProperties(LsColJob::FolderType::ChildFolder, fakeFolder.account()));
+    job->setPaginationEnabled(paginationEnabled);
+    QObject::connect(job, &LsColJob::directoryListingIterated, job, [&listing](const QString &name, const QMap<QString, QString> &properties) {
+        listing.entries.append({name, properties});
+    });
+    QObject::connect(job, &LsColJob::directoryListingSubfolders, job, [&listing](const QStringList &subfolders) {
+        listing.subfolderSignals.append(subfolders);
+    });
+    QObject::connect(job, &LsColJob::listingRestarted, job, [&listing] {
+        listing.entries.clear();
+        ++listing.restarts;
+    });
+    QObject::connect(job, &LsColJob::finishedWithError, job, [&listing] {
+        ++listing.errors;
+    });
+    QObject::connect(job, &LsColJob::finishedWithoutError, job, [&listing] {
+        ++listing.successes;
+    });
+    QSignalSpy destroyedSpy(job, &QObject::destroyed);
+    job->start();
+    if (destroyedSpy.isEmpty() && !destroyedSpy.wait(listingTimeout)) {
+        QTest::qFail("Directory listing timed out", __FILE__, __LINE__);
+    }
+    return listing;
+}
+
+enum class BrokenPage {
+    ServerError,
+    Incomplete,
+    MissingHeader,
+    RepeatedFirstPage,
+    Overlap,
+    OtherListing,
+};
 
 enum ErrorKind : int {
     // Lower code are corresponding to HTML error code
@@ -59,6 +137,7 @@ enum ErrorKind : int {
 };
 
 Q_DECLARE_METATYPE(ErrorCategory)
+Q_DECLARE_METATYPE(BrokenPage)
 
 class TestRemoteDiscovery : public QObject
 {
@@ -375,6 +454,331 @@ private Q_SLOTS:
             auto info = QHash<QString, ExtraFolderInfo>{};
             QVERIFY(parser.parse(xml, &info, path));
             QCOMPARE(info.size(), listingFileCount + 1);
+        }
+    }
+
+    void testPaginatedListingMatchesListingWithoutPages_data()
+    {
+        QTest::addColumn<qint64>("entryCount");
+        QTest::addColumn<int>("pageCount");
+
+        QTest::newRow("partial final page") << bigFolderChildCount + 1 << 3;
+        QTest::newRow("two full pages") << 2 * LsColJob::paginationPageSize << 2;
+    }
+
+    void testPaginatedListingMatchesListingWithoutPages()
+    {
+        QFETCH(const qint64, entryCount);
+        QFETCH(const int, pageCount);
+
+        FakeFolder fakeFolder{remoteStateWithBigFolder(entryCount - 1), {}, {}, false};
+        fakeFolder.setServerVersion(QString::fromLatin1(paginatingServerVersion));
+        fakeFolder.networkAccessManager()->setPropfindPaginationEnabled(true);
+
+        QList<QNetworkRequest> requests;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (isBigFolderPropfind(request)) {
+                requests.append(request);
+            }
+            return nullptr;
+        });
+
+        const auto unpaginated = listDirectory(fakeFolder, u"big"_s, false);
+        QCOMPARE(requests.size(), 1);
+        QVERIFY(!requests.first().hasRawHeader("X-NC-Paginate"));
+        QCOMPARE(unpaginated.successes, 1);
+        QCOMPARE(unpaginated.entries.size(), entryCount);
+
+        requests.clear();
+        const auto paginated = listDirectory(fakeFolder, u"big"_s, true);
+        QCOMPARE(requests.size(), pageCount);
+        QCOMPARE(requests.at(0).rawHeader("X-NC-Paginate"), "true"_ba);
+        QCOMPARE(requests.at(0).rawHeader("X-NC-Paginate-Count"), QByteArray::number(LsColJob::paginationPageSize));
+        QVERIFY(!requests.at(0).hasRawHeader("X-NC-Paginate-Token"));
+        for (auto page = 1; page < requests.size(); ++page) {
+            QVERIFY(!requests.at(page).hasRawHeader("X-NC-Paginate"));
+            QVERIFY(!requests.at(page).rawHeader("X-NC-Paginate-Token").isEmpty());
+            QCOMPARE(requests.at(page).rawHeader("X-NC-Paginate-Offset"), QByteArray::number(page * LsColJob::paginationPageSize));
+            QCOMPARE(requests.at(page).rawHeader("X-NC-Paginate-Count"), QByteArray::number(LsColJob::paginationPageSize));
+        }
+
+        QCOMPARE(paginated.successes, 1);
+        QCOMPARE(paginated.errors, 0);
+        QCOMPARE(paginated.restarts, 0);
+        QCOMPARE(paginated.entries, unpaginated.entries);
+        QCOMPARE(paginated.subfolderSignals, unpaginated.subfolderSignals);
+        QCOMPARE(paginated.subfolderSignals.size(), 1);
+        QVERIFY(paginated.subfolderSignals.first().last().endsWith(u"/big/zzz-dir/"_s));
+    }
+
+    void testInvalidPaginationHeaders_data()
+    {
+        QTest::addColumn<QByteArray>("token");
+        QTest::addColumn<QByteArray>("total");
+
+        QTest::newRow("missing token") << QByteArray{} << QByteArray::number(LsColJob::paginationPageSize + 1);
+        QTest::newRow("missing total") << "token"_ba << QByteArray{};
+        QTest::newRow("invalid total") << "token"_ba << "invalid"_ba;
+        QTest::newRow("negative total") << "token"_ba << "-1"_ba;
+    }
+
+    void testInvalidPaginationHeaders()
+    {
+        QFETCH(QByteArray, token);
+        QFETCH(QByteArray, total);
+
+        FakeFolder folder{FileInfo::A12_B12_C12_S12(), {}, {}, false};
+        folder.setServerVersion(QString::fromLatin1(paginatingServerVersion));
+        folder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (!request.hasRawHeader("X-NC-Paginate")) {
+                return nullptr;
+            }
+            auto reply = new FakePropfindReply(folder.remoteModifier(), op, request, this);
+            reply->setRawHeader("X-NC-Paginate", "true");
+            reply->setRawHeader("X-NC-Paginate-Token", token);
+            reply->setRawHeader("X-NC-Paginate-Total", total);
+            return reply;
+        });
+
+        const auto listing = listDirectory(folder, u"A"_s, true);
+        QCOMPARE(listing.errors, 1);
+        QCOMPARE(listing.successes, 0);
+        QVERIFY(listing.entries.isEmpty());
+    }
+
+    void testTruncatedFinalPage()
+    {
+        FakeFolder folder{remoteStateWithBigFolder(), {}, {}, false};
+        folder.setServerVersion(QString::fromLatin1(paginatingServerVersion));
+        folder.networkAccessManager()->setPropfindPaginationEnabled(true);
+
+        constexpr auto finalOffset = 2 * LsColJob::paginationPageSize;
+        folder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (request.rawHeader("X-NC-Paginate-Offset") != QByteArray::number(finalOffset)) {
+                return nullptr;
+            }
+            auto reply = new FakePropfindReply(folder.remoteModifier(), op, request, this);
+            auto entries = reply->responses.mid(finalOffset);
+            entries.removeLast();
+            reply->payload = FakePropfindReply::multistatusPayload(entries);
+            reply->setRawHeader("X-NC-Paginate", "true");
+            return reply;
+        });
+
+        const auto listing = listDirectory(folder, u"big"_s, true);
+        QCOMPARE(listing.errors, 1);
+        QCOMPARE(listing.successes, 0);
+    }
+
+    void testPaginatedListingRestartsWhenServerForgetsToken()
+    {
+        FakeFolder fakeFolder{remoteStateWithBigFolder(), {}, {}, false};
+        fakeFolder.setServerVersion(QString::fromLatin1(paginatingServerVersion));
+        fakeFolder.networkAccessManager()->setPropfindPaginationEnabled(true);
+        fakeFolder.networkAccessManager()->setPropfindPaginationCacheAvailable(false);
+
+        auto requestCount = 0;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            requestCount += isBigFolderPropfind(request) ? 1 : 0;
+            return nullptr;
+        });
+
+        const auto unpaginated = listDirectory(fakeFolder, u"big"_s, false);
+        requestCount = 0;
+        const auto restarted = listDirectory(fakeFolder, u"big"_s, true);
+
+        QCOMPARE(requestCount, 2);
+        QCOMPARE(restarted.restarts, 1);
+        QCOMPARE(restarted.successes, 1);
+        QCOMPARE(restarted.errors, 0);
+        QCOMPARE(restarted.entries, unpaginated.entries);
+        QCOMPARE(restarted.subfolderSignals, unpaginated.subfolderSignals);
+    }
+
+    void testFullFirstPageWithoutPaginationHeadersIsListedAgain_data()
+    {
+        QTest::addColumn<bool>("headersLost");
+
+        QTest::newRow("listing of exactly one page") << false;
+        QTest::newRow("pagination headers lost") << true;
+    }
+
+    void testFullFirstPageWithoutPaginationHeadersIsListedAgain()
+    {
+        QFETCH(bool, headersLost);
+
+        const auto childCount = headersLost ? bigFolderChildCount : LsColJob::paginationPageSize - 1;
+        FakeFolder fakeFolder{remoteStateWithBigFolder(childCount), {}, {}, false};
+        fakeFolder.setServerVersion(QString::fromLatin1(paginatingServerVersion));
+        fakeFolder.networkAccessManager()->setPropfindPaginationEnabled(true);
+
+        QList<QNetworkRequest> requests;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (!isBigFolderPropfind(request)) {
+                return nullptr;
+            }
+            requests.append(request);
+            if (!headersLost || !request.hasRawHeader("X-NC-Paginate")) {
+                return nullptr;
+            }
+            const auto reply = new FakePropfindReply(fakeFolder.remoteModifier(), op, request, this);
+            reply->payload = FakePropfindReply::multistatusPayload(reply->responses.first(LsColJob::paginationPageSize));
+            return reply;
+        });
+
+        const auto unpaginated = listDirectory(fakeFolder, u"big"_s, false);
+        requests.clear();
+        const auto paginated = listDirectory(fakeFolder, u"big"_s, true);
+
+        QCOMPARE(requests.size(), 2);
+        QVERIFY(requests.at(0).hasRawHeader("X-NC-Paginate"));
+        QVERIFY(!requests.at(1).hasRawHeader("X-NC-Paginate"));
+        QVERIFY(!requests.at(1).hasRawHeader("X-NC-Paginate-Token"));
+        QCOMPARE(paginated.restarts, 1);
+        QCOMPARE(paginated.successes, 1);
+        QCOMPARE(paginated.errors, 0);
+        QCOMPARE(paginated.entries, unpaginated.entries);
+        QCOMPARE(paginated.subfolderSignals, unpaginated.subfolderSignals);
+    }
+
+    void testPaginatedDiscovery_data()
+    {
+        QTest::addColumn<QString>("serverVersion");
+        QTest::addColumn<bool>("serverPaginates");
+        QTest::addColumn<bool>("serverCacheAvailable");
+        QTest::addColumn<bool>("paginationRequested");
+        QTest::addColumn<int>("expectedRequestCount");
+
+        QTest::newRow("paginated") << QString::fromLatin1(paginatingServerVersion) << true << true << true << 3;
+        QTest::newRow("server ignores pagination") << QString::fromLatin1(paginatingServerVersion) << false << true << true << 1;
+        QTest::newRow("server forgets pagination token") << QString::fromLatin1(paginatingServerVersion) << true << false << true << 2;
+        QTest::newRow("server with incomplete pages") << u"31.0.10"_s << true << true << false << 1;
+    }
+
+    void testPaginatedDiscovery()
+    {
+        QFETCH(QString, serverVersion);
+        QFETCH(bool, serverPaginates);
+        QFETCH(bool, serverCacheAvailable);
+        QFETCH(bool, paginationRequested);
+        QFETCH(int, expectedRequestCount);
+
+        FakeFolder fakeFolder{remoteStateWithBigFolder(), {}, {}, false};
+        fakeFolder.setServerVersion(serverVersion);
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+
+        fakeFolder.networkAccessManager()->setPropfindPaginationEnabled(serverPaginates);
+        fakeFolder.networkAccessManager()->setPropfindPaginationCacheAvailable(serverCacheAvailable);
+        QList<QNetworkRequest> requests;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (isBigFolderPropfind(request)) {
+                requests.append(request);
+                if (!serverCacheAvailable && request.hasRawHeader("X-NC-Paginate-Token")) {
+                    fakeFolder.remoteModifier().remove(bigFolderFile(0));
+                    fakeFolder.remoteModifier().insert(u"big/replacement"_s);
+                }
+            }
+            return nullptr;
+        });
+
+        // one change on every page of the listing of "big"
+        fakeFolder.remoteModifier().appendByte(bigFolderFile(10));
+        fakeFolder.remoteModifier().insert(u"big/file1200-new"_s);
+        fakeFolder.remoteModifier().appendByte(bigFolderFile(1500));
+        fakeFolder.remoteModifier().remove(bigFolderFile(2400));
+        fakeFolder.remoteModifier().insert(u"big/zzz-dir/new"_s);
+        fakeFolder.localModifier().appendByte(u"A/a1"_s);
+
+        ItemCompletedSpy completeSpy(fakeFolder);
+        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+
+        QCOMPARE(requests.size(), expectedRequestCount);
+        QCOMPARE(requests.first().hasRawHeader("X-NC-Paginate"), paginationRequested);
+        if (!serverCacheAvailable) {
+            QVERIFY(!fakeFolder.currentLocalState().find(bigFolderFile(0)));
+            QVERIFY(fakeFolder.currentLocalState().find(u"big/replacement"_s));
+        }
+        QCOMPARE(completeSpy.findItem(bigFolderFile(10))->_instruction, CSYNC_INSTRUCTION_SYNC);
+        QCOMPARE(completeSpy.findItem(u"big/file1200-new"_s)->_instruction, CSYNC_INSTRUCTION_NEW);
+        QCOMPARE(completeSpy.findItem(bigFolderFile(1500))->_instruction, CSYNC_INSTRUCTION_SYNC);
+        QCOMPARE(completeSpy.findItem(bigFolderFile(2400))->_instruction, CSYNC_INSTRUCTION_REMOVE);
+        QCOMPARE(completeSpy.findItem(u"big/zzz-dir/new"_s)->_instruction, CSYNC_INSTRUCTION_NEW);
+        QCOMPARE(completeSpy.findItem(u"A/a1"_s)->_instruction, CSYNC_INSTRUCTION_SYNC);
+
+        QSet<QString> completedPaths;
+        for (const auto &arguments : std::as_const(completeSpy)) {
+            const auto path = arguments.first().value<SyncFileItemPtr>()->destination();
+            QVERIFY2(!completedPaths.contains(path), qPrintable(path));
+            completedPaths.insert(path);
+        }
+    }
+
+    void testPaginatedDiscoveryFailsOnBrokenLaterPage_data()
+    {
+        QTest::addColumn<BrokenPage>("brokenPage");
+        QTest::addColumn<bool>("syncSucceeds");
+
+        // as for other errors on a subfolder, the folder is skipped
+        QTest::newRow("server error") << BrokenPage::ServerError << true;
+        // as for a listing that cannot be parsed, the sync stops
+        QTest::newRow("incomplete page") << BrokenPage::Incomplete << false;
+        QTest::newRow("missing pagination header") << BrokenPage::MissingHeader << false;
+        QTest::newRow("repeated first page") << BrokenPage::RepeatedFirstPage << false;
+        QTest::newRow("overlapping pages") << BrokenPage::Overlap << false;
+        QTest::newRow("page of another listing") << BrokenPage::OtherListing << false;
+    }
+
+    void testPaginatedDiscoveryFailsOnBrokenLaterPage()
+    {
+        QFETCH(BrokenPage, brokenPage);
+        QFETCH(bool, syncSucceeds);
+
+        FakeFolder fakeFolder{remoteStateWithBigFolder(), {}, {}, false};
+        fakeFolder.setServerVersion(QString::fromLatin1(paginatingServerVersion));
+        QVERIFY(fakeFolder.syncOnce());
+        fakeFolder.networkAccessManager()->setPropfindPaginationEnabled(true);
+
+        auto brokenPageRequests = 0;
+        fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (!isBigFolderPropfind(request) || request.rawHeader("X-NC-Paginate-Offset") != QByteArray::number(LsColJob::paginationPageSize)) {
+                return nullptr;
+            }
+            ++brokenPageRequests;
+            if (brokenPage == BrokenPage::ServerError) {
+                return new FakeErrorReply(op, request, this, 500);
+            }
+            const auto entryCount = brokenPage == BrokenPage::Incomplete ? LsColJob::paginationPageSize - 1 : LsColJob::paginationPageSize;
+            const auto reply = new FakePropfindReply(fakeFolder.remoteModifier(), op, request, this);
+            auto offset = brokenPage == BrokenPage::RepeatedFirstPage ? 0 : LsColJob::paginationPageSize;
+            if (brokenPage == BrokenPage::Overlap) {
+                --offset;
+            }
+            reply->payload = FakePropfindReply::multistatusPayload(reply->responses.mid(offset, entryCount));
+            if (brokenPage != BrokenPage::MissingHeader) {
+                reply->setRawHeader("X-NC-Paginate", "true");
+            }
+            if (brokenPage == BrokenPage::OtherListing) {
+                reply->setRawHeader("X-NC-Paginate-Token", "another-listing");
+                reply->setRawHeader("X-NC-Paginate-Total", QByteArray::number(bigFolderChildCount + 1));
+            }
+            return reply;
+        });
+
+        const auto bigFolderBefore = fakeFolder.currentLocalState().children[u"big"_s];
+        fakeFolder.remoteModifier().appendByte(bigFolderFile(10));
+        fakeFolder.remoteModifier().remove(bigFolderFile(2400));
+        fakeFolder.remoteModifier().insert(u"A/new"_s);
+
+        ItemCompletedSpy completeSpy(fakeFolder);
+        QCOMPARE(fakeFolder.syncOnce(), syncSucceeds);
+
+        QCOMPARE(brokenPageRequests, 1);
+        QCOMPARE(fakeFolder.currentLocalState().children[u"big"_s], bigFolderBefore);
+        if (syncSucceeds) {
+            QCOMPARE(completeSpy.findItem(u"big"_s)->_instruction, CSYNC_INSTRUCTION_IGNORE);
+            QCOMPARE(completeSpy.findItem(u"A/new"_s)->_instruction, CSYNC_INSTRUCTION_NEW);
         }
     }
 

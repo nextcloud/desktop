@@ -448,6 +448,7 @@ DiscoverySingleDirectoryJob::DiscoverySingleDirectoryJob(const AccountPtr &accou
     , _subPath(remoteRootFolderPath + path)
     , _remoteRootFolderPath(remoteRootFolderPath)
     , _account(account)
+    , _parentEncryptionStatus{parentEncryptionStatus}
     , _encryptionStatusCurrent{parentEncryptionStatus}
     , _topLevelE2eeFolderPaths(topLevelE2eeFolderPaths)
 {
@@ -462,9 +463,11 @@ void DiscoverySingleDirectoryJob::start()
     const auto props = LsColJob::defaultProperties(_isRootPath ? LsColJob::FolderType::RootFolder : LsColJob::FolderType::ChildFolder,
                                                    _account);
     lsColJob->setProperties(props);
+    lsColJob->setPaginationEnabled(true);
 
     QObject::connect(lsColJob, &LsColJob::directoryListingIterated,
         this, &DiscoverySingleDirectoryJob::directoryListingIteratedSlot);
+    QObject::connect(lsColJob, &LsColJob::listingRestarted, this, &DiscoverySingleDirectoryJob::lsJobListingRestartedSlot);
     QObject::connect(lsColJob, &LsColJob::finishedWithError, this, &DiscoverySingleDirectoryJob::lsJobFinishedWithErrorSlot);
     QObject::connect(lsColJob, &LsColJob::finishedWithoutError, this, &DiscoverySingleDirectoryJob::lsJobFinishedWithoutErrorSlot);
     lsColJob->start();
@@ -571,6 +574,20 @@ void DiscoverySingleDirectoryJob::directoryListingIteratedSlot(const QString &fi
             _firstEtag = parseEtag(map.value("getetag"_L1).toUtf8()); // for directory itself
         }
     }
+}
+
+void DiscoverySingleDirectoryJob::lsJobListingRestartedSlot()
+{
+    _results.clear();
+    _ignoredFirst = false;
+    _firstEtag.clear();
+    _fileId.clear();
+    _localFileId.clear();
+    _dataFingerprint.clear();
+    _isExternalStorage = false;
+    _encryptionStatusCurrent = _parentEncryptionStatus;
+    _size = 0;
+    _folderQuota = {};
 }
 
 void DiscoverySingleDirectoryJob::lsJobFinishedWithoutErrorSlot()
