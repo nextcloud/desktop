@@ -36,10 +36,7 @@ using namespace OCC::Mac::TrayPopupViewUtils;
 
 - (instancetype)init
 {
-    self = [super initWithContentRect:NSMakeRect(0, 0, kPopupWidth, 120)
-                            styleMask:NSWindowStyleMaskBorderless
-                              backing:NSBackingStoreBuffered
-                                defer:NO];
+    self = [super initWithContentRect:NSMakeRect(0, 0, kPopupWidth, 120) styleMask:kPopupPanelStyleMask backing:NSBackingStoreBuffered defer:NO];
     if (!self) return nil;
 
     // AppKit can deactivate the app before Qt reports a status-item click. Keep
@@ -58,6 +55,12 @@ using namespace OCC::Mac::TrayPopupViewUtils;
 }
 
 - (BOOL)canBecomeKeyWindow { return YES; }
+
+// AppKit calls this for the Escape key.
+- (void)cancelOperation:(id)sender
+{
+    [self closeAllPopups];
+}
 
 - (void)dealloc
 {

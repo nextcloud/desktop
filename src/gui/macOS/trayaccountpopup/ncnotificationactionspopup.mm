@@ -26,7 +26,7 @@ using namespace OCC::Mac::TrayPopupViewUtils;
 - (instancetype)init
 {
     self = [super initWithContentRect:NSMakeRect(0, 0, kNotificationActionsPopupWidth, 1)
-                            styleMask:NSWindowStyleMaskBorderless
+                            styleMask:kPopupPanelStyleMask
                               backing:NSBackingStoreBuffered
                                 defer:NO];
     if (!self) return nil;
