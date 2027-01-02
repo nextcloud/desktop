@@ -298,9 +298,15 @@ void OCUpdater::verifyInstaller(const QString &path, InstallerAction action)
         watcher->deleteLater();
         const auto signature = watcher->result();
         const auto expectedSigner = QString::fromUtf8(APPLICATION_WINDOWS_UPDATE_SIGNER);
+        ConfigFile cfg;
+        QSettings settings(cfg.configFile(), QSettings::IniFormat);
         if (!isAcceptedInstaller(signature, expectedSigner)) {
             qCWarning(lcUpdater) << "Rejecting installer" << path << signature.status << signature.signerName << "expected signer" << expectedSigner;
-            QFile::remove(path);
+            if (settings.value(updateAvailableC).toString() == path) {
+                cfg.cleanUpdaterConfiguration();
+            } else if (!QFile::remove(path)) {
+                qCWarning(lcUpdater) << "Could not remove rejected installer" << path;
+            }
             _installerRejected = true;
             setDownloadState(DownloadFailed);
             return;
@@ -312,7 +318,6 @@ void OCUpdater::verifyInstaller(const QString &path, InstallerAction action)
             return;
         }
 
-        QSettings settings(ConfigFile().configFile(), QSettings::IniFormat);
         settings.setValue(updateTargetVersionC, _updateInfo.version());
         settings.setValue(updateTargetVersionStringC, _updateInfo.versionString());
         settings.setValue(updateAvailableC, path);
