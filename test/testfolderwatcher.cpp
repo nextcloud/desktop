@@ -10,6 +10,10 @@
 
 #include <QtTest>
 
+#ifdef Q_OS_LINUX
+#include <cstdio>
+#endif
+
 #include "folderwatcher.h"
 #include "common/utility.h"
 #include "logger.h"
@@ -105,6 +109,21 @@ class TestFolderWatcher : public QObject
 #define CHECK_WATCH_COUNT(n) QCOMPARE(_watcher->testLinuxWatchCount(), (n))
 #else
 #define CHECK_WATCH_COUNT(n) do {} while (false)
+#endif
+
+#ifdef Q_OS_LINUX
+    static bool overflowInotifyQueue(const QByteArray &path, const QByteArray &otherPath, int capacity)
+    {
+        // Keep the event loop idle. Each rename produces MOVED_FROM and MOVED_TO,
+        // even for names the watcher filters out.
+        constexpr auto eventsPerRoundTrip = 4;
+        for (auto count = 0; count <= capacity / eventsPerRoundTrip; ++count) {
+            if (std::rename(path.constData(), otherPath.constData()) != 0 || std::rename(otherPath.constData(), path.constData()) != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
 #endif
 
 public:
@@ -323,6 +342,32 @@ private Q_SLOTS:
 
         QVERIFY(QFile::remove(link));
     }
+
+#ifdef Q_OS_LINUX
+    void testInotifyOverflowRequestsRescan()
+    {
+        QFile limit(u"/proc/sys/fs/inotify/max_queued_events"_s);
+        QVERIFY(limit.open(QIODevice::ReadOnly));
+        const auto capacity = limit.readAll().trimmed().toInt();
+        QVERIFY(capacity > 0);
+
+        const auto path = _rootPath + u"/.sync_from"_s;
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+
+        QSignalSpy lost(_watcher.data(), &FolderWatcher::lostChanges);
+        QVERIFY(overflowInotifyQueue(QFile::encodeName(path), QFile::encodeName(_rootPath + u"/.sync_to"_s), capacity));
+
+        constexpr auto drainTimeout = std::chrono::seconds(30);
+        QVERIFY(lost.wait(drainTimeout));
+        QCOMPARE(lost.size(), 1);
+        const auto visible = _rootPath + u"/after-overflow"_s;
+        QVERIFY(file.rename(visible));
+        QVERIFY(waitForPathChanged(visible));
+        file.remove();
+    }
+#endif
 
     void testExcludedFolderIsNotWatched()
     {

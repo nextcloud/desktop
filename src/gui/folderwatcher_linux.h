@@ -52,6 +52,9 @@ protected:
     void removeFoldersBelow(const QString &path);
 
 private:
+    /// Consumes one record, returning false if the remaining batch must be discarded.
+    [[nodiscard]] bool processNextEvent(QByteArrayView &pending);
+
     FolderWatcher *_parent = nullptr;
 
     QString _folder;

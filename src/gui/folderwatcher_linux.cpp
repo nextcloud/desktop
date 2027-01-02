@@ -11,10 +11,12 @@
 #include "folder.h"
 #include "folderwatcher_linux.h"
 
-#include <cerrno>
-#include <QStringList>
 #include <QObject>
-#include <QVarLengthArray>
+#include <QStringList>
+#include <array>
+#include <cerrno>
+#include <cstring>
+#include <limits.h>
 
 namespace OCC {
 
@@ -127,71 +129,82 @@ void FolderWatcherPrivate::slotAddFolderRecursive(const QString &path)
 
 void FolderWatcherPrivate::slotReceivedNotification(int fd)
 {
-    int len = 0;
-    struct inotify_event *event = nullptr;
-    size_t i = 0;
-    int error = 0;
-    QVarLengthArray<char, 2048> buffer(2048);
-
-    len = read(fd, buffer.data(), buffer.size());
-    error = errno;
-    /**
-      * From inotify documentation:
-      *
-      * The behavior when the buffer given to read(2) is too
-      * small to return information about the next event
-      * depends on the kernel version: in kernels  before 2.6.21,
-      * read(2) returns 0; since kernel 2.6.21, read(2) fails with
-      * the error EINVAL.
-      */
-    while (len < 0 && error == EINVAL) {
-        // double the buffer size
-        buffer.resize(buffer.size() * 2);
-
-        /* and try again ... */
-        len = read(fd, buffer.data(), buffer.size());
-        error = errno;
+    constexpr auto bufferSize = 2048;
+    static_assert(bufferSize >= sizeof(inotify_event) + NAME_MAX + 1);
+    std::array<char, bufferSize> buffer{};
+    auto length = ssize_t{};
+    do {
+        length = read(fd, buffer.data(), buffer.size());
+    } while (length < 0 && errno == EINTR);
+    if (length < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        return;
+    }
+    if (length <= 0) {
+        qCWarning(lcFolderWatcher) << "Cannot read inotify events:" << (length == 0 ? "empty read" : strerror(errno));
+        Q_EMIT _parent->lostChanges();
+        return;
     }
 
-    // iterate events in buffer
-    unsigned int ulen = len;
-    for (i = 0; i + sizeof(inotify_event) < ulen; i += sizeof(inotify_event) + (event ? event->len : 0)) {
-        // cast an inotify_event
-        event = (struct inotify_event *)&buffer[i];
-        if (!event) {
-            qCDebug(lcFolderWatcher) << "NULL event";
-            continue;
-        }
-
-        // Fire event for the path that was changed.
-        if (event->len == 0 || event->wd <= -1) {
-            continue;
-        }
-        QByteArray fileName(event->name);
-        // Filter out journal changes - redundant with filtering in
-        // FolderWatcher::pathIsIgnored.
-        if (fileName.startsWith("._sync_")
-            || fileName.startsWith(".csync_journal.db")
-            || fileName.startsWith(".sync_")) {
-            continue;
-        }
-        const auto watchPathIt = _watchToPath.constFind(event->wd);
-        if (watchPathIt == _watchToPath.cend()) {
-            qCDebug(lcFolderWatcher) << "Ignoring event for unknown watch descriptor" << event->wd << fileName;
-            continue;
-        }
-
-        const QString p = *watchPathIt + '/' + fileName;
-        _parent->changeDetected(p);
-
-        const auto fileInfo = QFileInfo{p};
-        if ((event->mask & (IN_MOVED_TO | IN_CREATE)) && fileInfo.isDir() && !fileInfo.isSymLink() && !_parent->pathIsIgnored(p)) {
-            slotAddFolderRecursive(p);
-        }
-        if (event->mask & (IN_MOVED_FROM | IN_DELETE)) {
-            removeFoldersBelow(p);
+    auto pending = QByteArrayView(buffer.data(), length);
+    while (!pending.isEmpty()) {
+        if (!processNextEvent(pending)) {
+            Q_EMIT _parent->lostChanges();
+            return;
         }
     }
+}
+
+bool FolderWatcherPrivate::processNextEvent(QByteArrayView &pending)
+{
+    inotify_event event{};
+    if (pending.size() < static_cast<qsizetype>(sizeof(event))) {
+        qCWarning(lcFolderWatcher) << "Incomplete inotify event header";
+        return false;
+    }
+    std::memcpy(&event, pending.data(), sizeof(event));
+    pending = pending.sliced(sizeof(event));
+
+    if (event.mask & IN_Q_OVERFLOW) {
+        qCWarning(lcFolderWatcher) << "The inotify event queue overflowed; triggering a full local discovery";
+        return false;
+    }
+    if (event.len > pending.size()) {
+        qCWarning(lcFolderWatcher) << "Incomplete inotify event name";
+        return false;
+    }
+    const auto name = pending.first(event.len);
+    pending = pending.sliced(event.len);
+    if (name.isEmpty() || event.wd < 0) {
+        return true;
+    }
+    const auto nameLength = name.indexOf('\0');
+    if (nameLength < 0) {
+        qCWarning(lcFolderWatcher) << "Unterminated inotify event name";
+        return false;
+    }
+    const auto fileName = name.first(nameLength).toByteArray();
+    // Filter out journal changes - redundant with filtering in
+    // FolderWatcher::pathIsIgnored.
+    if (fileName.startsWith("._sync_") || fileName.startsWith(".csync_journal.db") || fileName.startsWith(".sync_")) {
+        return true;
+    }
+    const auto watchPathIt = _watchToPath.constFind(event.wd);
+    if (watchPathIt == _watchToPath.cend()) {
+        qCDebug(lcFolderWatcher) << "Ignoring event for unknown watch descriptor" << event.wd << fileName;
+        return true;
+    }
+
+    const auto path = *watchPathIt + '/' + fileName;
+    _parent->changeDetected(path);
+
+    if (const auto fileInfo = QFileInfo{path};
+        (event.mask & (IN_MOVED_TO | IN_CREATE)) && fileInfo.isDir() && !fileInfo.isSymLink() && !_parent->pathIsIgnored(path)) {
+        slotAddFolderRecursive(path);
+    }
+    if (event.mask & (IN_MOVED_FROM | IN_DELETE)) {
+        removeFoldersBelow(path);
+    }
+    return true;
 }
 
 void FolderWatcherPrivate::removeFoldersBelow(const QString &path)
