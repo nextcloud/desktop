@@ -24,12 +24,13 @@ Item {
     required property url existingPreviewUrl
     required property url conflictPreviewUrl
     required property var model
+    required property int index
 
     readonly property int minimumRowHeight: 100
 
     implicitHeight: Math.max(
         minimumRowHeight,
-        existingFileNameLabel.implicitHeight + versionDetails.implicitHeight + versionDetails.anchors.bottomMargin
+        existingFileNameLabel.implicitHeight + conflictDetailsColumn.implicitHeight + conflictDetailsColumn.anchors.bottomMargin
     )
 
     EnforcedPlainTextLabel {
@@ -44,8 +45,8 @@ Item {
         font.pixelSize: Style.fontPixelSizeResolveConflictsDialog
     }
 
-    RowLayout {
-        id: versionDetails
+    ColumnLayout {
+        id: conflictDetailsColumn
 
         anchors.top: existingFileNameLabel.bottom
         anchors.bottom: parent.bottom
@@ -53,33 +54,74 @@ Item {
         anchors.right: parent.right
         anchors.bottomMargin: 8
 
-        ConflictItemFileInfo {
+        spacing: Style.standardSpacing
+
+        RowLayout {
+            id: versionDetails
+
             Layout.fillWidth: true
-            Layout.fillHeight: true
+            spacing: Style.standardSpacing
 
-            itemSelected: root.conflictSelected
-            itemPreviewUrl: root.conflictPreviewUrl
-            itemVersionLabel: qsTr('Local version')
-            itemDateLabel: root.conflictDate
-            itemFileSizeLabel: root.conflictSize
+            ConflictItemFileInfo {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
 
-            onSelectedChanged: function() {
-                model.conflictSelected = itemSelected
+                itemSelected: root.conflictSelected
+                itemPreviewUrl: root.conflictPreviewUrl
+                itemVersionLabel: qsTr('Local version')
+                itemDateLabel: root.conflictDate
+                itemFileSizeLabel: root.conflictSize
+
+                onSelectedChanged: function() {
+                    model.conflictSelected = itemSelected
+                }
+            }
+
+            ConflictItemFileInfo {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+
+                itemSelected: root.existingSelected
+                itemPreviewUrl: root.existingPreviewUrl
+                itemVersionLabel: qsTr('Server version')
+                itemDateLabel: root.existingDate
+                itemFileSizeLabel: root.existingSize
+
+                onSelectedChanged: function() {
+                    model.existingSelected = itemSelected
+                }
             }
         }
 
-        ConflictItemFileInfo {
+        EnforcedPlainTextLabel {
+            id: openFolderLabel
             Layout.fillWidth: true
-            Layout.fillHeight: true
+            elide: Text.ElideRight
+            text: root.ListView.view.model.model.fileManagerText()
+            Layout.leftMargin: Style.resolveConflictsLabelMargin
+            color: Style.ncBlue
+            font.underline: true
 
-            itemSelected: root.existingSelected
-            itemPreviewUrl: root.existingPreviewUrl
-            itemVersionLabel: qsTr('Server version')
-            itemDateLabel: root.existingDate
-            itemFileSizeLabel: root.existingSize
+            MouseArea {
+                id: linkMouseArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
 
-            onSelectedChanged: function() {
-                model.existingSelected = itemSelected
+                onClicked: {
+                    let success = root.ListView.view.model.model.openConflictFolder(index);
+
+                    if (!success) {
+                        parent.text = qsTr("Folder not found");
+                        parent.color = Style.wizardErrorText;
+
+                        openFolderLabel.font.underline = false;
+                        linkMouseArea.cursorShape = Qt.ArrowCursor;
+                        linkMouseArea.enabled = false;
+                    }
+                }
             }
         }
     }
