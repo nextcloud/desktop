@@ -184,48 +184,6 @@ class TestDebugArchiveAnonymizer : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void testAnonymizePlainLog()
-    {
-        QTemporaryDir temporaryDir;
-        QVERIFY(temporaryDir.isValid());
-        const auto sourcePath = temporaryDir.filePath(QStringLiteral("nextcloud.log"));
-        const auto destinationPath = temporaryDir.filePath(QStringLiteral("out.log"));
-        QVERIFY(writeText(sourcePath, QStringLiteral("sync for username at https://cloud.example.com from 192.168.1.5\n")));
-
-        Anonymizer anonymizer;
-        anonymizer.seedUser(QStringLiteral("username"));
-        anonymizer.seedServer(QStringLiteral("https://cloud.example.com"));
-
-        QVERIFY(DebugArchiveAnonymizer::anonymizeLogFile(anonymizer, sourcePath, destinationPath));
-        const auto outputText = readText(destinationPath);
-        QVERIFY(!outputText.contains(QLatin1String("username")));
-        QVERIFY(!outputText.contains(QLatin1String("cloud.example.com")));
-        QVERIFY(!outputText.contains(QLatin1String("192.168.1.5")));
-        QVERIFY(outputText.contains(QLatin1String("user1")));
-        QVERIFY(outputText.contains(QLatin1String("server1.example")));
-        QVERIFY(outputText.contains(QLatin1String("127.0.0.1")));
-    }
-
-    void testAnonymizeGzipLog()
-    {
-        QTemporaryDir temporaryDir;
-        QVERIFY(temporaryDir.isValid());
-        const auto sourcePath = temporaryDir.filePath(QStringLiteral("nextcloud.log.1.gz"));
-        const auto destinationPath = temporaryDir.filePath(QStringLiteral("out.log"));
-        QVERIFY(writeGzip(sourcePath, QStringLiteral("rotated line for username at https://cloud.example.com\n")));
-
-        Anonymizer anonymizer;
-        anonymizer.seedUser(QStringLiteral("username"));
-        anonymizer.seedServer(QStringLiteral("https://cloud.example.com"));
-
-        QVERIFY(DebugArchiveAnonymizer::anonymizeLogFile(anonymizer, sourcePath, destinationPath));
-        const auto outputText = readText(destinationPath);
-        QVERIFY(!outputText.contains(QLatin1String("username")));
-        QVERIFY(!outputText.contains(QLatin1String("cloud.example.com")));
-        QVERIFY(outputText.contains(QLatin1String("user1")));
-        QVERIFY(outputText.contains(QLatin1String("server1.example")));
-    }
-
     void testGzipLongLineKeepsMultibyteCharacter()
     {
         QTemporaryDir temporaryDir;
@@ -369,20 +327,24 @@ private Q_SLOTS:
     }
 #endif
 
-    void testAnonymizeLogToGzipDestination_data()
+    void testAnonymizeLog_data()
     {
         QTest::addColumn<bool>("gzipSource");
-        QTest::newRow("plain source") << false;
-        QTest::newRow("gzip source") << true;
+        QTest::addColumn<bool>("gzipDestination");
+        QTest::newRow("plain to plain") << false << false;
+        QTest::newRow("gzip to plain") << true << false;
+        QTest::newRow("plain to gzip") << false << true;
+        QTest::newRow("gzip to gzip") << true << true;
     }
 
-    void testAnonymizeLogToGzipDestination()
+    void testAnonymizeLog()
     {
         QFETCH(bool, gzipSource);
+        QFETCH(bool, gzipDestination);
         QTemporaryDir temporaryDir;
         QVERIFY(temporaryDir.isValid());
         const auto sourcePath = temporaryDir.filePath(gzipSource ? u"nextcloud.log.gz"_s : u"nextcloud.log"_s);
-        const auto destinationPath = temporaryDir.filePath(u"out.log.gz"_s);
+        const auto destinationPath = temporaryDir.filePath(gzipDestination ? u"out.log.gz"_s : u"out.log"_s);
         const auto logContent = u"sync for username at https://cloud.example.com\nsecond line from 192.168.1.5 caf\u00e9\n"_s;
         QVERIFY(gzipSource ? writeGzip(sourcePath, logContent) : writeText(sourcePath, logContent));
 
@@ -391,18 +353,15 @@ private Q_SLOTS:
         anonymizer.seedServer(u"https://cloud.example.com"_s);
 
         QVERIFY(DebugArchiveAnonymizer::anonymizeLogFile(anonymizer, sourcePath, destinationPath));
-        // The file is gzip, not plain text: the magic bytes identify it.
-        QFile destinationFile(destinationPath);
-        QVERIFY(destinationFile.open(QIODevice::ReadOnly));
-        QCOMPARE(destinationFile.read(2), QByteArray("\x1f\x8b"));
+        if (gzipDestination) {
+            QFile destinationFile(destinationPath);
+            QVERIFY(destinationFile.open(QIODevice::ReadOnly));
+            const auto gzipMagic = QByteArray("\x1f\x8b");
+            QCOMPARE(destinationFile.read(gzipMagic.size()), gzipMagic);
+        }
 
-        const auto outputText = QString::fromUtf8(readGzip(destinationPath));
-        QVERIFY(!outputText.contains(u"username"_s));
-        QVERIFY(!outputText.contains(u"cloud.example.com"_s));
-        QVERIFY(!outputText.contains(u"192.168.1.5"_s));
-        QVERIFY(outputText.contains(u"user1"_s));
-        QVERIFY(outputText.endsWith(u"caf\u00e9\n"_s));
-        QCOMPARE(outputText.count(u'\n'), 2);
+        const auto outputText = gzipDestination ? QString::fromUtf8(readGzip(destinationPath)) : readText(destinationPath);
+        QCOMPARE(outputText, u"sync for user1 at https://server1.example\nsecond line from 127.0.0.1 caf\u00e9\n"_s);
     }
 
     void testQtCategoryEntriesAreDropped_data()
