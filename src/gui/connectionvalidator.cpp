@@ -333,13 +333,9 @@ void ConnectionValidator::handleCapabilities(const QJsonDocument &json, const QN
         if (!serverVersion.isEmpty() && !setAndCheckServerVersion(serverVersion)) {
             return;
         }
-
-        // Check for the directEditing capability
-        const auto directEditingURL = QUrl(caps["files"].toObject()["directEditing"].toObject()["url"].toString());
-        const auto directEditingETag = caps["files"].toObject()["directEditing"].toObject()["etag"].toString();
-        _account->fetchDirectEditors(directEditingURL, directEditingETag);
     }
 
+    _account->fetchDirectEditors();
     checkServerTermsOfService();
 
     if (_account->isPublicShareLink()) {
