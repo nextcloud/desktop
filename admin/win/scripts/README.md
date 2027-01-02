@@ -80,8 +80,8 @@ them in your shell environment before calling any script.
 | `BUILD_INSTALLER_MSI` | `1` | Set to `0` to skip MSI creation |
 | `USE_CODE_SIGNING` | `1` | Set to `0` to skip all signing steps |
 | `INSTALLER_OUTPUT_PATH` | `%PROJECT_PATH%/daily/` | Directory where the finished MSI is placed |
-| `PULL_DESKTOP` | `0` | Set to `1` to clone a fresh copy of the repository before building |
-| `CHECKOUT_DESKTOP` | `0` | Set to `1` together with `PULL_DESKTOP=1` to choose a specific tag |
+| `PULL_DESKTOP` | `0` | Does not update an existing checkout or affect a fresh clone |
+| `CHECKOUT_DESKTOP` | `0` | Set to `1` to clone once before building. Set `DESKTOP_REPO_PATH` to an empty or missing directory. The build stops if cloning fails. |
 | `TAG_DESKTOP` | `master` | Branch or tag to clone when `CHECKOUT_DESKTOP=1` |
 | `CMAKE_EXTRA_FLAGS_DESKTOP` | *(empty)* | Extra CMake flags forwarded to the desktop build |
 | `BUILD_UPDATER` | `OFF` | Set to `ON` to build the auto-updater |
