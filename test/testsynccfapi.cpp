@@ -17,6 +17,7 @@
 #include "vfs/cfapi/cfapiwrapper.h"
 
 #include <QtTest>
+#include <ntstatus.h>
 
 using namespace Qt::StringLiterals;
 
@@ -136,6 +137,48 @@ private Q_SLOTS:
         Logger::instance()->setLogDebug(true);
 
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void testPlaceholderTransfer_data()
+    {
+        QTest::addColumn<HRESULT>("firstResult");
+        QTest::addColumn<HRESULT>("secondResult");
+        QTest::addColumn<bool>("directoryExists");
+        QTest::addColumn<bool>("processed");
+        QTest::addColumn<bool>("errorResponse");
+        QTest::addColumn<int>("attempts");
+
+        QTest::newRow("accepted") << S_OK << E_FAIL << true << false << false << 1;
+        QTest::newRow("retry succeeds") << E_INVALIDARG << S_OK << true << false << false << 2;
+        QTest::newRow("retry rejected") << E_INVALIDARG << E_INVALIDARG << true << false << false << 2;
+        QTest::newRow("other failure") << E_ACCESSDENIED << S_OK << true << false << false << 1;
+        QTest::newRow("missing directory") << E_INVALIDARG << S_OK << false << false << false << 1;
+        QTest::newRow("partially processed") << E_INVALIDARG << S_OK << true << true << false << 1;
+        QTest::newRow("error response") << E_INVALIDARG << S_OK << true << false << true << 1;
+    }
+
+    void testPlaceholderTransfer()
+    {
+        QFETCH(HRESULT, firstResult);
+        QFETCH(HRESULT, secondResult);
+        QFETCH(bool, directoryExists);
+        QFETCH(bool, processed);
+        QFETCH(bool, errorResponse);
+        QFETCH(int, attempts);
+
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directoryExists ? directory.path() : directory.filePath(u"missing"_s);
+        auto parameters = CF_OPERATION_PARAMETERS{};
+        parameters.TransferPlaceholders.CompletionStatus = errorResponse ? STATUS_UNSUCCESSFUL : STATUS_SUCCESS;
+        auto calls = 0;
+        const auto result = cfapi::executePlaceholderTransfer(path, parameters, [&](CF_OPERATION_PARAMETERS &operation) {
+            operation.TransferPlaceholders.EntriesProcessed = processed ? 1 : 0;
+            return ++calls == 1 ? firstResult : secondResult;
+        });
+
+        QCOMPARE(calls, attempts);
+        QCOMPARE(result, attempts == 1 ? firstResult : secondResult);
     }
 
     void testVirtualFileLifecycle_data()
