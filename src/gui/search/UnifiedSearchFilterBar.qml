@@ -83,6 +83,12 @@ Flow {
                     required property var modelData
 
                     text: (providerMenuItem.modelData.selected ? "✓ " : "") + providerMenuItem.modelData.name
+                    // Screen readers announce the checked state instead of the check mark; the
+                    // check mark in the text stays the visual indicator.
+                    checkable: true
+                    checked: providerMenuItem.modelData.selected
+                    indicator: null
+                    Accessible.name: providerMenuItem.modelData.name
                     icon.source: providerMenuItem.modelData.icon
                         ? "image://tray-image-provider/" + providerMenuItem.modelData.icon
                         : ""

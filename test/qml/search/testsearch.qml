@@ -184,6 +184,13 @@ Item {
             fakeSearchModel.retriedPages = 0
         }
 
+        function test_searchFieldHasAccessibleName() {
+            compare(input.Accessible.name, input.placeholderText)
+            input.text = "report"
+            compare(input.Accessible.name, input.placeholderText)
+            input.text = ""
+        }
+
         function test_searchWindowLoadsFromPackagedModule() {
             const searchWindow = productionSearchWindow.createObject(null)
             verify(searchWindow !== null)
@@ -528,6 +535,36 @@ Item {
             compare(dateButton.visible, true)
             compare(peopleButton.visible, true)
 
+            searchWindow.destroy()
+            model.destroy()
+        }
+
+        // The visible check mark is not read reliably, so the selection is exposed as checked state.
+        function test_typeFilterItemsAnnounceSelection() {
+            const providers = providerEntries(2)
+            providers[1].selected = true
+            const model = windowSearchModel.createObject(this, { providers: providers })
+            const searchWindow = productionSearchWindow.createObject(null, {
+                searchModel: model,
+                visible: true
+            })
+            const typeButton = findChild(searchWindow, "typeFilterButton")
+            const typeMenu = findChild(searchWindow, "typeFilterMenu")
+
+            mouseClick(typeButton)
+            tryCompare(typeMenu, "opened", true)
+            const unselectedItem = typeMenu.itemAt(0)
+            const selectedItem = typeMenu.itemAt(1)
+            verify(unselectedItem.checkable)
+            verify(!unselectedItem.checked)
+            compare(unselectedItem.Accessible.name, "Provider 0")
+            verify(selectedItem.checkable)
+            verify(selectedItem.checked)
+            compare(selectedItem.text, "✓ Provider 1")
+            compare(selectedItem.Accessible.name, "Provider 1")
+
+            mouseClick(typeButton)
+            tryCompare(typeMenu, "opened", false)
             searchWindow.destroy()
             model.destroy()
         }
