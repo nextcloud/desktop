@@ -69,9 +69,9 @@ public:
     [[nodiscard]] int statusCode() const;
     [[nodiscard]] QString errorString() const;
 
-    void start();
+    [[nodiscard]] bool start();
     void cancel();
-    void finalize(OCC::VfsCfApi *vfs);
+    void finalize();
 
 Q_SIGNALS:
     void finished(HydrationJob *job);
@@ -96,6 +96,7 @@ private:
     QString _localPath;
     SyncJournalDb *_journal = nullptr;
     bool _isCancelled = false;
+    bool _finished = false;
 
     QString _requestId;
     QString _folderPath;
