@@ -73,6 +73,12 @@ bool Utility::writeRandomFile(const QString &fname, int size)
     return false;
 }
 
+QString Utility::joinNonEmpty(QStringList parts, const QChar separator)
+{
+    parts.removeAll(QString{});
+    return parts.join(separator);
+}
+
 QString Utility::formatFingerprint(const QByteArray &fmhash, bool colonSeparated)
 {
     QByteArray hash;

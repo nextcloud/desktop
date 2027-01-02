@@ -5,6 +5,8 @@
 
 #include "usernotificationpresentation.h"
 
+#include "common/utility.h"
+
 #include <QStringList>
 
 namespace OCC::Mac::UserNotification
@@ -14,12 +16,6 @@ namespace
 {
 
 constexpr auto identifierSeparator = QLatin1Char('/');
-
-QString joinNonEmpty(QStringList parts)
-{
-    parts.removeAll(QString{});
-    return parts.join(identifierSeparator);
-}
 
 QString generalCategoryFor(const GuiNotificationContext &context)
 {
@@ -63,10 +59,8 @@ Presentation presentation(const Kind kind, const GuiNotificationContext &context
         break;
     }
 
-    result.threadIdentifier = joinNonEmpty({context.accountId, context.source});
-
-    result.requestIdentifier = joinNonEmpty({requestIdentifierPrefixFor(kind), result.threadIdentifier, context.itemId});
-
+    result.threadIdentifier = Utility::joinNonEmpty({context.accountId, context.source}, identifierSeparator);
+    result.requestIdentifier = Utility::joinNonEmpty({requestIdentifierPrefixFor(kind), result.threadIdentifier, context.itemId}, identifierSeparator);
     return result;
 }
 
