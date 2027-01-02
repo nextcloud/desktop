@@ -6,6 +6,8 @@
 # and a login session and therefore belong to the release pipeline.
 nextcloud_add_test(FinderSyncBrokerIdentity)
 nextcloud_add_test(FinderSyncPathNormalization)
+nextcloud_add_test(MacUserNotificationPresentation)
+nextcloud_add_test(MacUserNotificationImage)
 nextcloud_add_test(SystraySyncControlMacOS)
 nextcloud_add_test(MacSandboxUtility)
 # This test compares the login home directory with Qt's home path.
@@ -111,6 +113,11 @@ foreach(native_test IN LISTS native_tests)
     list(APPEND native_test_sources ${native_test_source})
 endforeach()
 set_property(SOURCE ${native_test_sources} APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc)
+
+# Isolate test requests from the desktop client's Notification Center entries.
+set_target_properties(MacNotificationCenterTest PROPERTIES
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_ROOT}/Modules/MacOSXBundleInfo.plist.in"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "com.nextcloud.desktopclient.tests.notificationcenter")
 
 target_sources(MacUtilityTest PRIVATE macutilitymock.h macutilitymock.mm)
 foreach(native_test IN ITEMS MacSandboxSecurityScopedAccess MacSandboxPersistentAccess)

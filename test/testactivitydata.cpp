@@ -320,6 +320,86 @@ private Q_SLOTS:
         }
     }
 
+    void testFromJsonReadsApp()
+    {
+        const auto sharingActivity = OCC::Activity::fromActivityJson(QJsonObject{{u"app"_s, u"files_sharing"_s}}, account);
+        QCOMPARE(sharingActivity._app, u"files_sharing"_s);
+
+        const auto activityWithoutApp = OCC::Activity::fromActivityJson(QJsonObject{}, account);
+        QVERIFY(activityWithoutApp._app.isEmpty());
+    }
+
+    void testFromJsonReadsUserServer()
+    {
+        const auto userParameter = [](const QString &server) {
+            auto parameter = QJsonObject{{u"type"_s, u"user"_s}, {u"id"_s, u"bob"_s}, {u"name"_s, u"Bob"_s}};
+            if (!server.isEmpty()) {
+                parameter.insert(u"server"_s, server);
+            }
+            return parameter;
+        };
+        const auto json = QJsonObject{
+            {u"subject_rich"_s,
+             QJsonArray{u"{local} and {remote} commented"_s,
+                        QJsonObject{{u"local"_s, userParameter({})}, {u"remote"_s, userParameter(u"other.example.com"_s)}}}},
+        };
+
+        const auto activity = OCC::Activity::fromActivityJson(json, account);
+
+        QVERIFY(activity._subjectRichParameters.value(u"local"_s).value<OCC::Activity::RichSubjectParameter>().server.isEmpty());
+        QCOMPARE(activity._subjectRichParameters.value(u"remote"_s).value<OCC::Activity::RichSubjectParameter>().server, u"other.example.com"_s);
+    }
+
+    void testSubjectPersonUserId_data()
+    {
+        QTest::addColumn<QString>("subjectRich");
+        QTest::addColumn<QVariantMap>("subjectRichParameters");
+        QTest::addColumn<QString>("expectedUserId");
+
+        const auto user = [](const QString &id, const QString &server = {}) {
+            return QVariant::fromValue(OCC::Activity::RichSubjectParameter{u"user"_s, id, id, {}, {}, server});
+        };
+        const auto guest = [](const QString &id) {
+            return QVariant::fromValue(OCC::Activity::RichSubjectParameter{u"guest"_s, id, id, {}, {}, {}});
+        };
+        const auto file = QVariant::fromValue(OCC::Activity::RichSubjectParameter{u"file"_s, u"42"_s, u"report.pdf"_s, u"report.pdf"_s, {}, {}});
+
+        QTest::newRow("user key") << u"{user} mentioned you in a comment on {file}"_s << QVariantMap{{u"user"_s, user(u"bob"_s)}, {u"file"_s, file}}
+                                  << u"bob"_s;
+        QTest::newRow("actor key") << u"{actor} shared {file} with you"_s << QVariantMap{{u"actor"_s, user(u"bob"_s)}, {u"file"_s, file}} << u"bob"_s;
+        QTest::newRow("author key") << u"{author} commented on {file}"_s << QVariantMap{{u"author"_s, user(u"bob"_s)}, {u"file"_s, file}} << u"bob"_s;
+        QTest::newRow("user key before actor key") << u"{actor} shared {file} with {user}"_s
+                                                   << QVariantMap{{u"actor"_s, user(u"carol"_s)}, {u"user"_s, user(u"bob"_s)}, {u"file"_s, file}} << u"bob"_s;
+        QTest::newRow("actor key when user key is remote")
+            << u"{actor} shared {file} with {user}"_s
+            << QVariantMap{{u"actor"_s, user(u"carol"_s)}, {u"user"_s, user(u"bob"_s, u"other.example.com"_s)}, {u"file"_s, file}} << u"carol"_s;
+        QTest::newRow("user under another key") << u"{organizer} invited you to {file}"_s << QVariantMap{{u"organizer"_s, user(u"bob"_s)}, {u"file"_s, file}}
+                                                << u"bob"_s;
+        QTest::newRow("several users, first in subject")
+            << u"{zoe} and {adam} edited {file}"_s << QVariantMap{{u"zoe"_s, user(u"zoe"_s)}, {u"adam"_s, user(u"adam"_s)}, {u"file"_s, file}} << u"zoe"_s;
+        QTest::newRow("several users, guest skipped") << u"{zoe} and {adam} edited {file}"_s
+                                                      << QVariantMap{{u"zoe"_s, guest(u"zoe"_s)}, {u"adam"_s, user(u"adam"_s)}, {u"file"_s, file}} << u"adam"_s;
+        QTest::newRow("several users, no rich subject") << QString() << QVariantMap{{u"zoe"_s, user(u"zoe"_s)}, {u"adam"_s, user(u"adam"_s)}} << u"adam"_s;
+        QTest::newRow("guest") << u"{user} mentioned you in {file}"_s << QVariantMap{{u"user"_s, guest(u"carol"_s)}, {u"file"_s, file}} << QString();
+        QTest::newRow("user of another server") << u"{user} shared {file} with you"_s
+                                                << QVariantMap{{u"user"_s, user(u"bob"_s, u"other.example.com"_s)}, {u"file"_s, file}} << QString();
+        QTest::newRow("no user") << u"{file} was changed"_s << QVariantMap{{u"file"_s, file}} << QString();
+        QTest::newRow("no parameters") << u"Server update available"_s << QVariantMap{} << QString();
+    }
+
+    void testSubjectPersonUserId()
+    {
+        QFETCH(QString, subjectRich);
+        QFETCH(QVariantMap, subjectRichParameters);
+        QFETCH(QString, expectedUserId);
+
+        auto activity = OCC::Activity{};
+        activity._subjectRich = subjectRich;
+        activity._subjectRichParameters = subjectRichParameters;
+
+        QCOMPARE(activity.subjectPersonUserId(), expectedUserId);
+    }
+
     void testRichParametersWithDashKeyeee()
     {
         QJsonParseError parseError;

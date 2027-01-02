@@ -49,6 +49,7 @@ namespace {
 #define VERSION_C
 constexpr auto versionC = "version";
 #endif
+constexpr auto syncNotificationSourceC = QLatin1StringView("sync");
 }
 
 namespace OCC {
@@ -506,8 +507,6 @@ void Folder::createGuiLog(const QString &filename, LogStatus status, int count,
     const QString &renameTarget)
 {
     if (count > 0) {
-        Logger *logger = Logger::instance();
-
         QString file = QDir::toNativeSeparators(filename);
         QString text;
 
@@ -573,10 +572,22 @@ void Folder::createGuiLog(const QString &filename, LogStatus status, int count,
         if (!text.isEmpty()) {
             // Ignores the settings in case of an error or conflict
             if (status == LogStatusError || status == LogStatusConflict) {
-                logger->postGuiLog(tr("Sync Activity"), text);
+                postSyncIssueNotification(filename, text);
             }
         }
     }
+}
+
+void Folder::postSyncIssueNotification(const QString &filename, const QString &text) const
+{
+    const auto localPath = path() + filename;
+    const auto context = GuiNotificationContext{
+        .accountId = _accountState->account()->id(),
+        .source = syncNotificationSourceC,
+        .itemId = localPath,
+        .localPath = FileSystem::fileExists(localPath) ? localPath : QString{},
+    };
+    Logger::instance()->postGuiLog(tr("Sync Activity"), text, context);
 }
 
 void Folder::startVfs()

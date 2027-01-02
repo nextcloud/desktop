@@ -97,6 +97,7 @@ namespace Utility {
     OCSYNC_EXPORT int rand();
     OCSYNC_EXPORT void sleep(int sec);
     OCSYNC_EXPORT void usleep(int usec);
+    [[nodiscard]] OCSYNC_EXPORT QString joinNonEmpty(QStringList parts, QChar separator);
     OCSYNC_EXPORT QString formatFingerprint(const QByteArray &, bool colonSeparated = true);
     /**
      * @brief Create favorite link for sync folder with application name and icon

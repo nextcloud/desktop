@@ -294,6 +294,63 @@ private Q_SLOTS:
         QCOMPARE(fakeFolder.currentLocalState().children.count(), 4);
     }
 
+    void testSyncIssueNotificationsNameTheLocalFile()
+    {
+        QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        ConfigFile::setConfDir(configDir.path());
+        FolderMan::resetInstance();
+        _fm = FolderMan::instance();
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        const auto cleanupFolders = qScopeGuard([this] {
+            _fm->unloadAndDeleteAllFolders();
+        });
+
+        constexpr auto conflictedFile = "A/a1";
+        constexpr auto failingDownload = "B/new.txt";
+        fakeFolder.localModifier().appendByte(conflictedFile);
+        fakeFolder.remoteModifier().appendByte(conflictedFile);
+        fakeFolder.remoteModifier().appendByte(conflictedFile);
+        fakeFolder.remoteModifier().insert(failingDownload);
+        fakeFolder.setServerOverride(
+            [this, failingDownload](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+                if (operation == QNetworkAccessManager::GetOperation && request.url().path().endsWith(QString::fromLatin1(failingDownload))) {
+                    return new FakeErrorReply(operation, request, this, 500);
+                }
+                return nullptr;
+            });
+
+        auto definition = folderDefinition(fakeFolder.localPath());
+        definition.targetPath = QString();
+        const auto folder = _fm->addFolder(&fakeFolder.accountState(), definition);
+        QVERIFY(folder);
+
+        QSignalSpy guiLogSpy(Logger::instance(), &Logger::guiLog);
+        QSignalSpy syncFinishedSpy(folder, &Folder::syncFinished);
+        if (!folder->isBusy()) {
+            folder->startSync();
+        }
+        QVERIFY(syncFinishedSpy.wait());
+
+        QCOMPARE(guiLogSpy.count(), 2);
+        const auto conflictPath = folder->path() + QString::fromLatin1(conflictedFile);
+        const auto errorPath = folder->path() + QString::fromLatin1(failingDownload);
+        auto expectedPaths = QMap<QString, QString>{
+            {conflictPath, conflictPath},
+            {errorPath, QString{}},
+        };
+        for (const auto &arguments : guiLogSpy) {
+            const auto context = arguments.constLast().value<GuiNotificationContext>();
+            QCOMPARE(context.accountId, fakeFolder.account()->id());
+            QCOMPARE(context.source, u"sync"_s);
+            QVERIFY(context.link.isEmpty());
+            QVERIFY(expectedPaths.contains(context.itemId));
+            QCOMPARE(context.localPath, expectedPaths.take(context.itemId));
+        }
+        QVERIFY(expectedPaths.isEmpty());
+    }
+
     void testCheckPathValidityForNewFolder()
     {
         FolderMan::resetInstance();

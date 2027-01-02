@@ -87,6 +87,7 @@ struct RichSubjectParameter {
     Q_PROPERTY(QString name MEMBER name)
     Q_PROPERTY(QString path MEMBER path)
     Q_PROPERTY(QUrl link MEMBER link)
+    Q_PROPERTY(QString server MEMBER server)
 
 public:
     QString type;    // Required
@@ -94,6 +95,7 @@ public:
     QString name;    // Required
     QString path;    // Required (for files only)
     QUrl link;    // Optional (files only)
+    QString server; // Home server of a federated user. Empty for local users.
 };
 
 struct TalkNotificationData {
@@ -185,6 +187,7 @@ public:
     QString _fileAction;
     int _objectId = 0;
     TalkNotificationData _talkNotificationData;
+    QString _app;
     QString _objectType;
     QString _objectName;
     QString _subject;
@@ -240,6 +243,9 @@ public:
     [[nodiscard]] RecentActivityPreviewText recentActivityPreviewText() const;
 
     [[nodiscard]] QString compactNotificationTitle() const;
+
+    /// Returns the user ID for the notification avatar, or an empty string if the subject names no local user.
+    [[nodiscard]] QString subjectPersonUserId() const;
 
     [[nodiscard]] QString recentActivitySystemIconName() const;
 
