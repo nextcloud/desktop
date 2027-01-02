@@ -865,7 +865,8 @@ void SocketApi::command_ENCRYPT(const QString &localFile, SocketListener *listen
 
 void SocketApi::command_VERSION(const QString &, SocketListener *listener)
 {
-    listener->sendMessage(QLatin1String("VERSION:" MIRALL_VERSION_STRING ":" MIRALL_SOCKET_API_VERSION));
+    // openVFS needs the process id to let the client access files that are not downloaded yet.
+    listener->sendMessage(u"VERSION:" MIRALL_VERSION_STRING ":" MIRALL_SOCKET_API_VERSION ":%1"_s.arg(QCoreApplication::applicationPid()));
 }
 
 void SocketApi::command_SHARE_MENU_TITLE(const QString &, SocketListener *listener)
