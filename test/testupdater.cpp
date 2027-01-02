@@ -383,6 +383,7 @@ private Q_SLOTS:
         QVERIFY(!QFileInfo::exists(installer));
         const QSettings settings(cfg.configFile(), QSettings::IniFormat);
         QVERIFY(!settings.value("Updater/autoUpdateAttempted"_L1, false).toBool());
+        QVERIFY(!settings.contains("Updater/updateAvailable"_L1));
     }
 };
 
