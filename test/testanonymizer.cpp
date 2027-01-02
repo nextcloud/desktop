@@ -404,6 +404,15 @@ private Q_SLOTS:
         QCOMPARE(anonymizer.anonymizeText(QStringLiteral("My \"Doc\".txt a\\b.txt")), QStringLiteral("file_1.txt file_2.txt"));
     }
 
+    void testJournalNameAtEndOfLogLine()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedName(u"Orders"_s, true);
+        QCOMPARE(anonymizer.anonymizeText(u"Plans, Orders\n"_s), u"Plans, dir_1\n"_s);
+        QCOMPARE(anonymizer.anonymizeText(u"Orders\r\n"_s), u"dir_1\r\n"_s);
+        QCOMPARE(anonymizer.anonymizeText(u"Pending Orders\n"_s), u"Pending Orders\n"_s);
+    }
+
     void testSeededNameInCommaSeparatedListIsReplaced()
     {
         Anonymizer anonymizer;
