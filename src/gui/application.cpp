@@ -199,7 +199,8 @@ bool Application::configVersionMigration()
                             .arg((Migration::isDowngrade() ? tr("newer", "newer software version") : tr("older", "older software version")),
                                  deleteKeys.isEmpty() ? tr("ignoring") : tr("deleting"),
                                  backupFilesList.join("<br>")));
-        box.addButton(tr("Quit"), QMessageBox::AcceptRole);
+        // Without an escape button, QMessageBox ignores attempts to close it.
+        box.setEscapeButton(box.addButton(tr("Quit"), QMessageBox::AcceptRole));
         auto continueBtn = box.addButton(tr("Continue"), QMessageBox::DestructiveRole);
 
         box.exec();
