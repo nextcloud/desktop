@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include "pendingattachment.h"
 #include "usernotificationimage.h"
 
 #include <QCoreApplication>

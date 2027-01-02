@@ -311,6 +311,8 @@ IF( APPLE )
         macOS/usernotificationrequest.h
         macOS/usernotificationpresentation.h
         macOS/usernotificationpresentation.cpp
+        macOS/pendingattachment.h
+        macOS/pendingattachment.cpp
         macOS/usernotificationimage.h
         macOS/usernotificationimage.cpp
         macOS/localnetworkpermission.mm

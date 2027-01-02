@@ -4,6 +4,7 @@
  */
 
 #include "usernotificationrequest.h"
+#include "pendingattachment.h"
 #include "usernotificationimage.h"
 
 #include <QDir>

@@ -7,9 +7,9 @@
 
 #include "accountmanager.h"
 #include "networkjobs.h"
+#include "pendingattachment.h"
 
 #include <QDir>
-#include <QFile>
 #include <QLoggingCategory>
 #include <QTemporaryFile>
 
@@ -21,6 +21,7 @@ namespace OCC::Mac::UserNotification
 namespace
 {
 
+constexpr auto senderAvatarSize = 512; // pixels
 constexpr auto attachmentFileTemplate = "notification-XXXXXX.png";
 constexpr auto attachmentImageFormat = "PNG";
 
@@ -45,32 +46,6 @@ QString writeAttachmentImage(const QImage &image, const QString &directory)
 
     file.setAutoRemove(false);
     return file.fileName();
-}
-
-PendingAttachment::PendingAttachment(const std::chrono::milliseconds timeout, Completion completion)
-    : _completion(std::move(completion))
-{
-    _timeoutTimer.setSingleShot(true);
-    connect(&_timeoutTimer, &QTimer::timeout, this, [this] {
-        qCInfo(lcMacUserNotificationImage) << "Notification picture not ready in time, showing the notification without it.";
-        setAttachmentFile({});
-    });
-    _timeoutTimer.start(timeout);
-}
-
-void PendingAttachment::setAttachmentFile(const QString &path)
-{
-    if (!_completion) {
-        if (!path.isEmpty()) {
-            QFile::remove(path);
-        }
-        return;
-    }
-
-    _timeoutTimer.stop();
-    const auto completion = std::exchange(_completion, {});
-    completion(path);
-    deleteLater();
 }
 
 void requestSenderAvatar(const QString &accountId, const QString &userId, const QString &directory, PendingAttachment *pending)

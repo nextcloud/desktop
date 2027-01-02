@@ -5,6 +5,7 @@
 
 #include "accountmanager.h"
 #include "configfile.h"
+#include "macOS/pendingattachment.h"
 #include "macOS/usernotificationimage.h"
 #include "syncenginetestutils.h"
 
