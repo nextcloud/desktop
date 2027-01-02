@@ -4180,6 +4180,12 @@ För avancerade användare: det här problemet kan vara relaterat till flera syn
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
+        <source>These patterns apply to “%1” and its subfolders. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; and patterns from parent folders also apply.</source>
+        <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
         <source>These patterns apply to “%1”. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; also apply.</source>
         <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
         <translation>De här mönstren gäller för ”%1”. Även de &lt;a href=&quot;%2&quot;&gt;globala undantagsinställningarna&lt;/a&gt; gäller.</translation>
@@ -5005,6 +5011,28 @@ Det är inte möjligt att nedgradera versioner omedelbart: att byta från stabil
         <translation>Filnamnet är inte tillåtet på servern.</translation>
     </message>
     <message>
+        <location filename="../src/libsync/discovery.cpp" line="1249"/>
+        <source>The upload of %1 exceeds your remaining storage quota of %2.</source>
+        <extracomment>%1 is the upload size and %2 is the available personal storage.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1252"/>
+        <source>The upload of %1 exceeds the remaining storage quota of %2 for folder %3.</source>
+        <extracomment>%1 is the upload size, %2 is the available storage and %3 is the remote folder path.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1354"/>
+        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
+        <translation>Uppladdningen av %1 överskrider det återstående utrymmet på %2 i personliga filer.</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1357"/>
+        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
+        <translation>Uppladdningen av %1 överskrider det återstående utrymmet på %2 i mappen %3.</translation>
+    </message>
+    <message>
         <location filename="../src/libsync/discovery.cpp" line="2178"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
         <translation>Ignoreras eftersom det har undantagits i ”Välj vad som ska synkroniseras”</translation>
@@ -5050,16 +5078,6 @@ Det är inte möjligt att nedgradera versioner omedelbart: att byta från stabil
         <location filename="../src/libsync/discovery.cpp" line="1338"/>
         <source>Cannot sync due to invalid modification time</source>
         <translation>Det går inte att synkronisera på grund av ogiltig ändringstid</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1354"/>
-        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
-        <translation>Uppladdningen av %1 överskrider det återstående utrymmet på %2 i personliga filer.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1357"/>
-        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
-        <translation>Uppladdningen av %1 överskrider det återstående utrymmet på %2 i mappen %3.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1373"/>
