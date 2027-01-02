@@ -356,10 +356,11 @@ endif()
 
 if(APPLE AND TARGET nextcloudCore)
     option(BUILD_DOC_ASSETS_TESTS "Build tests for the standalone documentation capture tool" OFF)
+    add_subdirectory(tools/docassets EXCLUDE_FROM_ALL)
     if(BUILD_DOC_ASSETS_TESTS)
         enable_testing()
+        add_subdirectory(test/docassets)
     endif()
-    add_subdirectory(test/docassets EXCLUDE_FROM_ALL)
 endif()
 
 configure_file(config.h.in ${CMAKE_CURRENT_BINARY_DIR}/config.h)

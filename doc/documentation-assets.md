@@ -9,7 +9,7 @@ Connect NextcloudDev to the intended test server, let it sync, and quit all
 Nextcloud clients. From this checkout, run:
 
 ```sh
-./test/docassets/run.sh
+./tools/docassets/run.sh
 ```
 
 No arguments or environment variables are required. The script expects
@@ -48,7 +48,7 @@ startup. The script checks notification initialization before exporting. Always
 use `run.sh`; an older loose `bin/DocAssetsCapture` executable may still exist
 after upgrading the build and must not be used.
 
-The catalogue in `test/docassets/catalogue.cpp` covers wizard states, Settings,
+The catalogue in `tools/docassets/catalogue.cpp` covers wizard states, Settings,
 Activities, Search, Sharing, User Status, and Assistant. Wizard states use local
 fixtures. Account screens open the production windows with the saved account.
 
@@ -81,10 +81,17 @@ opening while taking screenshots.
 
 ## Validation
 
-The standalone `DocAssetsCaptureTest` target checks notification initialization in
-the bundled runner and covers configuration loading,
-invalid and ambiguous accounts, server/user matching, wizard capture and icons.
-Enable it with `BUILD_DOC_ASSETS_TESTS=ON` in the configured build.
+The tests in `test/docassets/` cover notification initialization, account
+configuration and matching, wizard capture, icons, and failed or partial exports.
+Enable `BUILD_DOC_ASSETS_TESTS=ON` in the client build to run them independently
+of the main test suite.
+
+```sh
+build_dir="$(./tools/docassets/compile.sh --print-build-dir)"
+cmake --build "$build_dir" --target DocAssetsCaptureTest
+ctest --test-dir "$build_dir" -R '^DocAssetsCaptureTest$' --output-on-failure
+```
+
 A complete live export requires the prepared test account and a logged-in
 macOS desktop session. Inspect the output for clipping, correct data, and
 native control rendering; successful PNG decoding is not visual validation.
