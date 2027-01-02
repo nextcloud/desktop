@@ -45,16 +45,6 @@ public:
     {
         validator.slotJobTimeout(url);
     }
-
-    static void callSlotCapabilitiesEtagReceived(ConnectionValidator &validator, const QByteArray &value, int statusCode)
-    {
-        validator.slotCapabilitiesEtagReceived(value, statusCode);
-    }
-
-    static void callSlotCapabilitiesReceived(ConnectionValidator &validator, const QJsonDocument &json, int statusCode)
-    {
-        validator.slotCapabilitiesReceived(json, statusCode);
-    }
 };
 
 }
@@ -429,120 +419,124 @@ private Q_SLOTS:
     }
 #endif
 
-    void capabilitiesEtagReceivedAndApplied()
+    void capabilitiesRevalidation()
     {
-        const auto account = capabilitiesAccount();
-        const auto accountState = AccountStatePtr(new FakeAccountState(account));
-        ConnectionValidator validator(accountState, {});
+        const auto account = createAccount();
+        const auto initialTag = R"("initial")"_ba;
+        const auto updatedTag = R"("updated")"_ba;
 
-        const auto json = QJsonDocument::fromJson(R"({
-            "ocs": {
-                "meta": {"status": "ok", "statuscode": 100},
-                "data": {
-                    "capabilities": {
-                        "core": {"status": {"version": "28.0.0"}},
-                        "files_sharing": {"api_enabled": true}
-                    }
-                }
-            }
-        })");
+        validate(account, {}, sharingEnabled, initialTag);
+        verifyInitialCapabilities(account);
 
-        const auto etag = QByteArrayLiteral("\"etag-123\"");
-        ConnectionValidatorTestAccess::callSlotCapabilitiesEtagReceived(validator, etag, 100);
-        ConnectionValidatorTestAccess::callSlotCapabilitiesReceived(validator, json, 100);
+        const QSignalSpy changes(account.data(), &Account::capabilitiesChanged);
+        validate(account, initialTag, {});
+        QCOMPARE(changes.count(), 0);
+        verifyInitialCapabilities(account);
 
-        QCOMPARE(account->capabilitiesEtag(), etag);
-        QVERIFY(account->capabilities().isValid());
+        validate(account, initialTag, sharingDisabled, updatedTag);
+        QVERIFY(!account->capabilities().shareAPI());
+        QCOMPARE(account->serverVersion(), u"29.0.0"_s);
+
+        validate(account, updatedTag, sharingEnabled);
         QVERIFY(account->capabilities().shareAPI());
-        QCOMPARE(account->serverVersion(), QStringLiteral("28.0.0"));
+        QCOMPARE(account->capabilities().etag(), QByteArray{});
+        validate(account, {}, sharingDisabled);
+        QVERIFY(!account->capabilities().shareAPI());
     }
 
-    void capabilitiesNotModifiedPreservesExistingCapabilities()
+    void failedResponseDoesNotReusePreviousTag()
     {
-        const auto account = capabilitiesAccount();
-        const auto accountState = AccountStatePtr(new FakeAccountState(account));
-        ConnectionValidator validator(accountState, {});
-
-        const auto json = QJsonDocument::fromJson(R"({
-            "ocs": {
-                "meta": {"status": "ok", "statuscode": 100},
-                "data": {
-                    "capabilities": {
-                        "core": {"status": {"version": "28.0.0"}},
-                        "files_sharing": {"api_enabled": true}
-                    }
-                }
-            }
-        })");
-
-        const auto etag = QByteArrayLiteral("\"etag-123\"");
-        ConnectionValidatorTestAccess::callSlotCapabilitiesEtagReceived(validator, etag, 100);
-        ConnectionValidatorTestAccess::callSlotCapabilitiesReceived(validator, json, 100);
-
-        // Now simulate a 304 Not Modified response with empty JSON
-        ConnectionValidatorTestAccess::callSlotCapabilitiesEtagReceived(validator, etag, 304);
-        ConnectionValidatorTestAccess::callSlotCapabilitiesReceived(validator, QJsonDocument(), 304);
-
-        // Existing capabilities must be preserved
-        QCOMPARE(account->capabilitiesEtag(), etag);
-        QVERIFY(account->capabilities().isValid());
-        QVERIFY(account->capabilities().shareAPI());
-        QCOMPARE(account->serverVersion(), QStringLiteral("28.0.0"));
+        const auto account = createAccount();
+        const auto tag = R"("valid")"_ba;
+        validate(account, {}, sharingEnabled, tag);
+        const auto error = R"({"ocs":{"meta":{"statuscode":500},"data":{"capabilities":{"core":{}}}}})";
+        validate(account, tag, error, R"("error")"_ba);
+        QVERIFY(account->capabilities().etag().isEmpty());
     }
 
-    void capabilitiesUpdatedWithNewEtag()
+    void invalidCapabilitiesDoNotSupplyAnEtag()
     {
-        const auto account = capabilitiesAccount();
-        const auto accountState = AccountStatePtr(new FakeAccountState(account));
-        ConnectionValidator validator(accountState, {});
-
-        const auto initialJson = QJsonDocument::fromJson(R"({
-            "ocs": {
-                "meta": {"status": "ok", "statuscode": 100},
-                "data": {
-                    "capabilities": {
-                        "core": {"status": {"version": "28.0.0"}},
-                        "files_sharing": {"api_enabled": true}
-                    }
-                }
-            }
-        })");
-        const auto initialEtag = QByteArrayLiteral("\"etag-initial\"");
-        ConnectionValidatorTestAccess::callSlotCapabilitiesEtagReceived(validator, initialEtag, 100);
-        ConnectionValidatorTestAccess::callSlotCapabilitiesReceived(validator, initialJson, 100);
-
-        const auto updatedJson = QJsonDocument::fromJson(R"({
-            "ocs": {
-                "meta": {"status": "ok", "statuscode": 100},
-                "data": {
-                    "capabilities": {
-                        "core": {"status": {"version": "29.0.0"}},
-                        "files_sharing": {"api_enabled": false}
-                    }
-                }
-            }
-        })");
-        const auto updatedEtag = QByteArrayLiteral("\"etag-updated\"");
-        ConnectionValidatorTestAccess::callSlotCapabilitiesEtagReceived(validator, updatedEtag, 100);
-        ConnectionValidatorTestAccess::callSlotCapabilitiesReceived(validator, updatedJson, 100);
-
-        QCOMPARE(account->capabilitiesEtag(), updatedEtag);
+        const auto account = createAccount();
+        validate(account, {}, R"({"ocs":{"meta":{"statuscode":100},"data":{}}})", R"("invalid")"_ba);
+        QVERIFY(!account->capabilities().isValid());
+        QVERIFY(account->capabilities().etag().isEmpty());
+        validate(account, {}, sharingEnabled);
         QVERIFY(account->capabilities().isValid());
-        QCOMPARE(account->capabilities().shareAPI(), false);
-        QCOMPARE(account->serverVersion(), QStringLiteral("29.0.0"));
     }
 
 private:
-    static AccountPtr capabilitiesAccount()
+    static constexpr auto sharingEnabled = R"({"ocs":{"meta":{"statuscode":100},"data":{"capabilities":{
+        "core":{"status":{"version":"28.0.0"}},"files_sharing":{"api_enabled":true}
+    }}}})";
+    static constexpr auto sharingDisabled = R"({"ocs":{"meta":{"statuscode":100},"data":{"capabilities":{
+        "core":{"status":{"version":"29.0.0"}},"files_sharing":{"api_enabled":false}
+    }}}})";
+
+    static void verifyInitialCapabilities(const AccountPtr &account)
+    {
+        QVERIFY(account->capabilities().shareAPI());
+        QCOMPARE(account->serverVersion(), u"28.0.0"_s);
+    }
+
+    static AccountPtr createAccount()
     {
         const auto account = Account::create();
-        account->setUrl(QUrl(u"https://cloud.example"_s));
-        const auto network = new FakeQNAM({});
-        network->setOverride([network](auto operation, const QNetworkRequest &request, QIODevice *) {
-            return new FakePayloadReply(operation, request, "{}", network);
-        });
-        account->setCredentials(new FakeCredentials(network));
+        account->setUrl(QUrl(u"https://cloud.example/owncloud"_s));
+        account->setCredentials(new FakeCredentials(new FakeQNAM({})));
         return account;
+    }
+
+    static QNetworkReply *validationReply(FakeQNAM *manager, QNetworkAccessManager::Operation operation, const QNetworkRequest &request)
+    {
+        const auto path = request.url().path();
+        if (path.endsWith(u"/status.php"_s)) {
+            return new FakePayloadReply(operation, request, R"({"installed":true})", manager);
+        }
+        if (path.endsWith(u"/terms_of_service/terms"_s)) {
+            return new FakePayloadReply(operation, request, R"({"ocs":{"data":{"hasSigned":false}}})", manager);
+        }
+        if (operation == QNetworkAccessManager::CustomOperation) {
+            return nullptr;
+        }
+        return new FakePayloadReply(operation, request, "{}", manager);
+    }
+
+    static void validate(const AccountPtr &account, const QByteArray &expectedTag, const QByteArray &body, const QByteArray &responseTag = {})
+    {
+        constexpr auto notModified = 304;
+        const auto manager = dynamic_cast<FakeQNAM *>(account->networkAccessManager());
+        QVERIFY(manager);
+        auto requests = QList<QNetworkRequest>{};
+        manager->setOverride([&](auto operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (request.url().path().endsWith(u"/cloud/capabilities"_s)) {
+                requests.append(request);
+                if (body.isEmpty()) {
+                    return new FakeJsonReply(operation, request, manager, notModified);
+                }
+                const auto reply = new FakePayloadReply(operation, request, body, manager);
+                if (!responseTag.isEmpty()) {
+                    reply->_additionalHeaders.insert(QNetworkRequest::ETagHeader, responseTag);
+                }
+                return reply;
+            }
+            return validationReply(manager, operation, request);
+        });
+
+        const auto validator = new ConnectionValidator(AccountStatePtr(new FakeAccountState(account)), {});
+        QSignalSpy result(validator, &ConnectionValidator::connectionResult);
+        validator->checkServerAndAuth();
+        const auto finished = result.wait();
+        manager->setOverride({});
+        QVERIFY(finished);
+        QCOMPARE(result.first().first().value<ConnectionValidator::Status>(), ConnectionValidator::NeedToSignTermsOfService);
+        verifyCapabilitiesRequest(requests, expectedTag);
+    }
+
+    static void verifyCapabilitiesRequest(const QList<QNetworkRequest> &requests, const QByteArray &expectedTag)
+    {
+        QCOMPARE(requests.size(), 1);
+        QCOMPARE(requests.first().hasRawHeader("If-None-Match"), !expectedTag.isEmpty());
+        QCOMPARE(requests.first().rawHeader("If-None-Match"), expectedTag);
     }
 };
 
