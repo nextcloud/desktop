@@ -865,7 +865,8 @@ void SocketApi::command_ENCRYPT(const QString &localFile, SocketListener *listen
 
 void SocketApi::command_VERSION(const QString &, SocketListener *listener)
 {
-    listener->sendMessage(QLatin1String("VERSION:" MIRALL_VERSION_STRING ":" MIRALL_SOCKET_API_VERSION));
+    // openVFS needs the process id to let the client access files that are not downloaded yet.
+    listener->sendMessage(u"VERSION:" MIRALL_VERSION_STRING ":" MIRALL_SOCKET_API_VERSION ":%1"_s.arg(QCoreApplication::applicationPid()));
 }
 
 void SocketApi::command_SHARE_MENU_TITLE(const QString &, SocketListener *listener)
@@ -1276,6 +1277,39 @@ void SocketApi::command_V2_HYDRATE_FILE(const QSharedPointer<SocketApiJobV2> &jo
         }
     } else {
         job->failure(QStringLiteral("cannot hydrate unknown file"));
+    }
+}
+
+void SocketApi::command_V2_DEHYDRATE_FILE(const QSharedPointer<SocketApiJobV2> &job) const
+{
+    const auto &arguments = job->arguments();
+    const auto fileData = FileData::get(arguments["file"_L1].toString());
+
+    if (!fileData.folder || !fileData.folder->accountState()->isConnected() || fileData.folder->isSyncRunning()) {
+        job->failure(u"cannot dehydrate files at the moment"_s);
+        return;
+    }
+
+    const auto record = fileData.journalRecord();
+    // HydrationJob cannot decrypt, so an end-to-end encrypted file could not be opened again.
+    const auto isPermitted = record._type == ItemTypeFile && record._fileId == arguments["fileId"_L1].toString().toUtf8() && !record.isE2eEncrypted()
+        && !FileSystem::fileChanged(fileData.localPath, record._fileSize, record._modtime);
+    job->success({{u"status"_s, isPermitted ? u"OK"_s : u"REFUSED"_s}});
+}
+
+void SocketApi::command_V2_DEHYDRATE_FILE_COMPLETION(const QSharedPointer<SocketApiJobV2> &job) const
+{
+    const auto fileData = FileData::get(job->arguments()["file"_L1].toString());
+    auto record = fileData.journalRecord();
+
+    // A sync may have moved or updated the file in the meantime.
+    if (record._type != ItemTypeFile || !fileData.folder->vfs().isDehydratedPlaceholder(fileData.localPath)) {
+        return;
+    }
+
+    record._type = ItemTypeVirtualFile;
+    if (const auto result = fileData.folder->journalDb()->setFileRecord(record); !result) {
+        qCWarning(lcSocketApi) << "Failed to record the dehydration of" << fileData.localPath << result.error();
     }
 }
 
