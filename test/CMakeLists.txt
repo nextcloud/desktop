@@ -344,6 +344,12 @@ set_tests_properties(LeaveShareTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offs
 nextcloud_add_test(MassDeletionQuestion)
 if(WIN32)
     nextcloud_add_test(SocketApi)
+
+    add_test(NAME VisualElementsManifest
+        COMMAND ${CMAKE_COMMAND}
+            "-DMANIFEST=${CMAKE_SOURCE_DIR}/theme/${APPLICATION_EXECUTABLE}.VisualElementsManifest.xml"
+            "-DICON_NAME=${APPLICATION_ICON_NAME}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/visualelementsmanifest.cmake")
 endif()
 
 if(MSVC AND BUILD_SHELL_INTEGRATION)
@@ -375,12 +381,6 @@ nextcloud_add_test(NetworkSettings)
 nextcloud_add_test(UpdateChannel)
 nextcloud_add_test(FileActionsModel)
 nextcloud_add_test(UriSchemeHandler)
-
-add_test(NAME VisualElementsManifest
-    COMMAND ${CMAKE_COMMAND}
-        "-DMANIFEST=${CMAKE_SOURCE_DIR}/theme/${APPLICATION_EXECUTABLE}.VisualElementsManifest.xml"
-        "-DICON_NAME=${APPLICATION_ICON_NAME}"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/visualelementsmanifest.cmake")
 
 configure_file(test_journal.db "${PROJECT_BINARY_DIR}/bin/test_journal.db" COPYONLY)
 
