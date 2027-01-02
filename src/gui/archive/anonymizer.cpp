@@ -474,9 +474,11 @@ QString Anonymizer::anonymizeEmailsAndHosts(const QString &text)
         return output;
     };
 
-    // Pseudonyms of seeded servers end in ".example" and of emails in ".invalid", so they are never replaced twice.
+    // A seeded host can already be a pseudonym while the local part of an email is still real.
     const auto isPseudonymOrProtected = [this](const QString &value) {
-        return value.endsWith(QLatin1String(".example")) || value.endsWith(QLatin1String(".invalid")) || _protectedValues.contains(value);
+        using namespace Qt::StringLiterals;
+        static const QRegularExpression pseudonym(uR"(^(?:server\d+\.example|email\d+@example\.invalid)$)"_s);
+        return pseudonym.match(value).hasMatch() || _protectedValues.contains(value);
     };
 
     auto result = text;
