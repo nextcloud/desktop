@@ -334,19 +334,21 @@ private Q_SLOTS:
         QVERIFY(syncFinishedSpy.wait());
 
         QCOMPARE(guiLogSpy.count(), 2);
-        const auto conflictContext = guiLogSpy.at(0).at(2).value<GuiNotificationContext>();
         const auto conflictPath = folder->path() + QString::fromLatin1(conflictedFile);
-        QCOMPARE(conflictContext.accountId, fakeFolder.account()->id());
-        QCOMPARE(conflictContext.source, u"sync"_s);
-        QCOMPARE(conflictContext.itemId, conflictPath);
-        QCOMPARE(conflictContext.localPath, conflictPath);
-        QVERIFY(conflictContext.link.isEmpty());
-
-        const auto errorContext = guiLogSpy.at(1).at(2).value<GuiNotificationContext>();
-        QCOMPARE(errorContext.accountId, fakeFolder.account()->id());
-        QCOMPARE(errorContext.source, u"sync"_s);
-        QCOMPARE(errorContext.itemId, folder->path() + QString::fromLatin1(failingDownload));
-        QVERIFY(errorContext.localPath.isEmpty());
+        const auto errorPath = folder->path() + QString::fromLatin1(failingDownload);
+        auto expectedPaths = QMap<QString, QString>{
+            {conflictPath, conflictPath},
+            {errorPath, QString{}},
+        };
+        for (const auto &arguments : guiLogSpy) {
+            const auto context = arguments.constLast().value<GuiNotificationContext>();
+            QCOMPARE(context.accountId, fakeFolder.account()->id());
+            QCOMPARE(context.source, u"sync"_s);
+            QVERIFY(context.link.isEmpty());
+            QVERIFY(expectedPaths.contains(context.itemId));
+            QCOMPARE(context.localPath, expectedPaths.take(context.itemId));
+        }
+        QVERIFY(expectedPaths.isEmpty());
     }
 
     void testCheckPathValidityForNewFolder()
