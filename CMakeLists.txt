@@ -354,6 +354,15 @@ elseif(BUILD_TESTING)
     message(STATUS "Skipping tests: BUILD_TESTING requires BUILD_GUI to be enabled.")
 endif()
 
+if(APPLE AND TARGET nextcloudCore)
+    option(BUILD_DOC_ASSETS_TESTS "Build tests for the standalone documentation capture tool" OFF)
+    add_subdirectory(tools/docassets EXCLUDE_FROM_ALL)
+    if(BUILD_DOC_ASSETS_TESTS)
+        enable_testing()
+        add_subdirectory(test/docassets)
+    endif()
+endif()
+
 configure_file(config.h.in ${CMAKE_CURRENT_BINARY_DIR}/config.h)
 configure_file(version.h.in ${CMAKE_CURRENT_BINARY_DIR}/version.h)
 
