@@ -1301,6 +1301,10 @@ void FolderMan::slotAccountRemoved(AccountState *accountState)
     for (const auto &folder : std::as_const(foldersToRemove)) {
         removeFolder(folder);
     }
+    if (!foldersToRemove.isEmpty()) {
+        // Pausing a departing folder reports its state before it is unloaded.
+        Q_EMIT folderSyncStateChange(nullptr);
+    }
 }
 
 void FolderMan::slotRemoveFoldersForAccount(AccountState *accountState)

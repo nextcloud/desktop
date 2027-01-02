@@ -56,6 +56,8 @@ class TestFolderMan: public QObject
         _openedInternalLinks.append(url);
     }
 
+    QTemporaryDir _accountRemovalTestDir;
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -695,6 +697,66 @@ private Q_SLOTS:
         QVERIFY(!folder2->syncPaused());
         QCOMPARE(folder1->syncResult().status(), SyncResult::NotYetStarted);
         QVERIFY(unmanagedFolder->syncPaused());
+    }
+
+    void testRefreshTrayStatusAfterAccountRemoval()
+    {
+        QVERIFY(_accountRemovalTestDir.isValid());
+        QVERIFY(ConfigFile::setConfDir(_accountRemovalTestDir.path()));
+        FolderMan::resetInstance();
+        _fm = FolderMan::instance();
+
+        const QDir dir(_accountRemovalTestDir.path());
+        QVERIFY(dir.mkpath(u"departing"_s));
+        QVERIFY(dir.mkpath(u"remaining"_s));
+
+        const auto accountManager = AccountManager::instance();
+        const auto addAccount = [accountManager](const QUrl &url) {
+            const auto account = Account::create();
+            account->setCredentials(new FakeCredentials{new FakeQNAM({})});
+            account->setUrl(url);
+            return accountManager->addAccount(account);
+        };
+        auto *departingAccount = addAccount(QUrl{u"https://departing.invalid"_s});
+        const auto remainingAccount = addAccount(QUrl{u"https://remaining.invalid"_s});
+        const auto cleanupAccounts = qScopeGuard([&] {
+            _fm->unloadAndDeleteAllFolders();
+            if (departingAccount) {
+                accountManager->removeAccountState(departingAccount);
+            }
+            accountManager->removeAccountState(remainingAccount);
+        });
+
+        const auto departingFolder = _fm->addFolder(departingAccount, folderDefinition(dir.filePath(u"departing"_s)));
+        const auto remainingFolder = _fm->addFolder(remainingAccount, folderDefinition(dir.filePath(u"remaining"_s)));
+        QVERIFY(departingFolder);
+        QVERIFY(remainingFolder);
+        departingFolder->setSyncState(SyncResult::Success);
+        remainingFolder->setSyncState(SyncResult::Success);
+
+        const auto overallStatus = [this] {
+            SyncResult::Status status = SyncResult::Undefined;
+            bool unresolvedConflicts = false;
+            ProgressInfo *progress = nullptr;
+            FolderMan::trayOverallStatus(_fm->map().values(), &status, &unresolvedConflicts, &progress);
+            return status;
+        };
+        QCOMPARE(_fm->map().size(), 2);
+        QCOMPARE(overallStatus(), SyncResult::Success);
+
+        // Recompute on the same notification used by the tray, not by polling the map.
+        auto observedStatus = SyncResult::Undefined;
+        QObject observer;
+        connect(_fm.get(), &FolderMan::folderSyncStateChange, &observer, [&] {
+            observedStatus = overallStatus();
+        });
+        accountManager->removeAccountState(departingAccount);
+        departingAccount = nullptr;
+
+        QCOMPARE(_fm->map().size(), 1);
+        QCOMPARE(_fm->map().values().constFirst(), remainingFolder);
+        QCOMPARE(overallStatus(), SyncResult::Success);
+        QCOMPARE(observedStatus, SyncResult::Success);
     }
 
     void testTrayOverallStatusWithPausedFolder_data()
