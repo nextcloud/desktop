@@ -562,6 +562,8 @@ private:
     void createGuiLog(const QString &filename, LogStatus status, int count,
         const QString &renameTarget = QString());
 
+    void postSyncIssueNotification(const QString &filename, const QString &text) const;
+
     void startVfs();
 
     void correctPlaceholderFiles();
