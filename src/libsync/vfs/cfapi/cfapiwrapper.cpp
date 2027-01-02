@@ -319,14 +319,6 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
     }
 
     QLocalSocket socket;
-    socket.connectToServer(requestId);
-    const auto connectResult = socket.waitForConnected();
-    if (!connectResult) {
-        qCWarning(lcCfApiWrapper) << "Couldn't connect the socket" << requestId << socket.error() << socket.errorString();
-        sendTransferError();
-        return;
-    }
-
     QLocalSocket signalSocket;
     const QString signalSocketName = requestId + ":cancellation";
     signalSocket.connectToServer(signalSocketName);
@@ -375,6 +367,15 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
             loop.quit();
         }
     });
+
+    // Accepting the data connection starts the download, so all handlers must be ready.
+    socket.connectToServer(requestId);
+    const auto connectResult = socket.waitForConnected();
+    if (!connectResult) {
+        qCWarning(lcCfApiWrapper) << "Couldn't connect the socket" << requestId << socket.error() << socket.errorString();
+        sendTransferError();
+        return;
+    }
 
     qCDebug(lcCfApiWrapper) << "Starting event loop 2";
     loop.exec();
