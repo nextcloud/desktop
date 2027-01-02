@@ -17,6 +17,7 @@
 
 #include <QBuffer>
 #include <QDomDocument>
+#include <QSet>
 #include <QUrlQuery>
 
 class QUrl;
@@ -202,6 +203,7 @@ private:
     bool _paginationEnabled = false;
     // Identifies the paginated listing on the server, empty when the listing is not paginated
     QByteArray _paginationToken;
+    QSet<QString> _paginationPaths;
     qint64 _paginationTotal = 0;
     qint64 _paginationReceived = 0;
     QStringList _subfolders;

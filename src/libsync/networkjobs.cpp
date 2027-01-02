@@ -566,6 +566,9 @@ bool LsColJob::processPage(qint64 *pageEntryCount)
             const auto startsWithFolder = name == request.url().adjusted(QUrl::StripTrailingSlash).path();
             validPage = startsWithFolder == _paginationToken.isEmpty();
         }
+        if (!_paginationToken.isEmpty()) {
+            _paginationPaths.insert(name);
+        }
         ++*pageEntryCount;
         if (validPage) {
             Q_EMIT directoryListingIterated(name, properties);
@@ -573,12 +576,17 @@ bool LsColJob::processPage(qint64 *pageEntryCount)
     });
     connect(&parser, &LsColXMLParser::finishedWithError, this, &LsColJob::finishedWithError);
 
-    return parser.parse(reply()->readAll(), &_folderInfos, request.url().path()) && validPage;
+    if (!parser.parse(reply()->readAll(), &_folderInfos, request.url().path()) || !validPage) {
+        return false;
+    }
+    // An overlapping page can have the expected length while omitting a child.
+    return _paginationToken.isEmpty() || _paginationPaths.size() == _paginationReceived + *pageEntryCount;
 }
 
 void LsColJob::restartListing()
 {
     _paginationToken.clear();
+    _paginationPaths.clear();
     _paginationTotal = 0;
     _paginationReceived = 0;
     _subfolders.clear();
