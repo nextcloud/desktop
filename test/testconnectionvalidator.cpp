@@ -13,6 +13,7 @@
 #include "testhelper.h"
 
 #include <QJsonDocument>
+#include <QMimeDatabase>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -464,7 +465,35 @@ private Q_SLOTS:
         QVERIFY(account->capabilities().isValid());
     }
 
+    void retriesMissingEditorsOnNotModified()
+    {
+        const auto account = createAccount();
+        const auto tag = R"("editors")"_ba;
+        const auto body = R"({"ocs":{"meta":{"statuscode":100},"data":{"capabilities":{
+            "files":{"directEditing":{"url":"https://cloud.example/edit","etag":"list"}}
+        }}}})";
+        const auto type = QMimeDatabase().mimeTypeForName(u"text/plain"_s);
+        const auto hasEditor = [&] {
+            auto caps = account->capabilities();
+            return caps.getDirectEditorForMimetype(type) != nullptr;
+        };
+
+        validate(account, {}, body, tag);
+        QCOMPARE(_editorRequests, 1);
+        QVERIFY(!hasEditor());
+
+        validate(account, tag, {});
+        QCOMPARE(_editorRequests, 2);
+        QVERIFY(QTest::qWaitFor(hasEditor));
+
+        validate(account, tag, {});
+        QCOMPARE(_editorRequests, 2);
+        QVERIFY(hasEditor());
+    }
+
 private:
+    int _editorRequests = 0;
+
     static constexpr auto sharingEnabled = R"({"ocs":{"meta":{"statuscode":100},"data":{"capabilities":{
         "core":{"status":{"version":"28.0.0"}},"files_sharing":{"api_enabled":true}
     }}}})";
@@ -486,9 +515,20 @@ private:
         return account;
     }
 
-    static QNetworkReply *validationReply(FakeQNAM *manager, QNetworkAccessManager::Operation operation, const QNetworkRequest &request)
+    QNetworkReply *validationReply(FakeQNAM *manager, QNetworkAccessManager::Operation operation, const QNetworkRequest &request)
     {
         const auto path = request.url().path();
+        if (path.endsWith(u"/directEditing"_s)) {
+            ++_editorRequests;
+            if (_editorRequests == 1) {
+                constexpr auto serviceUnavailable = 503;
+                return new FakeErrorReply(operation, request, manager, serviceUnavailable);
+            }
+            const auto editors = R"({"ocs":{"meta":{"statuscode":200},"data":{"editors":{
+                "text":{"id":"text","name":"Text","mimetypes":["text/plain"]}
+            }}}})";
+            return new FakePayloadReply(operation, request, editors, manager);
+        }
         if (path.endsWith(u"/status.php"_s)) {
             return new FakePayloadReply(operation, request, R"({"installed":true})", manager);
         }
@@ -501,7 +541,7 @@ private:
         return new FakePayloadReply(operation, request, "{}", manager);
     }
 
-    static void validate(const AccountPtr &account, const QByteArray &expectedTag, const QByteArray &body, const QByteArray &responseTag = {})
+    void validate(const AccountPtr &account, const QByteArray &expectedTag, const QByteArray &body, const QByteArray &responseTag = {})
     {
         constexpr auto notModified = 304;
         const auto manager = dynamic_cast<FakeQNAM *>(account->networkAccessManager());
