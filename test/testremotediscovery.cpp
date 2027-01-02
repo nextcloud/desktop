@@ -499,6 +499,41 @@ private Q_SLOTS:
         QVERIFY(paginated.subfolderSignals.first().last().endsWith(u"/big/zzz-dir/"_s));
     }
 
+    void testInvalidPaginationHeaders_data()
+    {
+        QTest::addColumn<QByteArray>("token");
+        QTest::addColumn<QByteArray>("total");
+
+        QTest::newRow("missing token") << QByteArray{} << QByteArray::number(LsColJob::paginationPageSize + 1);
+        QTest::newRow("missing total") << "token"_ba << QByteArray{};
+        QTest::newRow("invalid total") << "token"_ba << "invalid"_ba;
+        QTest::newRow("negative total") << "token"_ba << "-1"_ba;
+    }
+
+    void testInvalidPaginationHeaders()
+    {
+        QFETCH(QByteArray, token);
+        QFETCH(QByteArray, total);
+
+        FakeFolder folder{FileInfo::A12_B12_C12_S12(), {}, {}, false};
+        folder.setServerVersion(QString::fromLatin1(paginatingServerVersion));
+        folder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
+            if (!request.hasRawHeader("X-NC-Paginate")) {
+                return nullptr;
+            }
+            auto reply = new FakePropfindReply(folder.remoteModifier(), op, request, this);
+            reply->setRawHeader("X-NC-Paginate", "true");
+            reply->setRawHeader("X-NC-Paginate-Token", token);
+            reply->setRawHeader("X-NC-Paginate-Total", total);
+            return reply;
+        });
+
+        const auto listing = listDirectory(folder, u"A"_s, true);
+        QCOMPARE(listing.errors, 1);
+        QCOMPARE(listing.successes, 0);
+        QVERIFY(listing.entries.isEmpty());
+    }
+
     void testPaginatedListingRestartsWhenServerForgetsToken()
     {
         FakeFolder fakeFolder{remoteStateWithBigFolder(), {}, {}, false};
