@@ -207,6 +207,96 @@
     </message>
 </context>
 <context>
+    <name>AssistantActionConfirmation</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="62"/>
+        <source>The Assistant wants to perform sensitive actions on your behalf.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="86"/>
+        <source>Cancel</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="92"/>
+        <source>Confirm actions</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>AssistantActionDetails</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="30"/>
+        <source>Action details are unavailable.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="42"/>
+        <source>%1: %2</source>
+        <extracomment>%1 is an action parameter name, %2 is its value, which may contain formatted JSON.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="53"/>
+        <source>These actions only affect you.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="54"/>
+        <source>These actions affect specific other people.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="55"/>
+        <source>These actions affect a group or team of people.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="56"/>
+        <source>These actions may affect people or services outside this Nextcloud instance.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="65"/>
+        <source>Some content may be lost.</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>AssistantAttachmentDelegate</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="49"/>
+        <source>Attachment</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="67"/>
+        <source>Attachment preview</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="81"/>
+        <source>Preview unavailable</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="94"/>
+        <source>Open in Nextcloud</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="101"/>
+        <source>Download</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="108"/>
+        <source>Retry preview</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
     <name>AssistantChatView</name>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="44"/>
@@ -230,6 +320,20 @@
     </message>
 </context>
 <context>
+    <name>AssistantConversationDelegate</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantConversationDelegate.qml" line="60"/>
+        <source>Delete conversation &quot;%1&quot;</source>
+        <extracomment>%1 is the title of the conversation to delete.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantConversationDelegate.qml" line="85"/>
+        <source>Delete conversation</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
     <name>AssistantConversationPicker</name>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantConversationPicker.qml" line="24"/>
@@ -239,6 +343,30 @@
     <message>
         <location filename="../src/gui/assistant/qml/AssistantConversationPicker.qml" line="27"/>
         <source>Selected conversation</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>AssistantDeleteConversationDialog</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="41"/>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="44"/>
+        <source>Delete conversation?</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="74"/>
+        <source>This permanently deletes the conversation and its messages from the server, including in the web interface.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="92"/>
+        <source>Cancel</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="98"/>
+        <source>Delete</source>
         <translation type="unfinished"/>
     </message>
 </context>
@@ -1939,6 +2067,15 @@ Esta acción interromperá calquera sincronización que estea a executarse actua
     </message>
 </context>
 <context>
+    <name>OCC::AssistantAttachment</name>
+    <message>
+        <location filename="../src/gui/assistant/assistantattachment.cpp" line="38"/>
+        <source>File %1</source>
+        <extracomment>%1 is the numeric identifier of a chat attachment whose filename is not available.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
     <name>OCC::AssistantController</name>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="219"/>
@@ -1958,6 +2095,11 @@ Esta acción interromperá calquera sincronización que estea a executarse actua
         <translation type="unfinished"/>
     </message>
     <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="672"/>
+        <source>The action result is not available yet. Reload the conversation to check its status.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="480"/>
         <source>No supported assistant task types were returned.</source>
         <translation type="unfinished"/>
@@ -1965,6 +2107,16 @@ Esta acción interromperá calquera sincronización que estea a executarse actua
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="557"/>
         <source>Assistant task scheduled.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1023"/>
+        <source>The requested actions are no longer pending.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1024"/>
+        <source>The requested actions have changed. Review them before deciding.</source>
         <translation type="unfinished"/>
     </message>
     <message>
@@ -1976,6 +2128,11 @@ Esta acción interromperá calquera sincronización que estea a executarse actua
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="840"/>
         <source>Assistant request failed (%1).</source>
         <extracomment>%1 is the HTTP status code returned by the server.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1137"/>
+        <source>The action result could not be retrieved. Reload the conversation to check its status.</source>
         <translation type="unfinished"/>
     </message>
 </context>
@@ -2111,32 +2268,32 @@ Esta acción interromperá calquera sincronización que estea a executarse actua
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="398"/>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="734"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="732"/>
         <source>Local file changed during sync.</source>
         <translation>O ficheiro local cambiou durante a sincronización.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="508"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="506"/>
         <source>Network error: %1</source>
         <translation>Produciuse un erro na rede: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="554"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="552"/>
         <source>Error updating metadata: %1</source>
         <translation>Produciuse un erro ao actualizar os metadatos: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="557"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="555"/>
         <source>The file %1 is currently in use</source>
         <translation>O ficheiro %1 está en uso neste momento</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="716"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="714"/>
         <source>The local file was removed during sync.</source>
         <translation>O ficheiro local foi retirado durante a sincronización.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="764"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="765"/>
         <source>Restoration failed: %1</source>
         <translation>Produciuse un fallo na restauración: %1</translation>
     </message>
@@ -3075,7 +3232,7 @@ Isto significa que o cliente de sincronización podería non enviar os cambios i
         <translation>Produciuse un fallo na descarga do ficheiro virtual co código «%1», o estado «%2» e a mensaxe de erro «%3»</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1820"/>
+        <location filename="../src/gui/folder.cpp" line="1823"/>
         <source>A large number of files in the server have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by uploading from &apos;%1&apos; folder to the server.</source>
@@ -3084,7 +3241,7 @@ Confirme que quere proceder a estas eliminacións.
 Como alternativa, pode restaurar todos os ficheiros eliminados enviándoos desde o cartafol «%1» ao servidor.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1821"/>
+        <location filename="../src/gui/folder.cpp" line="1824"/>
         <source>A large number of files in your local '%1' folder have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by downloading them from the server.</source>
@@ -3093,22 +3250,22 @@ Confirme que quere proceder a estas eliminacións.
 Como alternativa, pode restaurar todos os ficheiros eliminados descargándoos do servidor.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1822"/>
+        <location filename="../src/gui/folder.cpp" line="1825"/>
         <source>Remove all files?</source>
         <translation>Quere retirar todos os ficheiros?</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1826"/>
+        <location filename="../src/gui/folder.cpp" line="1829"/>
         <source>Proceed with Deletion</source>
         <translation>Proceder á eliminación</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files to Server</source>
         <translation>Restaurar os ficheiros no servidor</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files from Server</source>
         <translation>Restaurar os ficheiros do servidor</translation>
     </message>
@@ -3489,7 +3646,7 @@ Para usuarios avanzados: este problema pode estar relacionado con varios ficheir
 <context>
     <name>OCC::FolderWatcher</name>
     <message>
-        <location filename="../src/gui/folderwatcher.cpp" line="176"/>
+        <location filename="../src/gui/folderwatcher.cpp" line="186"/>
         <source>The watcher did not receive a test notification.</source>
         <translation>O observador non recibiu unha notificación de proba.</translation>
     </message>
@@ -3497,7 +3654,7 @@ Para usuarios avanzados: este problema pode estar relacionado con varios ficheir
 <context>
     <name>OCC::FolderWatcherPrivate</name>
     <message>
-        <location filename="../src/gui/folderwatcher_linux.cpp" line="81"/>
+        <location filename="../src/gui/folderwatcher_linux.cpp" line="85"/>
         <source>This problem usually happens when the inotify watches are exhausted. Check the FAQ for details.</source>
         <translation>Este problema xeralmente acontece cando os reloxos inotify están esgotados. Comprobe as preguntas frecuentes (FAQ) para obter máis detalles.</translation>
     </message>
@@ -4019,6 +4176,12 @@ Para usuarios avanzados: este problema pode estar relacionado con varios ficheir
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="73"/>
         <source>Folder Ignore Settings</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
+        <source>These patterns apply to “%1” and its subfolders. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; and patterns from parent folders also apply.</source>
+        <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
         <translation type="unfinished"/>
     </message>
     <message>
@@ -4844,6 +5007,28 @@ Non é posible facer downgrade inmediatamente: cambiar de estable a empresarial 
         <translation type="unfinished"/>
     </message>
     <message>
+        <location filename="../src/libsync/discovery.cpp" line="1249"/>
+        <source>The upload of %1 exceeds your remaining storage quota of %2.</source>
+        <extracomment>%1 is the upload size and %2 is the available personal storage.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1252"/>
+        <source>The upload of %1 exceeds the remaining storage quota of %2 for folder %3.</source>
+        <extracomment>%1 is the upload size, %2 is the available storage and %3 is the remote folder path.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1354"/>
+        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
+        <translation>O envío de %1 excede en %2 o espazo restante nos ficheiros persoais.</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1357"/>
+        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
+        <translation>O envío de %1 excede en %2 o espazo restante no cartafol %3.</translation>
+    </message>
+    <message>
         <location filename="../src/libsync/discovery.cpp" line="2178"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
         <translation type="unfinished"/>
@@ -4889,16 +5074,6 @@ Non é posible facer downgrade inmediatamente: cambiar de estable a empresarial 
         <location filename="../src/libsync/discovery.cpp" line="1338"/>
         <source>Cannot sync due to invalid modification time</source>
         <translation>Non é posíbel sincronizar por mor dunha hora de modificación incorrecta</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1354"/>
-        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
-        <translation>O envío de %1 excede en %2 o espazo restante nos ficheiros persoais.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1357"/>
-        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
-        <translation>O envío de %1 excede en %2 o espazo restante no cartafol %3.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1373"/>
@@ -5285,60 +5460,60 @@ Non é posible facer downgrade inmediatamente: cambiar de estable a empresarial 
 <context>
     <name>OCC::PropagateUploadFileCommon</name>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="289"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="288"/>
         <source>File %1 cannot be uploaded because another file with the same name, differing only in case, exists</source>
         <translation>Non foi posíbel enviar o ficheiro %1 xa que existe outro co mesmo nome. Difire só nas maiusculas/minúsculas</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="344"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="420"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="433"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="343"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="419"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="432"/>
         <source>File %1 has invalid modification time. Do not upload to the server.</source>
         <translation>O ficheiro %1 ten unha hora de modificación incorrecta. Non o envíe ao servidor.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="443"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="442"/>
         <source>Local file changed during syncing. It will be resumed.</source>
         <translation>O ficheiro local cambiou durante a sincronización. Retomase.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="470"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="469"/>
         <source>Local file changed during sync.</source>
         <translation>O ficheiro local cambiou durante a sincronización.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="480"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="484"/>
         <source>Failed to unlock encrypted folder.</source>
         <translation>Produciuse un fallo ao desbloquear un cartafol cifrado.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="768"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="772"/>
         <source>Unable to upload an item with invalid characters</source>
         <translation>Non é posíbel enviar un elemento con caracteres non aceptados</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="862"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="866"/>
         <source>Error updating metadata: %1</source>
         <translation>Produciuse un erro ao actualizar os metadatos: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="865"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="869"/>
         <source>The file %1 is currently in use</source>
         <translation>O ficheiro %1 está en uso neste momento</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="300"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="762"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="299"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="766"/>
         <source>Upload of %1 exceeds the quota for the folder</source>
         <translation>O envío de %1 excede o límite de tamaño do cartafol</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="254"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="253"/>
         <source>Failed to upload encrypted file.</source>
         <translation>Produciuse un erro ao enviar un ficheiro cifrado.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="417"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="416"/>
         <source>File Removed (start upload) %1</source>
         <translation>Ficheiro retirado (iniciar o envío) %1</translation>
     </message>
@@ -5377,13 +5552,13 @@ Non é posible facer downgrade inmediatamente: cambiar de estable a empresarial 
         <translation>Falta o ID do ficheiro do servidor</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="553"/>
         <source>Folder is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>Non é posíbel acceder ao cartafol no servidor.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="555"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
         <source>File is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>Non é posíbel acceder ao ficheiro no servidor.</translation>

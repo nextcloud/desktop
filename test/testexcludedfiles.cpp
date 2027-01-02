@@ -807,6 +807,44 @@ private Q_SLOTS:
         QCOMPARE(excludedFiles->_excludeFiles[basePath].first(), customExcludeList);
     }
 
+    void testInheritedFolderExclusions_data()
+    {
+        using namespace Qt::StringLiterals;
+
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<QString>("allowedFile");
+        QTest::addColumn<ItemType>("type");
+        QTest::addColumn<CSYNC_EXCLUDE_TYPE>("expected");
+
+        QTest::newRow("global file") << u"parent/child/deep/file.tmp"_s << u"parent/file.bak"_s << ItemTypeFile << CSYNC_FILE_EXCLUDE_LIST;
+        QTest::newRow("parent file") << u"parent/child/file.log"_s << u"file.log"_s << ItemTypeFile << CSYNC_FILE_EXCLUDE_LIST;
+        QTest::newRow("parent directory") << u"parent/child/deep/cache"_s << u"parent/child/cache"_s << ItemTypeDirectory << CSYNC_FILE_EXCLUDE_AND_REMOVE;
+        QTest::newRow("parent path") << u"parent/child/report.txt"_s << u"parent/child/deep/report.txt"_s << ItemTypeFile << CSYNC_FILE_EXCLUDE_LIST;
+    }
+
+    void testInheritedFolderExclusions()
+    {
+        using namespace Qt::StringLiterals;
+
+        QFETCH(const QString, path);
+        QFETCH(const QString, allowedFile);
+        QFETCH(const ItemType, type);
+        QFETCH(const CSYNC_EXCLUDE_TYPE, expected);
+
+        const QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto parent = root.filePath(u"parent/"_s);
+        auto excludes = ExcludedFiles(root.path() + u'/');
+        excludes.addManualExclude(u"*.tmp"_s);
+        excludes.addManualExclude(u"*.log"_s, parent);
+        excludes.addManualExclude(u"]cache/"_s, parent);
+        excludes.addManualExclude(u"child/report.txt"_s, parent);
+        excludes.addManualExclude(u"*.bak"_s, parent + u"child/"_s);
+
+        QCOMPARE(excludes.traversalPatternMatch(path, type), expected);
+        QCOMPARE(excludes.traversalPatternMatch(allowedFile, ItemTypeFile), CSYNC_NOT_EXCLUDED);
+    }
+
     void testReloadExcludeFiles_fileDoesNotExist_returnTrue() {
         excludedFiles.reset(new ExcludedFiles());
         const QString nonExistingFile("directory/.sync-exclude.lst");

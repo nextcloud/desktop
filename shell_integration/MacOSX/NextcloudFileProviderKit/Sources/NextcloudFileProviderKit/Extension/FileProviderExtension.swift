@@ -644,6 +644,15 @@ import OSLog
                     log: log
                 )
             } catch {
+                // NSFileProviderReplicatedExtension.h: deleting an item unknown to the extension should report a success.
+                if (error as? NSFileProviderError)?.code == .noSuchItem, !identifier.rawValue.isEmpty, dbManager.isItemUnknown(identifier) {
+                    logger.info("Item to delete is unknown, reporting success.", [.item: identifier])
+                    removeSyncAction(actionId)
+                    progress.completedUnitCount = 1
+                    completionHandler(nil)
+                    return
+                }
+
                 logger.error("Could not resolve the item for deletion.", [.item: identifier, .error: error])
                 insertErrorAction(actionId)
                 completionHandler(error)

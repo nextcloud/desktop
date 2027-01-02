@@ -207,6 +207,96 @@
     </message>
 </context>
 <context>
+    <name>AssistantActionConfirmation</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="62"/>
+        <source>The Assistant wants to perform sensitive actions on your behalf.</source>
+        <translation>助理希望代您執行敏感操作。</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="86"/>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionConfirmation.qml" line="92"/>
+        <source>Confirm actions</source>
+        <translation>確認操作</translation>
+    </message>
+</context>
+<context>
+    <name>AssistantActionDetails</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="30"/>
+        <source>Action details are unavailable.</source>
+        <translation>無法取得操作詳情。</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="42"/>
+        <source>%1: %2</source>
+        <extracomment>%1 is an action parameter name, %2 is its value, which may contain formatted JSON.</extracomment>
+        <translation>%1：%2</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="53"/>
+        <source>These actions only affect you.</source>
+        <translation>這些操作只會影響您本人。</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="54"/>
+        <source>These actions affect specific other people.</source>
+        <translation>這些操作會影響其他指定人士。</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="55"/>
+        <source>These actions affect a group or team of people.</source>
+        <translation>這些操作會影響某個群組或團隊的成員。</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="56"/>
+        <source>These actions may affect people or services outside this Nextcloud instance.</source>
+        <translation>這些操作可能會影響此 Nextcloud 執行個體以外的人士或服務。</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantActionDetails.qml" line="65"/>
+        <source>Some content may be lost.</source>
+        <translation>部分內容可能會遺失。</translation>
+    </message>
+</context>
+<context>
+    <name>AssistantAttachmentDelegate</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="49"/>
+        <source>Attachment</source>
+        <translation>附件</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="67"/>
+        <source>Attachment preview</source>
+        <translation>附件預覽</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="81"/>
+        <source>Preview unavailable</source>
+        <translation>無法預覽</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="94"/>
+        <source>Open in Nextcloud</source>
+        <translation>在 Nextcloud 中開啟</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="101"/>
+        <source>Download</source>
+        <translation>下載</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantAttachmentDelegate.qml" line="108"/>
+        <source>Retry preview</source>
+        <translation>重試預覽</translation>
+    </message>
+</context>
+<context>
     <name>AssistantChatView</name>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantChatView.qml" line="44"/>
@@ -230,6 +320,20 @@
     </message>
 </context>
 <context>
+    <name>AssistantConversationDelegate</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantConversationDelegate.qml" line="60"/>
+        <source>Delete conversation &quot;%1&quot;</source>
+        <extracomment>%1 is the title of the conversation to delete.</extracomment>
+        <translation>刪除對話「%1」</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantConversationDelegate.qml" line="85"/>
+        <source>Delete conversation</source>
+        <translation>刪除對話</translation>
+    </message>
+</context>
+<context>
     <name>AssistantConversationPicker</name>
     <message>
         <location filename="../src/gui/assistant/qml/AssistantConversationPicker.qml" line="24"/>
@@ -240,6 +344,30 @@
         <location filename="../src/gui/assistant/qml/AssistantConversationPicker.qml" line="27"/>
         <source>Selected conversation</source>
         <translation>已選取的對話</translation>
+    </message>
+</context>
+<context>
+    <name>AssistantDeleteConversationDialog</name>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="41"/>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="44"/>
+        <source>Delete conversation?</source>
+        <translation>確定要刪除對話嗎？</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="74"/>
+        <source>This permanently deletes the conversation and its messages from the server, including in the web interface.</source>
+        <translation>這將從伺服器永久刪除該對話及其中的訊息，網頁介面亦不再顯示。</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="92"/>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/qml/AssistantDeleteConversationDialog.qml" line="98"/>
+        <source>Delete</source>
+        <translation>刪除</translation>
     </message>
 </context>
 <context>
@@ -1943,6 +2071,15 @@ This action will abort any currently running synchronization.</source>
     </message>
 </context>
 <context>
+    <name>OCC::AssistantAttachment</name>
+    <message>
+        <location filename="../src/gui/assistant/assistantattachment.cpp" line="38"/>
+        <source>File %1</source>
+        <extracomment>%1 is the numeric identifier of a chat attachment whose filename is not available.</extracomment>
+        <translation>檔案 %1</translation>
+    </message>
+</context>
+<context>
     <name>OCC::AssistantController</name>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="219"/>
@@ -1962,6 +2099,11 @@ This action will abort any currently running synchronization.</source>
         <translation>尚未有回覆。請稍後再試。</translation>
     </message>
     <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="672"/>
+        <source>The action result is not available yet. Reload the conversation to check its status.</source>
+        <translation>暫時未能取得操作結果。請重新載入對話以查看操作狀態。</translation>
+    </message>
+    <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="480"/>
         <source>No supported assistant task types were returned.</source>
         <translation>未傳回任何支援的助理任務類型。</translation>
@@ -1970,6 +2112,16 @@ This action will abort any currently running synchronization.</source>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="557"/>
         <source>Assistant task scheduled.</source>
         <translation>已排程助理任務。</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1023"/>
+        <source>The requested actions are no longer pending.</source>
+        <translation>所要求的操作已不再等待處理。</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1024"/>
+        <source>The requested actions have changed. Review them before deciding.</source>
+        <translation>所要求的操作已有變更。請先查看再作決定。</translation>
     </message>
     <message>
         <location filename="../src/gui/assistant/assistantcontroller.cpp" line="770"/>
@@ -1981,6 +2133,11 @@ This action will abort any currently running synchronization.</source>
         <source>Assistant request failed (%1).</source>
         <extracomment>%1 is the HTTP status code returned by the server.</extracomment>
         <translation>助理請求失敗（%1）。</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/assistant/assistantcontroller.cpp" line="1137"/>
+        <source>The action result could not be retrieved. Reload the conversation to check its status.</source>
+        <translation>無法取得操作結果。請重新載入對話以查看操作狀態。</translation>
     </message>
 </context>
 <context>
@@ -2115,32 +2272,32 @@ This action will abort any currently running synchronization.</source>
     </message>
     <message>
         <location filename="../src/libsync/bulkpropagatorjob.cpp" line="398"/>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="734"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="732"/>
         <source>Local file changed during sync.</source>
         <translation>近端端的檔案在同步過程中被更改。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="508"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="506"/>
         <source>Network error: %1</source>
         <translation>網絡錯誤：%1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="554"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="552"/>
         <source>Error updating metadata: %1</source>
         <translation>更新元數據時出錯：%1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="557"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="555"/>
         <source>The file %1 is currently in use</source>
         <translation>檔案 %1 正在使用中</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="716"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="714"/>
         <source>The local file was removed during sync.</source>
         <translation>近端的檔案在同步過程中被刪除。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="764"/>
+        <location filename="../src/libsync/bulkpropagatorjob.cpp" line="765"/>
         <source>Restoration failed: %1</source>
         <translation>復原失敗；%1</translation>
     </message>
@@ -2823,31 +2980,31 @@ This can be an issue with your OpenSSL libraries.</source>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="174"/>
         <source>Syncing</source>
         <comment>sync status of the file shown in the file details</comment>
-        <translation type="unfinished"/>
+        <translation>同步</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="176"/>
         <source>Synced with warnings</source>
         <comment>sync status of the file shown in the file details</comment>
-        <translation type="unfinished"/>
+        <translation>已同步但有警告</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="178"/>
         <source>Synced</source>
         <comment>sync status of the file shown in the file details</comment>
-        <translation type="unfinished"/>
+        <translation>已同步</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="180"/>
         <source>Sync error</source>
         <comment>sync status of the file shown in the file details</comment>
-        <translation type="unfinished"/>
+        <translation>同步錯誤</translation>
     </message>
     <message>
         <location filename="../src/gui/filedetails/filedetails.cpp" line="182"/>
         <source>Excluded from sync</source>
         <comment>sync status of the file shown in the file details</comment>
-        <translation type="unfinished"/>
+        <translation>已排除於同步範圍之外</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/filedetails/filedetails.cpp" line="163"/>
@@ -3077,7 +3234,7 @@ This means that the synchronization client might not upload local changes immedi
         <translation>虛擬檔案下載失敗，代碼為“%1”，狀態為“%2”，錯誤訊息為“%3”</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1820"/>
+        <location filename="../src/gui/folder.cpp" line="1823"/>
         <source>A large number of files in the server have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by uploading from &apos;%1&apos; folder to the server.</source>
@@ -3086,7 +3243,7 @@ Alternatively, you can restore all deleted files by uploading from &apos;%1&apos
 或者，您也可以從「%1」資料夾上傳至伺服器來還原所有已刪除的檔案。</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1821"/>
+        <location filename="../src/gui/folder.cpp" line="1824"/>
         <source>A large number of files in your local '%1' folder have been deleted.
 Please confirm if you'd like to proceed with these deletions.
 Alternatively, you can restore all deleted files by downloading them from the server.</source>
@@ -3095,22 +3252,22 @@ Alternatively, you can restore all deleted files by downloading them from the se
 或者，您也可以從伺服器下載這些檔案來還原所有已刪除的檔案。</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1822"/>
+        <location filename="../src/gui/folder.cpp" line="1825"/>
         <source>Remove all files?</source>
         <translation>移除所有檔案？</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1826"/>
+        <location filename="../src/gui/folder.cpp" line="1829"/>
         <source>Proceed with Deletion</source>
         <translation>繼續刪除</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files to Server</source>
         <translation>將檔案還原到伺服器</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1827"/>
+        <location filename="../src/gui/folder.cpp" line="1830"/>
         <source>Restore Files from Server</source>
         <translation>從伺服器還原檔案</translation>
     </message>
@@ -3491,7 +3648,7 @@ For advanced users: this issue might be related to multiple sync database files 
 <context>
     <name>OCC::FolderWatcher</name>
     <message>
-        <location filename="../src/gui/folderwatcher.cpp" line="176"/>
+        <location filename="../src/gui/folderwatcher.cpp" line="186"/>
         <source>The watcher did not receive a test notification.</source>
         <translation>觀察者未收到測試通知。</translation>
     </message>
@@ -3499,7 +3656,7 @@ For advanced users: this issue might be related to multiple sync database files 
 <context>
     <name>OCC::FolderWatcherPrivate</name>
     <message>
-        <location filename="../src/gui/folderwatcher_linux.cpp" line="81"/>
+        <location filename="../src/gui/folderwatcher_linux.cpp" line="85"/>
         <source>This problem usually happens when the inotify watches are exhausted. Check the FAQ for details.</source>
         <translation>這個問題通常是因為 inotify 監視器資源耗盡。請到問與答查看更多詳細資料。</translation>
     </message>
@@ -4022,6 +4179,12 @@ For advanced users: this issue might be related to multiple sync database files 
         <location filename="../src/gui/ignorelisteditor.cpp" line="73"/>
         <source>Folder Ignore Settings</source>
         <translation>資料夾不用理會設定</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
+        <source>These patterns apply to “%1” and its subfolders. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; and patterns from parent folders also apply.</source>
+        <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
@@ -4850,6 +5013,28 @@ Downgrading versions is not possible immediately: changing from stable to enterp
         <translation>伺服器不允許使用此檔案名稱。</translation>
     </message>
     <message>
+        <location filename="../src/libsync/discovery.cpp" line="1249"/>
+        <source>The upload of %1 exceeds your remaining storage quota of %2.</source>
+        <extracomment>%1 is the upload size and %2 is the available personal storage.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1252"/>
+        <source>The upload of %1 exceeds the remaining storage quota of %2 for folder %3.</source>
+        <extracomment>%1 is the upload size, %2 is the available storage and %3 is the remote folder path.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1354"/>
+        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
+        <translation>%1 的上傳超過了個人檔案中剩餘空間的 %2。</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1357"/>
+        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
+        <translation>%1 的上傳超過了資料夾 %3 中的剩餘空間的 %2。</translation>
+    </message>
+    <message>
         <location filename="../src/libsync/discovery.cpp" line="2178"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
         <translation>因已在「選擇要同步的內容」中排除而被忽略</translation>
@@ -4895,16 +5080,6 @@ Downgrading versions is not possible immediately: changing from stable to enterp
         <location filename="../src/libsync/discovery.cpp" line="1338"/>
         <source>Cannot sync due to invalid modification time</source>
         <translation>由於修改時間無效，無法同步</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1354"/>
-        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
-        <translation>%1 的上傳超過了個人檔案中剩餘空間的 %2。</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1357"/>
-        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
-        <translation>%1 的上傳超過了資料夾 %3 中的剩餘空間的 %2。</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1373"/>
@@ -5291,60 +5466,60 @@ Downgrading versions is not possible immediately: changing from stable to enterp
 <context>
     <name>OCC::PropagateUploadFileCommon</name>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="289"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="288"/>
         <source>File %1 cannot be uploaded because another file with the same name, differing only in case, exists</source>
         <translation>%1檔案未能上傳，因為另一個同名（僅大小寫不同）的檔案已經存在</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="344"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="420"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="433"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="343"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="419"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="432"/>
         <source>File %1 has invalid modification time. Do not upload to the server.</source>
         <translation>檔案 %1 的修改時間無效。 請勿上傳到伺服器。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="443"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="442"/>
         <source>Local file changed during syncing. It will be resumed.</source>
         <translation>近端端的檔案在同步的過程中被更改，此檔案將會被還原。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="470"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="469"/>
         <source>Local file changed during sync.</source>
         <translation>近端端的檔案在同步過程中被更改。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="480"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="484"/>
         <source>Failed to unlock encrypted folder.</source>
         <translation>無法解鎖加密資料夾。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="768"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="772"/>
         <source>Unable to upload an item with invalid characters</source>
         <translation>無法上傳包含無效字符的項目</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="862"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="866"/>
         <source>Error updating metadata: %1</source>
         <translation>更新元數據時出錯：%1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="865"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="869"/>
         <source>The file %1 is currently in use</source>
         <translation>檔案 %1 正在使用中</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="300"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="762"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="299"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="766"/>
         <source>Upload of %1 exceeds the quota for the folder</source>
         <translation>上傳%1將會超過資料夾的大小限制</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="254"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="253"/>
         <source>Failed to upload encrypted file.</source>
         <translation>上傳加密檔案失敗。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="417"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="416"/>
         <source>File Removed (start upload) %1</source>
         <translation>移除檔案（開始上傳）%1</translation>
     </message>
@@ -5383,13 +5558,13 @@ Downgrading versions is not possible immediately: changing from stable to enterp
         <translation>伺服器遺失檔案ID</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="553"/>
         <source>Folder is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>無法存取伺服器上的資料夾。</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="555"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="554"/>
         <source>File is not accessible on the server.</source>
         <comment>server error</comment>
         <translation>無法存取伺服器上的檔案。</translation>
@@ -5646,7 +5821,7 @@ Downgrading versions is not possible immediately: changing from stable to enterp
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="235"/>
         <source>Copy private link to clipboard</source>
-        <translation>將私用連結複製至剪貼板</translation>
+        <translation>將私用連結複製至剪貼簿</translation>
     </message>
     <message>
         <location filename="../src/gui/socketapi/socketapi.cpp" line="238"/>
@@ -7578,7 +7753,7 @@ Server replied with error: %2</source>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="145"/>
         <source>Link copied to clipboard</source>
         <extracomment>Short confirmation shown at the bottom of the share dialog after a link was copied.</extracomment>
-        <translation>已複製連結至剪貼板</translation>
+        <translation>已複製連結至剪貼簿</translation>
     </message>
     <message>
         <location filename="../src/gui/sharing/ShareDialog.qml" line="204"/>

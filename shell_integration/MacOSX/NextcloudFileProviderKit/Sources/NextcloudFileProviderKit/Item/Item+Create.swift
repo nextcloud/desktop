@@ -120,7 +120,13 @@ public extension Item {
         // view, so set `visitedDirectory` to keep future change scans covering it
         // (nextcloud/desktop#9688, #10681).
         directory.visitedDirectory = true
-        dbManager.addItemMetadata(directory)
+        do {
+            try await dbManager.persistCreatedDirectory(directory)
+        } catch {
+            logger.error("Could not persist the created directory.", [.item: directory.ocId, .error: error])
+            // The directory exists remotely. A retry can adopt it rather than reporting an unrecorded item.
+            return (nil, CocoaError(.fileWriteUnknown))
+        }
 
         let displayFileActions = await Item.typeHasApplicableContextMenuItems(account: account, remoteInterface: remoteInterface, candidate: directory.contentType)
 

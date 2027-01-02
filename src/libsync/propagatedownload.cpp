@@ -26,6 +26,7 @@
 #include <QFileInfo>
 #include <QDir>
 
+#include <QtConcurrentRun>
 #include <cmath>
 
 namespace OCC {
@@ -684,17 +685,16 @@ void PropagateDownloadFile::startDownload()
     _tmpFile.setFileName(propagator()->fullLocalPath(tmpFileName));
     makeParentFolderModifiable(_tmpFile.fileName());
 
+    // Appending and Windows FlushFileBuffers both require write access.
+    if (_tmpFile.exists()) {
+        FileSystem::setFileReadOnly(_tmpFile.fileName(), false);
+    }
+
     _resumeStart = _tmpFile.size();
     if (_resumeStart > 0 && _resumeStart == _item->_size) {
         qCInfo(lcPropagateDownload) << "File is already complete, no need to download";
-        downloadFinished();
+        flushDownloadToDisk();
         return;
-    }
-
-    // Can't open(Append) read-only files, make sure to make
-    // file writable if it exists.
-    if (_tmpFile.exists()) {
-        FileSystem::setFileReadOnly(_tmpFile.fileName(), false);
     }
 
     if (!_tmpFile.open(QIODevice::Append | QIODevice::Unbuffered)) {
@@ -782,11 +782,7 @@ void PropagateDownloadFile::setDeleteExistingFolder(bool enabled)
 
 void PropagateDownloadFile::done(const SyncFileItem::Status status, const QString &errorString, const ErrorCategory category)
 {
-    if (_needParentFolderRestorePermissions) {
-        FileSystem::setFolderPermissions(QString::fromStdWString(_parentPath.wstring()), FileSystem::FolderPermissions::ReadOnly);
-        Q_EMIT propagator()->touchedFile(QString::fromStdWString(_parentPath.wstring()));
-        _needParentFolderRestorePermissions = false;
-    }
+    restoreParentFolderPermissions();
     PropagateItemJob::done(status, errorString, category);
 }
 
@@ -815,6 +811,17 @@ void PropagateDownloadFile::makeParentFolderModifiable(const QString &fileName)
         Q_EMIT propagator()->touchedFile(QString::fromStdWString(_parentPath.wstring()));
         _needParentFolderRestorePermissions = true;
     }
+}
+
+void PropagateDownloadFile::restoreParentFolderPermissions()
+{
+    if (!_needParentFolderRestorePermissions) {
+        return;
+    }
+    _needParentFolderRestorePermissions = false;
+    const auto parent = QString::fromStdWString(_parentPath.wstring());
+    FileSystem::setFolderPermissions(parent, FileSystem::FolderPermissions::ReadOnly);
+    Q_EMIT propagator()->touchedFile(parent);
 }
 
 const char owncloudCustomSoftErrorStringC[] = "owncloud-custom-soft-error-string";
@@ -1143,15 +1150,38 @@ void PropagateDownloadFile::localFileContentChecksumComputed(const QByteArray &c
 
 void PropagateDownloadFile::finalizeDownload()
 {
-    if (isEncrypted()) {
-        if (_downloadEncryptedHelper->decryptFile(_tmpFile)) {
-            downloadFinished();
-        } else {
-            done(SyncFileItem::NormalError, _downloadEncryptedHelper->errorString(), ErrorCategory::GenericError);
-        }
-    } else {
-        downloadFinished();
+    if (isEncrypted() && !_downloadEncryptedHelper->decryptFile(_tmpFile)) {
+        done(SyncFileItem::NormalError, _downloadEncryptedHelper->errorString(), ErrorCategory::GenericError);
+        return;
     }
+    flushDownloadToDisk();
+}
+
+void PropagateDownloadFile::flushDownloadToDisk()
+{
+    // The journal must never record a file whose data could still be lost in a crash.
+    connect(
+        &_flushWatcher,
+        &QFutureWatcherBase::finished,
+        this,
+        [this] {
+            if (propagator()->_abortRequested) {
+                return;
+            }
+            if (const auto result = _flushWatcher.result(); !result) {
+                qCWarning(lcPropagateDownload) << "Could not flush" << _tmpFile.fileName() << "to disk:" << result.error();
+                done(SyncFileItem::SoftError, result.error(), ErrorCategory::GenericError);
+                return;
+            }
+            downloadFinished();
+        },
+        Qt::SingleShotConnection);
+    _flushWatcher.setFuture(QtConcurrent::run([fileName = _tmpFile.fileName()]() -> Result<void, QString> {
+        if (QString errorString; !FileSystem::flushFileToDisk(fileName, &errorString)) {
+            return errorString;
+        }
+        return {};
+    }));
 }
 
 void PropagateDownloadFile::downloadFinished()
@@ -1319,11 +1349,11 @@ void PropagateDownloadFile::downloadFinished()
 
     FileSystem::setFileHidden(filename, false);
 
-    if (_needParentFolderRestorePermissions) {
-        FileSystem::setFolderPermissions(QString::fromStdWString(_parentPath.wstring()), FileSystem::FolderPermissions::ReadOnly);
-        Q_EMIT propagator()->touchedFile(QString::fromStdWString(_parentPath.wstring()));
-        _needParentFolderRestorePermissions = false;
+    if (const auto folderPath = QFileInfo{filename}.absolutePath(); !FileSystem::flushFolderToDisk(folderPath, &error)) {
+        qCWarning(lcPropagateDownload) << "Could not flush" << folderPath << "to disk:" << error;
     }
+
+    restoreParentFolderPermissions();
 
     // Maybe we downloaded a newer version of the file than we thought we would...
     // Get up to date information for the journal.
@@ -1427,6 +1457,14 @@ void PropagateDownloadFile::slotDownloadProgress(qint64 received, qint64)
 
 void PropagateDownloadFile::abort(PropagatorJob::AbortType abortType)
 {
+    if (_flushWatcher.future().isValid()) {
+        // The worker can finish after the propagator has cleared its abort flag.
+        _flushWatcher.disconnect(this);
+        if (_needParentFolderRestorePermissions && !propagator()->localPathContainsSymlink(_item->_file.section(u'/', 0, -2))) {
+            restoreParentFolderPermissions();
+        }
+    }
+
     if (_job && _job->reply()) {
         _job->reply()->abort();
     }

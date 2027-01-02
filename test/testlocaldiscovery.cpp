@@ -52,6 +52,29 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void testChildExcludeListKeepsGlobalDirectoryRule()
+    {
+        auto folder = FakeFolder{FileInfo{}};
+        folder.syncEngine().excludedFiles().addManualExclude(u"]cache/"_s);
+        folder.localModifier().mkdir(u"project"_s);
+        QFile rules(QDir(folder.localPath()).filePath(u"project/.sync-exclude.lst"_s));
+        QVERIFY(rules.open(QIODevice::WriteOnly));
+        const auto pattern = "*.local\n"_ba;
+        QCOMPARE(rules.write(pattern), pattern.size());
+        rules.close();
+
+        folder.localModifier().mkdir(u"project/cache"_s);
+        folder.localModifier().insert(u"project/cache/data"_s);
+        folder.localModifier().insert(u"project/config.local"_s);
+        folder.localModifier().insert(u"project/readme"_s);
+        QVERIFY(folder.syncOnce());
+
+        auto remote = folder.currentRemoteState();
+        QVERIFY(remote.find(u"project/readme"_s));
+        QVERIFY(!remote.find(u"project/config.local"_s));
+        QVERIFY(!remote.find(u"project/cache"_s));
+    }
+
     void testFileOpenedAsDirectoryCompletesDiscoveryJob()
     {
         QTemporaryDir temporaryDirectory;
@@ -484,6 +507,60 @@ private Q_SLOTS:
         QCOMPARE(completeSpy.findItem(livePhotoMov)->_status, SyncFileItem::Status::Success);
         QCOMPARE(completeSpy.findItem(livePhotoMov)->_instruction, CSYNC_INSTRUCTION_SYNC);
         QCOMPARE(completeSpy.findItem(livePhotoMov)->_direction, SyncFileItem::Direction::Down);
+    }
+
+    void testFileEmptiedWithUnchangedMtime_data()
+    {
+        QTest::addColumn<bool>("keepModTime");
+        QTest::addColumn<bool>("remoteChanged");
+        QTest::addColumn<bool>("expectUpload");
+
+        QTest::newRow("emptied by a crash") << true << false << false;
+        QTest::newRow("emptied by a crash, changed on the server") << true << true << false;
+        QTest::newRow("emptied by an edit") << false << false << true;
+    }
+
+    void testFileEmptiedWithUnchangedMtime()
+    {
+        QFETCH(bool, keepModTime);
+        QFETCH(bool, remoteChanged);
+        QFETCH(bool, expectUpload);
+
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        const auto fileName = u"A/a1"_s;
+        const auto localFilePath = fakeFolder.localPath() + fileName;
+        QCOMPARE_GT(fakeFolder.currentLocalState().find(fileName)->size, 0);
+
+        SyncJournalFileRecord syncedRecord;
+        QVERIFY(fakeFolder.syncJournal().getFileRecord(fileName, &syncedRecord));
+        quint64 syncedInode = 0;
+        QVERIFY(FileSystem::getInode(localFilePath, &syncedInode));
+        QCOMPARE(syncedRecord._inode, syncedInode);
+
+        const auto syncedModTime = FileSystem::getModTime(localFilePath);
+        QVERIFY(QFile::resize(localFilePath, 0));
+        QVERIFY(FileSystem::setModTime(localFilePath, keepModTime ? syncedModTime : syncedModTime + 1));
+        quint64 emptiedInode = 0;
+        QVERIFY(FileSystem::getInode(localFilePath, &emptiedInode));
+        QCOMPARE(emptiedInode, syncedInode);
+
+        if (remoteChanged) {
+            fakeFolder.remoteModifier().appendByte(fileName);
+        }
+        const auto remoteSize = fakeFolder.currentRemoteState().find(fileName)->size;
+
+        ItemCompletedSpy completeSpy(fakeFolder);
+        QVERIFY(fakeFolder.syncOnce());
+
+        if (expectUpload) {
+            QCOMPARE(completeSpy.findItem(fileName)->_direction, SyncFileItem::Up);
+            QCOMPARE(fakeFolder.currentRemoteState().find(fileName)->size, 0);
+            return;
+        }
+
+        QCOMPARE(completeSpy.findItem(fileName)->_instruction, remoteChanged ? CSYNC_INSTRUCTION_CONFLICT : CSYNC_INSTRUCTION_SYNC);
+        QCOMPARE(fakeFolder.currentRemoteState().find(fileName)->size, remoteSize);
+        QCOMPARE(fakeFolder.currentLocalState().find(fileName)->size, remoteSize);
     }
 
     void testCreateFileWithTrailingSpaces_localAndRemoteTrimmedDoNotExist_renameAndUploadFile()
@@ -985,107 +1062,49 @@ private Q_SLOTS:
 
     void testDiscoveryUsesCorrectQuotaSource()
     {
-        //setup sync folder
-        FakeFolder fakeFolder{FileInfo{}};
+        constexpr auto initialQuota = 500;
+        constexpr auto increasedQuota = 600;
+        auto remote = FileInfo::A12_B12_C12_S12();
+        remote.setFolderQuota(u"A"_s, {0, initialQuota});
+        auto folder = FakeFolder{remote};
+        auto completed = ItemCompletedSpy{folder};
+        auto record = SyncJournalFileRecord{};
+        QVERIFY(folder.syncJournal().getFileRecord(u"A"_s, &record));
+        QCOMPARE(record._folderQuota.bytesAvailable, initialQuota);
 
-        // create folder
-        const QString folderA("A");
-        fakeFolder.localModifier().mkdir(folderA);
-        fakeFolder.remoteModifier().mkdir(folderA);
-        fakeFolder.remoteModifier().setFolderQuota(folderA, {0, 500});
+        // Case 1: The fresh PROPFIND quota overrides the cached value even when the child ETag is unchanged.
+        const auto blocked = u"A/blocked"_s;
+        folder.remoteModifier().setFolderQuota(u"A"_s, {0, 0});
+        folder.localModifier().insert(blocked);
+        QVERIFY(!folder.syncOnce());
+        const auto item = completed.findItem(blocked);
+        QVERIFY(item);
+        QCOMPARE(item->_status, SyncFileItem::DetailError);
 
-        // sync folderA
-        ItemCompletedSpy syncSpy(fakeFolder);
-        QVERIFY(fakeFolder.syncOnce());
-        QCOMPARE(syncSpy.findItem(folderA)->_status, SyncFileItem::Status::NoStatus);
+        // Case 2: Zero quota still allows downloads and empty uploads.
+        const auto download = u"A/download"_s;
+        const auto empty = u"A/empty"_s;
+        folder.remoteModifier().insert(download);
+        folder.localModifier().insert(empty, 0);
+        QVERIFY(!folder.syncOnce());
+        QVERIFY(folder.currentLocalState().find(download));
+        QVERIFY(folder.currentRemoteState().find(empty));
+        QVERIFY(!folder.currentRemoteState().find(blocked));
 
-        // check db quota for folderA - bytesAvailable is 500
-        SyncJournalFileRecord recordFolderA;
-        QVERIFY(fakeFolder.syncJournal().getFileRecord(folderA, &recordFolderA));
-        QCOMPARE(recordFolderA._folderQuota.bytesAvailable, 500);
+        // Case 3: Increasing the quota allows the blocked upload to finish.
+        folder.remoteModifier().setFolderQuota(u"A"_s, {0, increasedQuota}, FileInfo::Invalidate);
+        QVERIFY(folder.syncOnce());
+        QVERIFY(folder.currentRemoteState().find(blocked));
+        QVERIFY(QFileInfo::exists(folder.localPath() + empty));
+        QVERIFY(folder.syncJournal().getFileRecord(u"A"_s, &record));
+        QCOMPARE(record._folderQuota.bytesAvailable, increasedQuota);
 
-        // add fileNameA to folderA - size < quota in db
-        const QString fileNameA("A/A.data");
-        fakeFolder.localModifier().insert(fileNameA, 200);
-
-        // set different quota for folderA - remote change does not change etag yet
-        fakeFolder.remoteModifier().setFolderQuota(folderA, {0, 0});
-
-        // sync filenameA - size == quota => success
-        syncSpy.clear();
-        QVERIFY(fakeFolder.syncOnce());
-        QCOMPARE(syncSpy.findItem(fileNameA)->_status, SyncFileItem::Status::Success);
-
-        // add smallFile to folderA - size < quota in db
-        const QString smallFile("A/smallFile.data");
-        fakeFolder.localModifier().insert(smallFile, 100);
-
-        // sync smallFile - size < quota in db => success => update quota in db
-        syncSpy.clear();
-        QVERIFY(fakeFolder.syncOnce());
-        QCOMPARE(syncSpy.findItem(smallFile)->_status, SyncFileItem::Status::Success);
-
-        // create remoteFileA - size > bytes available
-        const QString remoteFileA("A/remoteA.data");
-        fakeFolder.remoteModifier().insert(remoteFileA, 200);
-
-        // sync remoteFile - it is a download
-        syncSpy.clear();
-        QVERIFY(fakeFolder.syncOnce());
-        QCOMPARE(syncSpy.findItem(remoteFileA)->_status, SyncFileItem::Status::Success);
-
-        // check db quota for folderA - bytesAvailable have changed to 0 due to new PROPFIND
-        QVERIFY(fakeFolder.syncJournal().getFileRecord(folderA, &recordFolderA));
-        QCOMPARE(recordFolderA._folderQuota.bytesAvailable, 0);
-
-        // create local fileNameB - size < quota in db
-        const QString fileNameB("A/B.data");
-        fakeFolder.localModifier().insert(fileNameB, 0);
-
-        // set different quota for folderA - remote change does not change etag yet
-        fakeFolder.remoteModifier().setFolderQuota(folderA, {500, 600});
-
-        // sync fileNameB - size < quota in db => success
-        syncSpy.clear();
-        QVERIFY(fakeFolder.syncOnce());
-        QCOMPARE(syncSpy.findItem(fileNameB)->_status, SyncFileItem::Status::Success);
-
-        // create remoteFileB - it is a download
-        const QString remoteFileB("A/remoteB.data");
-        fakeFolder.remoteModifier().insert(remoteFileA, 100);
-
-        // create local fileNameC - size < quota in db
-        const QString fileNameC("A/C.data");
-        fakeFolder.localModifier().insert(fileNameC, 0);
-
-        // sync filenameC - size < quota in db => success
-        syncSpy.clear();
-        QVERIFY(fakeFolder.syncOnce());
-        QCOMPARE(syncSpy.findItem(fileNameC)->_status, SyncFileItem::Status::Success);
-
-        // check db quota for folderA - bytesAvailable have changed to 600 due to new PROPFIND
-        QVERIFY(fakeFolder.syncJournal().getFileRecord(folderA, &recordFolderA));
-        QCOMPARE(recordFolderA._folderQuota.bytesAvailable, 600);
-
-        QCOMPARE(syncSpy.findItem(remoteFileB)->_status, SyncFileItem::Status::NoStatus);
-
-        // create local fileNameD - size > quota in db
-        const QString fileNameD("A/D.data");
-        fakeFolder.localModifier().insert(fileNameD, 700);
-
-        // sync fileNameD - size > quota in db => error
-        syncSpy.clear();
-        QVERIFY(!fakeFolder.syncOnce());
-        QCOMPARE(syncSpy.findItem(fileNameD)->_status, SyncFileItem::Status::NormalError);
-
-        // create local fileNameE - size < quota in db
-        const QString fileNameE("A/E.data");
-        fakeFolder.localModifier().insert(fileNameE, 400);
-
-        // sync fileNameE - size < quota in db => success
-        syncSpy.clear();
-        QVERIFY(!fakeFolder.syncOnce());
-        QCOMPARE(syncSpy.findItem(fileNameE)->_status, SyncFileItem::Status::Success);
+        // Case 4: An oversized file does not block a smaller upload that fits.
+        folder.localModifier().insert(u"A/large"_s, increasedQuota + 1);
+        folder.localModifier().insert(u"A/small"_s);
+        QVERIFY(!folder.syncOnce());
+        QVERIFY(folder.currentRemoteState().find(u"A/small"_s));
+        QVERIFY(!folder.currentRemoteState().find(u"A/large"_s));
     }
 
     void testMissingInodeAndFixThem()

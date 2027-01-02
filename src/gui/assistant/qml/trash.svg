@@ -1,0 +1,10 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+  - SPDX-License-Identifier: GPL-2.0-or-later
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+    <g fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 5h14M7 5V3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+        <path d="M5 5l.7 11.5A1.6 1.6 0 0 0 7.3 18h5.4a1.6 1.6 0 0 0 1.6-1.5L15 5M8.3 8.5l.2 6M11.7 8.5l-.2 6"/>
+    </g>
+</svg>

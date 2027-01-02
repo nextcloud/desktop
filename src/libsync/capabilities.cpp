@@ -195,7 +195,8 @@ bool Capabilities::isClientStatusReportingEnabled() const
 QList<QByteArray> Capabilities::supportedChecksumTypes() const
 {
     const auto supportedTypes = _capabilities["checksums"].toMap()["supportedTypes"].toList();
-    QList<QByteArray> list(supportedTypes.count());
+    QList<QByteArray> list;
+    list.reserve(supportedTypes.count());
     for (const auto &t : supportedTypes) {
         list.push_back(t.toByteArray());
     }
@@ -498,18 +499,14 @@ QList<QVariantMap> Capabilities::fileActionsByMimeType(const QMimeType &fileMime
             qCDebug(lcServerCapabilities) << fileMimeTypeName << "inherits" << capabilitiesMimeType << "?"
                                           << fileMimeType.inherits(capabilitiesMimeType);
 
-            if (!capabilitiesMimeType.isEmpty()
-                && !fileMimeTypeName.startsWith(capabilitiesMimeType)
-                && !fileMimeTypeName.contains(capabilitiesMimeType)
-                && !fileMimeType.inherits(capabilitiesMimeType) &&
-                !fileMimeTypeName.startsWith(mimeTypeAlias)
-                && !fileMimeTypeName.contains(mimeTypeAlias)
-                && !fileMimeType.inherits(mimeTypeAlias)) {
+            const bool matchesAlias = !mimeTypeAlias.isEmpty() && (fileMimeTypeName.contains(mimeTypeAlias) || fileMimeType.inherits(mimeTypeAlias));
+            if (!fileMimeTypeName.contains(capabilitiesMimeType) && !fileMimeType.inherits(capabilitiesMimeType) && !matchesAlias) {
                 continue;
             }
 
             qCDebug(lcServerCapabilities) << "Found file action:" << contextMenuMap;
             fileActionsByMimeType.append(contextMenuMap);
+            break;
         }
     }
 

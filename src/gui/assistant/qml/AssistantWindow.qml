@@ -26,6 +26,7 @@ WizardStyledWindow {
         && assistantController.accountConnected
     readonly property bool canSend: canUseAssistant
         && !assistantController.requestInProgress
+        && (!assistantController.selectedTaskTypeIsChat || !assistantController.chatSubmissionBlocked)
         && assistantController.selectedTaskTypeId.length > 0
         && assistantQuestionInput.text.trim().length > 0
 
@@ -115,6 +116,8 @@ WizardStyledWindow {
                     : taskComponent
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumHeight: 0
+                Layout.preferredHeight: 0
             }
 
             EnforcedPlainTextLabel {

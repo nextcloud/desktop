@@ -143,6 +143,12 @@ namespace FileSystem {
     bool OWNCLOUDSYNC_EXPORT uncheckedRenameReplace(const QString &originFileName,
                                                     const QString &destinationFileName,
                                                     QString *errorString);
+
+    // Flushing file data requires write access on Windows.
+    bool OWNCLOUDSYNC_EXPORT flushFileToDisk(const QString &fileName, QString *errorString);
+
+    // Flush directory entries after a rename. This is a no-op on Windows.
+    bool OWNCLOUDSYNC_EXPORT flushFolderToDisk(const QString &folderPath, QString *errorString);
 }
 
 /** @} */

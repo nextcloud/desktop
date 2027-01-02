@@ -2252,10 +2252,8 @@ void UserModel::setCurrentUserId(const int id)
         _users[id]->setCurrentUser(true);
     }
 
-    if (_currentUserId == id && isCurrentUserChanged) {
-        // order has changed, index remained the same
-        Q_EMIT currentUserChanged();
-    } else if (_currentUserId != id) {
+    if (_currentUserId != id || isCurrentUserChanged) {
+        // A different account can occupy the same row after an account is removed.
         ConfigFile cfg;
         cfg.setLastSelectedAccount(_users[id]->account()->id().toUInt());
         _currentUserId = id;
