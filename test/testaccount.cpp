@@ -364,6 +364,18 @@ private Q_SLOTS:
         expectedPaths.sort();
         QCOMPARE_EQ(receivedPaths, expectedPaths);
     }
+
+    void testAccount_capabilitiesEtag()
+    {
+        const auto account = Account::create();
+        const auto tag = R"("abcdef123456")"_ba;
+        const auto caps = QVariantMap{{u"core"_s, QVariantMap{}}};
+        account->setCapabilities(caps, tag);
+        QCOMPARE(account->capabilities().etag(), tag);
+
+        account->setUrl(QUrl(u"https://new.example.com"_s));
+        QVERIFY(account->capabilities().etag().isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestAccount)

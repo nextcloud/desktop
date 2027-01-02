@@ -486,6 +486,19 @@ private Q_SLOTS:
         const auto actions = capabilities.fileActionsByMimeType(QMimeDatabase().mimeTypeForName("text/csv"));
         QCOMPARE(actions, QList<QVariantMap>{action});
     }
+
+    void testEtag_getAndSet()
+    {
+        OCC::Capabilities capabilities(QVariantMap{});
+        QCOMPARE(capabilities.etag(), QByteArray());
+
+        const auto testEtag = QByteArrayLiteral("\"123456789\"");
+        capabilities.setEtag(testEtag);
+        QCOMPARE(capabilities.etag(), testEtag);
+
+        const auto capabilitiesWithEtag = OCC::Capabilities(QVariantMap{}, testEtag);
+        QCOMPARE(capabilitiesWithEtag.etag(), testEtag);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestCapabilities)

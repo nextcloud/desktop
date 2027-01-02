@@ -629,6 +629,10 @@ void Account::setSslErrorHandler(AbstractSslErrorHandler *handler)
 
 void Account::setUrl(const QUrl &url)
 {
+    if (_url != url) {
+        _capabilities.setEtag({});
+    }
+
     const QRegularExpression discoverPublicLinks(R"(((https|http)://[^/]*).*/s/([^/]*)$)");
     const auto isPublicLink = discoverPublicLinks.match(url.toString());
     if (isPublicLink.hasMatch()) {
@@ -812,9 +816,13 @@ void Account::updateServerColors()
     }
 }
 
-void Account::setCapabilities(const QVariantMap &caps)
+void Account::setCapabilities(const QVariantMap &caps, const QByteArray &etag)
 {
-    _capabilities = Capabilities(caps);
+    _capabilities = Capabilities(caps, caps.isEmpty() ? QByteArray{} : etag);
+
+    disconnect(_directEditorsConnection);
+    const auto directEditing = caps.value(u"files"_s).toMap().value(u"directEditing"_s).toMap();
+    _needsDirectEditors = !directEditing.value(u"url"_s).toUrl().isEmpty() && !directEditing.value(u"etag"_s).toString().isEmpty();
 
     updateServerColors();
     updateServerSubcription();
@@ -1055,26 +1063,25 @@ void Account::deleteAppToken()
     deleteAppTokenJob->start();
 }
 
-void Account::fetchDirectEditors(const QUrl &directEditingURL, const QString &directEditingETag)
+void Account::fetchDirectEditors()
 {
-    if (directEditingURL.isEmpty() || directEditingETag.isEmpty()) {
+    if (!_needsDirectEditors || _directEditorsConnection) {
         return;
     }
 
-    // Check for the directEditing capability
-    if (!directEditingURL.isEmpty() &&
-        (directEditingETag.isEmpty() || directEditingETag != _lastDirectEditingETag)) {
-        // Fetch the available editors and their mime types
-        auto job = new JsonApiJob(sharedFromThis(), QLatin1String("ocs/v2.php/apps/files/api/v1/directEditing"));
-        QObject::connect(job, &JsonApiJob::jsonReceived, this, &Account::slotDirectEditingRecieved);
-        job->start();
-    }
+    const auto job = new JsonApiJob(sharedFromThis(), u"ocs/v2.php/apps/files/api/v1/directEditing"_s);
+    _directEditorsConnection = connect(job, &JsonApiJob::jsonReceived, this, &Account::slotDirectEditingRecieved);
+    job->start();
 }
 
 void Account::slotDirectEditingRecieved(const QJsonDocument &json)
 {
     auto data = json.object().value("ocs").toObject().value("data").toObject();
-    const auto editors = data.value("editors").toObject();
+    if (!data.value(u"editors"_s).isObject()) {
+        return;
+    }
+    _needsDirectEditors = false;
+    const auto editors = data.value(u"editors"_s).toObject();
 
     const auto &allKeys = editors.keys();
     for (const auto &editorKey : allKeys) {

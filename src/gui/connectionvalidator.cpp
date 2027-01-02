@@ -12,15 +12,16 @@
 #include <QNetworkProxyFactory>
 #include <QXmlStreamReader>
 
-#include "connectionvalidator.h"
 #include "account.h"
 #include "accountstate.h"
-#include "userinfo.h"
-#include "networkjobs.h"
 #include "clientproxy.h"
+#include "connectionvalidator.h"
 #include "localnetworkpermission.h"
-#include <creds/abstractcredentials.h>
+#include "networkjobs.h"
+#include "ocsjob.h"
 #include "systray.h"
+#include "userinfo.h"
+#include <creds/abstractcredentials.h>
 
 namespace OCC {
 
@@ -31,6 +32,8 @@ Q_LOGGING_CATEGORY(lcConnectionValidator, "nextcloud.sync.connectionvalidator", 
 // Make sure the timeout for this job is less than how often we get called
 // This makes sure we get tried often enough without "ConnectionValidator already running"
 static qint64 timeoutToUseMsec = qMax(1000, ConnectionValidator::DefaultCallingIntervalMsec - 5 * 1000);
+
+constexpr auto notModifiedStatusCode = 304;
 
 ConnectionValidator::ConnectionValidator(AccountStatePtr accountState, const QStringList &previousErrors, QObject *parent)
     : QObject(parent)
@@ -301,27 +304,38 @@ void ConnectionValidator::checkServerCapabilities()
     // The main flow now needs the capabilities
     auto *job = new JsonApiJob(_account, QLatin1String("ocs/v1.php/cloud/capabilities"), this);
     job->setTimeout(timeoutToUseMsec);
-    QObject::connect(job, &JsonApiJob::jsonReceived, this, &ConnectionValidator::slotCapabilitiesRecieved);
+    const auto etag = _account->capabilities().etag();
+    if (!etag.isEmpty()) {
+        job->addRawHeader("If-None-Match", etag);
+    }
+    const auto onCapabilitiesReceived = [this, job](const QJsonDocument &json) {
+        handleCapabilities(json, *job->reply());
+    };
+    connect(job, &JsonApiJob::jsonReceived, this, onCapabilitiesReceived);
     job->start();
 }
 
-void ConnectionValidator::slotCapabilitiesRecieved(const QJsonDocument &json)
+void ConnectionValidator::handleCapabilities(const QJsonDocument &json, const QNetworkReply &reply)
 {
-    auto caps = json.object().value("ocs").toObject().value("data").toObject().value("capabilities").toObject();
-    qCInfo(lcConnectionValidator) << "Server capabilities" << caps;
-    _account->setCapabilities(caps.toVariantMap());
+    if (reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == notModifiedStatusCode) {
+        qCInfo(lcConnectionValidator) << "Server capabilities not modified (HTTP 304)";
+        setAndCheckServerVersion(_account->serverVersion());
+    } else {
+        const auto ocs = json.object().value("ocs").toObject();
+        const auto status = ocs.value("meta").toObject().value("statuscode").toInt();
+        const auto success = status == OCS_SUCCESS_STATUS_CODE || status == OCS_SUCCESS_STATUS_CODE_V2;
+        const auto caps = ocs.value("data").toObject().value("capabilities").toObject();
+        qCInfo(lcConnectionValidator) << "Server capabilities" << caps;
+        _account->setCapabilities(caps.toVariantMap(), success ? reply.rawHeader("ETag") : QByteArray{});
 
-    // New servers also report the version in the capabilities
-    QString serverVersion = caps["core"].toObject()["status"].toObject()["version"].toString();
-    if (!serverVersion.isEmpty() && !setAndCheckServerVersion(serverVersion)) {
-        return;
+        // New servers also report the version in the capabilities
+        const auto serverVersion = caps["core"].toObject()["status"].toObject()["version"].toString();
+        if (!serverVersion.isEmpty() && !setAndCheckServerVersion(serverVersion)) {
+            return;
+        }
     }
 
-    // Check for the directEditing capability
-    QUrl directEditingURL = QUrl(caps["files"].toObject()["directEditing"].toObject()["url"].toString());
-    QString directEditingETag = caps["files"].toObject()["directEditing"].toObject()["etag"].toString();
-    _account->fetchDirectEditors(directEditingURL, directEditingETag);
-
+    _account->fetchDirectEditors();
     checkServerTermsOfService();
 
     if (_account->isPublicShareLink()) {

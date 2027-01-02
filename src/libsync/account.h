@@ -265,7 +265,7 @@ public:
 
     /** Access the server capabilities */
     [[nodiscard]] const Capabilities &capabilities() const;
-    void setCapabilities(const QVariantMap &caps);
+    void setCapabilities(const QVariantMap &caps, const QByteArray &etag = {});
 
     /** Access the server version
      *
@@ -356,8 +356,7 @@ public:
     }
 
     /// Direct Editing
-    // Check for the directEditing capability
-    void fetchDirectEditors(const QUrl &directEditingURL, const QString &directEditingETag);
+    void fetchDirectEditors();
 
     void setupUserStatusConnector();
     void trySetupPushNotifications();
@@ -649,7 +648,8 @@ private:
     friend class AccountManager;
 
     // Direct Editing
-    QString _lastDirectEditingETag;
+    bool _needsDirectEditors = false;
+    QMetaObject::Connection _directEditorsConnection;
 
     PushNotifications *_pushNotifications = nullptr;
 
