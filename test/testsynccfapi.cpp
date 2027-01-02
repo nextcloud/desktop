@@ -89,6 +89,18 @@ CF_PLACEHOLDER_STATE placeholderState(const QString &path)
     return CfGetPlaceholderStateFromAttributeTag(findData.dwFileAttributes, findData.dwReserved0);
 }
 
+// Opens a file the way an application does that denies others any access while it has it open.
+HANDLE lockWithoutSharing(const QString &path)
+{
+    return CreateFileW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(path).utf16()),
+                       GENERIC_READ | GENERIC_WRITE,
+                       0,
+                       nullptr,
+                       OPEN_EXISTING,
+                       FILE_ATTRIBUTE_NORMAL,
+                       nullptr);
+}
+
 void triggerDownload(FakeFolder &folder, const QByteArray &path)
 {
     auto &journal = folder.syncJournal();
@@ -837,6 +849,81 @@ private Q_SLOTS:
     }
 
     // Dehydration via sync works
+    // A hydrated file the user frees up space for is listed as one to dehydrate while its record
+    // still says it is a plain file. Dehydrating a file another application holds open fails, so
+    // its lock state has to be read even though the server reports its directory unchanged.
+    void testDiscoveryReadsLockStateOfFileToDehydrate()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        // Empty files would not dehydrate.
+        fakeFolder.remoteModifier().remove("A/a1");
+        fakeFolder.remoteModifier().insert("A/a1", 1024 * 1024);
+        setupVfs(fakeFolder);
+        QVERIFY(fakeFolder.syncOnce());
+        CFVERIFY_NONVIRTUAL(fakeFolder, "A/a1");
+
+        QStringList seenLockedFiles;
+        connect(&fakeFolder.syncEngine(), &SyncEngine::seenLockedFile, &fakeFolder.syncEngine(), [&](const QString &file) {
+            seenLockedFiles.append(file);
+        });
+
+        ::setPinState(fakeFolder.localPath() + "A/a1", PinState::OnlineOnly, cfapi::Recurse);
+        const auto handle = lockWithoutSharing(fakeFolder.localPath() + "A/a1");
+        QVERIFY(handle != INVALID_HANDLE_VALUE);
+
+        ItemCompletedSpy completeSpy(fakeFolder);
+        fakeFolder.syncOnce();
+        CloseHandle(handle);
+
+        QVERIFY(seenLockedFiles.contains(fakeFolder.localPath() + "A/a1"));
+        QVERIFY(completeSpy.findItem("A/a1")->_instruction != CSYNC_INSTRUCTION_SYNC);
+        QVERIFY(!cfapi::isSparseFile(fakeFolder.localPath() + "A/a1"));
+    }
+
+    // Discovery turns an unchanged file whose placeholder is not in sync into a metadata update,
+    // which has to open the file, so the lock state of such a file is read too.
+    void testDiscoveryReadsLockStateOfPlaceholderOutOfSync()
+    {
+        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+        setupVfs(fakeFolder);
+        QVERIFY(fakeFolder.syncOnce());
+        CFVERIFY_NONVIRTUAL(fakeFolder, "A/a1");
+
+        const auto path = fakeFolder.localPath() + "A/a1";
+        QVERIFY(placeholderState(path) & CF_PLACEHOLDER_STATE_IN_SYNC);
+        {
+            const auto writable = CreateFileW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(path).utf16()),
+                                              GENERIC_READ | GENERIC_WRITE,
+                                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                              nullptr,
+                                              OPEN_EXISTING,
+                                              FILE_ATTRIBUTE_NORMAL,
+                                              nullptr);
+            QVERIFY(writable != INVALID_HANDLE_VALUE);
+            const auto result = CfSetInSyncState(writable, CF_IN_SYNC_STATE_NOT_IN_SYNC, CF_SET_IN_SYNC_FLAG_NONE, nullptr);
+            CloseHandle(writable);
+            QCOMPARE(result, S_OK);
+        }
+        // The listing reads the state from the attribute tag, so the tag has to show the change.
+        QVERIFY(placeholderState(path) & CF_PLACEHOLDER_STATE_PLACEHOLDER);
+        QVERIFY(!(placeholderState(path) & CF_PLACEHOLDER_STATE_IN_SYNC));
+
+        QStringList seenLockedFiles;
+        connect(&fakeFolder.syncEngine(), &SyncEngine::seenLockedFile, &fakeFolder.syncEngine(), [&](const QString &file) {
+            seenLockedFiles.append(file);
+        });
+
+        const auto handle = lockWithoutSharing(path);
+        QVERIFY(handle != INVALID_HANDLE_VALUE);
+
+        ItemCompletedSpy completeSpy(fakeFolder);
+        fakeFolder.syncOnce();
+        CloseHandle(handle);
+
+        QVERIFY(seenLockedFiles.contains(path));
+        QVERIFY(completeSpy.findItem("A/a1")->_instruction != CSYNC_INSTRUCTION_UPDATE_VFS_METADATA);
+    }
+
     void testSyncDehydration()
     {
         FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
