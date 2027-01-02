@@ -122,6 +122,8 @@ DirectoryListing listDirectory(FakeFolder &fakeFolder, const QString &path, bool
 enum class BrokenPage {
     ServerError,
     Incomplete,
+    MissingHeader,
+    RepeatedFirstPage,
     OtherListing,
 };
 
@@ -646,6 +648,8 @@ private Q_SLOTS:
         QTest::newRow("server error") << BrokenPage::ServerError << true;
         // as for a listing that cannot be parsed, the sync stops
         QTest::newRow("incomplete page") << BrokenPage::Incomplete << false;
+        QTest::newRow("missing pagination header") << BrokenPage::MissingHeader << false;
+        QTest::newRow("repeated first page") << BrokenPage::RepeatedFirstPage << false;
         QTest::newRow("page of another listing") << BrokenPage::OtherListing << false;
     }
 
@@ -670,8 +674,11 @@ private Q_SLOTS:
             }
             const auto entryCount = brokenPage == BrokenPage::Incomplete ? LsColJob::paginationPageSize - 1 : LsColJob::paginationPageSize;
             const auto reply = new FakePropfindReply(fakeFolder.remoteModifier(), op, request, this);
-            reply->payload = FakePropfindReply::multistatusPayload(reply->responses.mid(LsColJob::paginationPageSize, entryCount));
-            reply->setRawHeader("X-NC-Paginate", "true");
+            const auto offset = brokenPage == BrokenPage::RepeatedFirstPage ? 0 : LsColJob::paginationPageSize;
+            reply->payload = FakePropfindReply::multistatusPayload(reply->responses.mid(offset, entryCount));
+            if (brokenPage != BrokenPage::MissingHeader) {
+                reply->setRawHeader("X-NC-Paginate", "true");
+            }
             if (brokenPage == BrokenPage::OtherListing) {
                 reply->setRawHeader("X-NC-Paginate-Token", "another-listing");
                 reply->setRawHeader("X-NC-Paginate-Total", QByteArray::number(bigFolderChildCount + 1));
