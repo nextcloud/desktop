@@ -16,10 +16,12 @@
 #include "networkjobs.h"
 #include "theme.h"
 
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 
 #include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <QLoggingCategory>
@@ -38,17 +40,17 @@ constexpr auto credentialsPersistTimeout = std::chrono::seconds(30);
 AccountSetupFromCommandLineJob::AccountSetupFromCommandLineJob(QString appPassword,
                                                                QString userId,
                                                                QUrl serverUrl,
-                                                               QString localDirPath,
+                                                               QStringList localDirPaths,
                                                                bool isVfsEnabled,
-                                                               QString remoteDirPath,
+                                                               QStringList remoteDirPaths,
                                                                QObject *parent)
     : QObject(parent)
     , _appPassword(appPassword)
     , _userId(userId)
     , _serverUrl(serverUrl)
-    , _localDirPath(localDirPath)
+    , _localDirPaths(localDirPaths)
     , _isVfsEnabled(isVfsEnabled)
-    , _remoteDirPath(remoteDirPath)
+    , _remoteDirPaths(remoteDirPaths)
 {
 }
 
@@ -90,47 +92,124 @@ QString AccountSetupFromCommandLineJob::defaultLocalDirPath() const
                                                                                           : FolderMan::GoodPathStrategy::AllowOverrideExistingPath);
 }
 
+QString AccountSetupFromCommandLineJob::pairSyncFolders()
+{
+    if (_localDirPaths.size() > 1 || _remoteDirPaths.size() > 1) {
+        // Guessing which folder lacks its counterpart could sync the wrong remote folder.
+        if (_localDirPaths.size() != _remoteDirPaths.size()) {
+            return u"To set up multiple folders, pass one --remotedirpath for each --localdirpath."_s;
+        }
+
+        for (auto i = 0; i < _localDirPaths.size(); ++i) {
+            _syncFolders.append({_localDirPaths.at(i), FolderDefinition::prepareTargetPath(_remoteDirPaths.at(i))});
+        }
+        return {};
+    }
+
+    _syncFolders.append({_localDirPaths.value(0), FolderDefinition::prepareTargetPath(_remoteDirPaths.value(0))});
+    return {};
+}
+
+AccountStatePtr AccountSetupFromCommandLineJob::findExistingAccount() const
+{
+    auto userId = u"%1@%2"_s.arg(_userId, _serverUrl.host());
+    // accountFromUserId() expects a port only if it is not a default one.
+    if (const auto port = _serverUrl.port(); port > 0 && port != 80 && port != 443) {
+        userId += u":%1"_s.arg(port);
+    }
+    return AccountManager::instance()->accountFromUserId(userId);
+}
+
+bool AccountSetupFromCommandLineJob::isAlreadyConfigured(const SyncFolder &syncFolder) const
+{
+    const auto localPathInfo = QFileInfo{syncFolder.localPath};
+    const auto localPath = localPathInfo.exists() ? localPathInfo.canonicalFilePath() : QDir::cleanPath(localPathInfo.absoluteFilePath());
+
+    const auto folders = FolderMan::instance()->map();
+    return std::any_of(folders.cbegin(), folders.cend(), [&](const auto *folder) {
+        return folder->accountState()->account() == _account && folder->cleanPath() == localPath && folder->remotePath() == syncFolder.remotePath;
+    });
+}
+
+QString AccountSetupFromCommandLineJob::localPathError(const QString &localPath) const
+{
+    const auto localDir = QDir{localPath};
+    if (!localPath.isEmpty() && localDir.exists() && !localDir.isEmpty()) {
+        return u"Local folder %1 already exists and is non-empty!"_s.arg(QDir::toNativeSeparators(localPath));
+    }
+
+    auto serverUrl = _account->url();
+    serverUrl.setUserName(_account->credentials()->user());
+    return FolderMan::instance()->checkPathValidityForNewFolder(localPath, serverUrl).second;
+}
+
+QString AccountSetupFromCommandLineJob::prepareSyncFolders()
+{
+    if (!localSyncFolderRequired()) {
+        if (!_localDirPaths.isEmpty()) {
+            qCInfo(lcAccountSetupCommandLineJob) << "Ignoring the given local folders, File Provider mode is enabled";
+        }
+        _syncFolders.clear();
+        return {};
+    }
+
+    if (_localDirPaths.isEmpty()) {
+        // The local folder is documented as optional, so fall back to the folder the
+        // account wizard would suggest rather than refusing to set the account up.
+        _syncFolders.first().localPath = defaultLocalDirPath();
+
+        if (_syncFolders.constFirst().localPath.isEmpty()) {
+            return u"Could not determine a local folder to sync into. Please pass one with --localdirpath."_s;
+        }
+    }
+
+    for (const auto &syncFolder : std::as_const(_syncFolders)) {
+        // A configured folder usually contains synced files, so it must not reach the check for an empty folder.
+        if (isAlreadyConfigured(syncFolder)) {
+            continue;
+        }
+        if (const auto errorMessage = localPathError(syncFolder.localPath); !errorMessage.isEmpty()) {
+            return errorMessage;
+        }
+    }
+    return {};
+}
+
 bool AccountSetupFromCommandLineJob::handleAccountSetupFromCommandLine()
 {
-    if (AccountManager::instance()->accountFromUserId(QStringLiteral("%1@%2").arg(_userId, _serverUrl.host()))) {
+    if (const auto errorMessage = pairSyncFolders(); !errorMessage.isEmpty()) {
+        printAccountSetupFromCommandLineStatusAndExit(errorMessage, true);
+        return false;
+    }
+
+    const auto existingAccountState = findExistingAccount();
+    if (existingAccountState && (_localDirPaths.isEmpty() || !localSyncFolderRequired())) {
         printAccountSetupFromCommandLineStatusAndExit(QStringLiteral("Account %1 already exists!").arg(QDir::toNativeSeparators(_userId)), true);
         return false;
     }
 
-    if (!localSyncFolderRequired()) {
-        if (!_localDirPath.isEmpty()) {
-            qCInfo(lcAccountSetupCommandLineJob) << "Ignoring the given local folder, File Provider mode is enabled";
-            _localDirPath.clear();
-        }
+    if (existingAccountState) {
+        _accountIsNew = false;
+        _account = existingAccountState->account();
     } else {
-        if (_localDirPath.isEmpty()) {
-            // The local folder is documented as optional, so fall back to the folder the
-            // account wizard would suggest rather than refusing to set the account up.
-            _localDirPath = defaultLocalDirPath();
-        }
+        const auto credentials = new WebFlowCredentials(_userId, _appPassword);
+        _account = AccountManager::createAccount();
 
-        if (_localDirPath.isEmpty()) {
-            printAccountSetupFromCommandLineStatusAndExit(
-                QStringLiteral("Could not determine a local folder to sync into. Please pass one with --localdirpath."),
-                true);
-            return false;
-        }
-
-        const QDir localDir(_localDirPath);
-        if (localDir.exists() && !localDir.isEmpty()) {
-            printAccountSetupFromCommandLineStatusAndExit(
-                QStringLiteral("Local folder %1 already exists and is non-empty!").arg(QDir::toNativeSeparators(_localDirPath)),
-                true);
-            return false;
-        }
+        _account->setCredentials(credentials);
+        _account->setCredentialSetting(u"user"_s, _userId);
+        _account->setUrl(_serverUrl);
     }
 
-    const auto credentials = new WebFlowCredentials(_userId, _appPassword);
-    _account = AccountManager::createAccount();
+    if (const auto errorMessage = prepareSyncFolders(); !errorMessage.isEmpty()) {
+        printAccountSetupFromCommandLineStatusAndExit(errorMessage, true);
+        return false;
+    }
 
-    _account->setCredentials(credentials);
-    _account->setCredentialSetting(u"user"_s, _userId);
-    _account->setUrl(_serverUrl);
+    if (!_accountIsNew) {
+        qCInfo(lcAccountSetupCommandLineJob) << "Account" << _userId << "already exists, adding the folders to it";
+        setupLocalSyncFolders(existingAccountState.data());
+        return true;
+    }
 
     // The account is only added, saved and given a sync folder once the credentials have
     // been checked against the server, so that a failed setup leaves nothing behind. Both
@@ -167,8 +246,8 @@ void AccountSetupFromCommandLineJob::accountSetupFromCommandLinePropfindHandleSu
     const auto accountState = accountManager->addAccount(_account);
 
     const auto finishAccountSetup = [this, accountState]() {
-        if (!_localDirPath.isEmpty()) {
-            setupLocalSyncFolder(accountState);
+        if (!_syncFolders.isEmpty()) {
+            setupLocalSyncFolders(accountState);
         } else {
             qCInfo(lcAccountSetupCommandLineJob) << QStringLiteral("Set up a new account without a folder.");
             printAccountSetupFromCommandLineStatusAndExit(QStringLiteral("Account %1 setup from command line success.").arg(_account->displayName()), false);
@@ -256,33 +335,35 @@ void AccountSetupFromCommandLineJob::accountSetupFromCommandLinePropfindHandleFa
         true);
 }
 
-void AccountSetupFromCommandLineJob::setupLocalSyncFolder(AccountState *accountState)
+Folder *AccountSetupFromCommandLineJob::addSyncFolder(AccountState *accountState, const SyncFolder &syncFolder, QString &errorMessage)
 {
-    QDir localDir(_localDirPath);
-    if (!localDir.exists()) {
-        qCInfo(lcAccountSetupCommandLineJob) << "Creating folder" << _localDirPath;
+    // Check again, the path may overlap with a folder added earlier in this run.
+    errorMessage = localPathError(syncFolder.localPath);
+    if (!errorMessage.isEmpty()) {
+        return nullptr;
+    }
 
-        if (!localDir.mkpath(QStringLiteral("."))) {
-            AccountManager::instance()->removeAccountState(accountState);
-            printAccountSetupFromCommandLineStatusAndExit(
-                QStringLiteral("Folder creation failed. Could not create local folder %1").arg(QDir::toNativeSeparators(_localDirPath)),
-                true);
-            return;
+    const auto localDir = QDir{syncFolder.localPath};
+    if (!localDir.exists()) {
+        qCInfo(lcAccountSetupCommandLineJob) << "Creating folder" << syncFolder.localPath;
+
+        if (!localDir.mkpath(u"."_s)) {
+            errorMessage = u"Folder creation failed. Could not create local folder %1"_s.arg(QDir::toNativeSeparators(syncFolder.localPath));
+            return nullptr;
         }
     }
 
-    FileSystem::setFolderMinimumPermissions(_localDirPath);
-    Utility::setupFavLink(_localDirPath);
-
-    FolderDefinition definition;
-    definition.localPath = _localDirPath;
-    definition.targetPath = FolderDefinition::prepareTargetPath(!_remoteDirPath.isEmpty() ? _remoteDirPath : QStringLiteral("/"));
-    definition.virtualFilesMode = _isVfsEnabled ? bestAvailableVfsMode() : Vfs::Off;
+    FileSystem::setFolderMinimumPermissions(syncFolder.localPath);
+    Utility::setupFavLink(syncFolder.localPath);
 
     const auto folderMan = FolderMan::instance();
 
+    auto definition = FolderDefinition{};
+    definition.localPath = syncFolder.localPath;
+    definition.targetPath = syncFolder.remotePath;
+    definition.virtualFilesMode = _isVfsEnabled ? bestAvailableVfsMode() : Vfs::Off;
     definition.ignoreHiddenFiles = folderMan->ignoreHiddenFiles();
-    definition.alias = folderMan->map().size() > 0 ? QString::number(folderMan->map().size()) : QString::number(0);
+    definition.alias = QString::number(folderMan->map().size());
 
 #ifdef Q_OS_WIN
     if (folderMan->navigationPaneHelper().showInExplorerNavigationPane()) {
@@ -290,23 +371,50 @@ void AccountSetupFromCommandLineJob::setupLocalSyncFolder(AccountState *accountS
     }
 #endif
 
+    const auto folder = folderMan->addFolder(accountState, definition);
+    if (!folder) {
+        errorMessage = u"Account %1 setup from command line failed, due to folder creation failure."_s.arg(_account->displayName());
+        return nullptr;
+    }
+
+    if (definition.virtualFilesMode != Vfs::Off) {
+        folder->setRootPinState(PinState::OnlineOnly);
+    }
+    folder->journalDb()->setSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, {u"/"_s});
+    qCInfo(lcAccountSetupCommandLineJob) << "Folder" << syncFolder.localPath << "setup from command line success.";
+    return folder;
+}
+
+void AccountSetupFromCommandLineJob::setupLocalSyncFolders(AccountState *accountState)
+{
+    const auto folderMan = FolderMan::instance();
     folderMan->setSyncEnabled(false);
 
-    if (const auto folder = folderMan->addFolder(accountState, definition)) {
-        if (definition.virtualFilesMode != Vfs::Off) {
-            folder->setRootPinState(PinState::OnlineOnly);
+    auto addedFolders = QList<Folder *>{};
+    for (const auto &syncFolder : std::as_const(_syncFolders)) {
+        if (isAlreadyConfigured(syncFolder)) {
+            qCInfo(lcAccountSetupCommandLineJob) << "Folder" << syncFolder.localPath << "already syncs" << syncFolder.remotePath << "- skipping it";
+            continue;
         }
-        folder->journalDb()->setSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, QStringList() << QLatin1String("/"));
-        qCInfo(lcAccountSetupCommandLineJob) << QStringLiteral("Folder %1 setup from command line success.").arg(definition.localPath);
-        printAccountSetupFromCommandLineStatusAndExit(QStringLiteral("Account %1 setup from command line success.").arg(_account->displayName()), false);
-    } else {
-        // Drop the account again, but keep the app password valid: it was passed in on the
-        // command line and revoking it would make a retry impossible.
-        AccountManager::instance()->removeAccountState(accountState);
-        printAccountSetupFromCommandLineStatusAndExit(
-            QStringLiteral("Account %1 setup from command line failed, due to folder creation failure.").arg(_account->displayName()),
-            true);
+
+        auto errorMessage = QString{};
+        const auto folder = addSyncFolder(accountState, syncFolder, errorMessage);
+        if (!folder) {
+            for (const auto addedFolder : std::as_const(addedFolders)) {
+                folderMan->removeFolder(addedFolder);
+            }
+            if (_accountIsNew) {
+                // Drop the account again, but keep the app password valid: it was passed in on the
+                // command line and revoking it would make a retry impossible.
+                AccountManager::instance()->removeAccountState(accountState);
+            }
+            printAccountSetupFromCommandLineStatusAndExit(errorMessage, true);
+            return;
+        }
+        addedFolders.append(folder);
     }
+
+    printAccountSetupFromCommandLineStatusAndExit(QStringLiteral("Account %1 setup from command line success.").arg(_account->displayName()), false);
 }
 
 void AccountSetupFromCommandLineJob::printAccountSetupFromCommandLineStatusAndExit(const QString &status, bool isFailure)

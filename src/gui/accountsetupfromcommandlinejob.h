@@ -6,14 +6,18 @@
 #pragma once
 
 #include "account.h"
+#include "accountfwd.h"
 
+#include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 namespace OCC
 {
 class AccountState;
+class Folder;
 
 class AccountSetupFromCommandLineJob : public QObject
 {
@@ -23,9 +27,9 @@ public:
     AccountSetupFromCommandLineJob(QString appPassword,
                                    QString userId,
                                    QUrl serverUrl,
-                                   QString localDirPath = {},
+                                   QStringList localDirPaths = {},
                                    bool isVfsEnabled = false,
-                                   QString remoteDirPath = QStringLiteral("/"),
+                                   QStringList remoteDirPaths = {},
                                    QObject *parent = nullptr);
 
 public Q_SLOTS:
@@ -38,13 +42,44 @@ private Q_SLOTS:
 
     void accountSetupFromCommandLinePropfindHandleFailure();
 
-    void setupLocalSyncFolder(OCC::AccountState *accountState);
+    void setupLocalSyncFolders(OCC::AccountState *accountState);
 
     void printAccountSetupFromCommandLineStatusAndExit(const QString &status, bool isFailure);
 
     void fetchUserName();
 
 private:
+    struct SyncFolder {
+        QString localPath;
+        QString remotePath;
+    };
+
+    /** Pair the local and remote paths in the order they were given.
+     *
+     * @returns an error message, empty on success.
+     */
+    [[nodiscard]] QString pairSyncFolders();
+
+    [[nodiscard]] AccountStatePtr findExistingAccount() const;
+
+    /** Whether the account already syncs this local folder with this remote folder. */
+    [[nodiscard]] bool isAlreadyConfigured(const SyncFolder &syncFolder) const;
+
+    /** @returns why the local folder cannot be used for a new sync folder, empty if it can. */
+    [[nodiscard]] QString localPathError(const QString &localPath) const;
+
+    /** Fill in the default local folder if none was given and check the folders that are not configured yet.
+     *
+     * @returns an error message, empty on success.
+     */
+    [[nodiscard]] QString prepareSyncFolders();
+
+    /** Create the local folder if needed and add the sync folder to the account.
+     *
+     * @returns the new folder, or nullptr with errorMessage set.
+     */
+    [[nodiscard]] Folder *addSyncFolder(AccountState *accountState, const SyncFolder &syncFolder, QString &errorMessage);
+
     /** Whether a classic sync folder has to be set up for the new account.
      *
      * With the app-level File Provider mode enabled the account is synced through its
@@ -62,9 +97,11 @@ private:
     QString _appPassword;
     QString _userId;
     QUrl _serverUrl;
-    QString _localDirPath;
+    QStringList _localDirPaths;
     bool _isVfsEnabled = true;
-    QString _remoteDirPath;
+    QStringList _remoteDirPaths;
+    QList<SyncFolder> _syncFolders;
+    bool _accountIsNew = true;
 
     AccountPtr _account;
 };

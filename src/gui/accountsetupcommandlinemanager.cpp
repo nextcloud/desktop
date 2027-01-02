@@ -44,14 +44,14 @@ bool AccountSetupCommandLineManager::parseCommandlineOption(const QString &optio
         }
     } else if (option == QStringLiteral("--localdirpath")) {
         if (optionsIterator.hasNext() && !optionsIterator.peekNext().startsWith(QLatin1String("--"))) {
-            _localDirPath = optionsIterator.next();
+            _localDirPaths.append(optionsIterator.next());
             return true;
         } else {
             errorMessage = QStringLiteral("basedir not specified");
         }
     } else if (option == QStringLiteral("--remotedirpath")) {
         if (optionsIterator.hasNext() && !optionsIterator.peekNext().startsWith(QLatin1String("--"))) {
-            _remoteDirPath = optionsIterator.next();
+            _remoteDirPaths.append(optionsIterator.next());
             return true;
         } else {
             errorMessage = QStringLiteral("remotedir not specified");
@@ -98,14 +98,15 @@ bool AccountSetupCommandLineManager::setupAccountFromCommandLine()
         _appPassword.clear();
         _userId.clear();
         _serverUrl.clear();
-        _remoteDirPath.clear();
-        _localDirPath.clear();
+        _remoteDirPaths.clear();
+        _localDirPaths.clear();
         _isVfsEnabled = true;
     };
 
     if (isCommandLineParsed()) {
         qCInfo(lcAccountSetupCommandLineManager) << QStringLiteral("Command line has been parsed and account setup parameters have been found. Attempting setup a new account %1...").arg(_userId);
-        const auto accountSetupJob = new AccountSetupFromCommandLineJob(_appPassword, _userId, _serverUrl, _localDirPath, _isVfsEnabled, _remoteDirPath, parent());
+        const auto accountSetupJob =
+            new AccountSetupFromCommandLineJob(_appPassword, _userId, _serverUrl, _localDirPaths, _isVfsEnabled, _remoteDirPaths, parent());
         const auto result = accountSetupJob->handleAccountSetupFromCommandLine();
         cleanUpState();
         return result;

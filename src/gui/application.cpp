@@ -111,6 +111,9 @@ static const char optionsC[] =
     "  --localdirpath <path>            Optional local sync folder path.\n"
     "  --isvfsenabled <0|1>             Create a non-VFS (0) or VFS (1) sync folder.\n"
     "  --remotedirpath <path>           Optional remote subfolder path.\n"
+    "                                     Repeat --localdirpath and --remotedirpath in pairs to\n"
+    "                                     set up multiple folders. If the account already exists,\n"
+    "                                     new folders are added to it.\n"
     "  --serverurl <url>                Server URL for the new account.\n";
 
     QString applicationTrPath()
@@ -1420,6 +1423,10 @@ bool Application::versionOnly()
 
 void Application::showMainDialog()
 {
+    // The setup from the command line runs without a GUI.
+    if (!_gui) {
+        return;
+    }
     _gui->slotOpenMainDialog();
 }
 
@@ -1456,7 +1463,9 @@ void Application::openVirtualFile(const QString &filename)
 void Application::tryTrayAgain()
 {
     qCInfo(lcApplication) << "Trying tray icon, tray available:" << QSystemTrayIcon::isSystemTrayAvailable();
-    _gui->hideAndShowTray();
+    if (_gui) {
+        _gui->hideAndShowTray();
+    }
 }
 
 bool Application::event(QEvent *event)
