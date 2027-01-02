@@ -70,7 +70,7 @@ bool isPathSeparator(const QChar character)
 
 bool isPathDelimiter(const QChar character)
 {
-    return isPathSeparator(character) || character == QLatin1Char('"') || character == QLatin1Char('\'');
+    return isPathSeparator(character) || character == u'\r' || character == u'\n' || character == QLatin1Char('"') || character == QLatin1Char('\'');
 }
 
 // QDebug prints the non ASCII bytes of a QByteArray, such as a journal path, as \xNN
