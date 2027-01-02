@@ -12,8 +12,11 @@
 #include <QTemporaryFile>
 #include <QTimer>
 
+#include "updater/installersignature.h"
 #include "updater/updateinfo.h"
 #include "updater/updater.h"
+
+#include <functional>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -85,6 +88,7 @@ public:
         CheckingServer,
         UpToDate,
         Downloading,
+        VerifyingInstaller,
         DownloadComplete,
         DownloadFailed,
         DownloadTimedOut,
@@ -105,6 +109,10 @@ public:
     [[nodiscard]] QString statusString(UpdateStatusStringFormat format = PlainText) const;
     [[nodiscard]] int downloadState() const;
     void setDownloadState(DownloadState state);
+
+    using InstallerSignatureReader = std::function<InstallerSignature(const QString &installerPath)>;
+    /** The reader runs on a worker thread and may outlive the updater. */
+    void setInstallerSignatureReader(const InstallerSignatureReader &reader);
 
     /** Arguments for msiexec.exe that install @p msiFile and write a verbose log to @p logFile. */
     [[nodiscard]] static QStringList msiInstallerArguments(const QString &msiFile, const QString &logFile);
@@ -129,15 +137,23 @@ private Q_SLOTS:
 protected:
     virtual void versionInfoArrived(const UpdateInfo &info) = 0;
     [[nodiscard]] bool updateSucceeded() const;
+    enum class InstallerAction {
+        Store,
+        Launch,
+    };
+    void verifyInstaller(const QString &path, InstallerAction action);
     [[nodiscard]] QNetworkAccessManager *qnam() const { return _accessManager; }
-    [[nodiscard]] UpdateInfo updateInfo() const { return _updateInfo; }
 
 private:
+    void launchInstaller(const QString &updateFile);
+
     QUrl _updateUrl;
     int _state = Unknown;
     QNetworkAccessManager *_accessManager;
     QTimer *_timeoutWatchdog; /** Timer to guard the timeout of an individual network request */
     UpdateInfo _updateInfo;
+    InstallerSignatureReader _readInstallerSignature = &readInstallerSignature;
+    bool _installerRejected = false; /** DownloadFailed was caused by an installer that failed verification */
 };
 
 /**

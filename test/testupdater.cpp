@@ -11,11 +11,13 @@
 #include <QtTest>
 
 #include "common/filesystembase.h"
-#include "updater/updater.h"
-#include "updater/ocupdater.h"
+#include "config.h"
 #include "configfile.h"
-#include "logger.h"
 #include "filesystem.h"
+#include "logger.h"
+#include "updater/installersignature.h"
+#include "updater/ocupdater.h"
+#include "updater/updater.h"
 
 using namespace Qt::StringLiterals;
 
@@ -25,6 +27,30 @@ using namespace Qt::StringLiterals;
 #endif
 
 using namespace OCC;
+
+namespace
+{
+
+const auto installerFileName = "Nextcloud-600.0.0-x64.msi"_L1;
+const auto rejectedInstallerStatus = "could not be verified"_L1;
+
+bool writeFile(const QString &path, const QByteArray &contents)
+{
+    QFile f(path);
+    return f.open(QIODevice::WriteOnly) && f.write(contents) == contents.size();
+}
+
+// Writes an update info file offering version 600.0.0 from installerUrl and returns its URL
+QUrl writeUpdateInfo(const QString &directory, const QUrl &installerUrl)
+{
+    const auto updateInfoPath = FileSystem::joinPath(directory, "updateinfo.xml"_L1);
+    auto xml = "<?xml version=\"1.0\"?>\n<owncloudclient><version>600.0.0</version><versionstring>Nextcloud Client 600.0.0</versionstring><downloadurl>"_ba;
+    xml.append(installerUrl.toEncoded());
+    xml.append("</downloadurl><web>https://nextcloud.com/install</web></owncloudclient>"_ba);
+    return writeFile(updateInfoPath, xml) ? QUrl::fromLocalFile(updateInfoPath) : QUrl();
+}
+
+}
 
 class TestUpdater : public QObject
 {
@@ -88,10 +114,6 @@ private Q_SLOTS:
         QVERIFY(ConfigFile::setConfDir(tempDir.path()));
 
         ConfigFile cfg;
-        const auto writeFile = [](const QString &path, const QByteArray &contents) {
-            QFile f(path);
-            return f.open(QIODevice::WriteOnly) && f.write(contents) == contents.size();
-        };
 
         // a previous run downloaded an installer and msiexec left its log behind
         const auto installer = FileSystem::joinPath(cfg.configPath(), "Nextcloud-1.0.0-x64.msi"_L1);
@@ -121,6 +143,122 @@ private Q_SLOTS:
 
         QVERIFY(!QFileInfo::exists(installer));
         QVERIFY(!QFileInfo::exists(msiLog));
+    }
+
+    void testInstallerAcceptance_data()
+    {
+        QTest::addColumn<InstallerSignature::Status>("status");
+        QTest::addColumn<QString>("signerName");
+        QTest::addColumn<QString>("expectedSigner");
+        QTest::addColumn<bool>("accepted");
+
+        const auto publisher = u"Nextcloud GmbH"_s;
+        QTest::newRow("trusted, expected signer") << InstallerSignature::Status::Trusted << publisher << publisher << true;
+        QTest::newRow("trusted, other signer") << InstallerSignature::Status::Trusted << u"Example Corp"_s << publisher << false;
+        QTest::newRow("trusted, signer differs in case") << InstallerSignature::Status::Trusted << u"nextcloud gmbh"_s << publisher << false;
+        QTest::newRow("trusted, signer extends the expected name") << InstallerSignature::Status::Trusted << u"Nextcloud GmbH Ltd"_s << publisher << false;
+        QTest::newRow("trusted, no signer name") << InstallerSignature::Status::Trusted << QString() << publisher << false;
+        QTest::newRow("trusted, no expected signer") << InstallerSignature::Status::Trusted << QString() << QString() << false;
+        QTest::newRow("untrusted, expected signer") << InstallerSignature::Status::Untrusted << publisher << publisher << false;
+        QTest::newRow("unsigned") << InstallerSignature::Status::Unsigned << QString() << publisher << false;
+    }
+
+    void testInstallerAcceptance()
+    {
+        QFETCH(const InstallerSignature::Status, status);
+        QFETCH(const QString, signerName);
+        QFETCH(const QString, expectedSigner);
+        QFETCH(const bool, accepted);
+
+        QCOMPARE(isAcceptedInstaller(InstallerSignature{status, signerName}, expectedSigner), accepted);
+    }
+
+#ifdef Q_OS_WIN
+    void testUnsignedWindowsInstaller()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto installer = directory.filePath(installerFileName);
+        QVERIFY(writeFile(installer, "unsigned"_ba));
+        QVERIFY(readInstallerSignature(installer).status != InstallerSignature::Status::Trusted);
+    }
+
+    void testSignedWindowsInstaller()
+    {
+        const auto installer = qEnvironmentVariable("NEXTCLOUD_TEST_SIGNED_MSI");
+        if (installer.isEmpty()) {
+            QSKIP("Set NEXTCLOUD_TEST_SIGNED_MSI to a signed Nextcloud release installer.");
+        }
+
+        const auto signature = readInstallerSignature(installer);
+        QCOMPARE(signature.status, InstallerSignature::Status::Trusted);
+        QCOMPARE(signature.signerName, u"Nextcloud GmbH"_s);
+        QVERIFY(isAcceptedInstaller(signature, QString::fromUtf8(APPLICATION_WINDOWS_UPDATE_SIGNER)));
+    }
+#endif
+
+    void testInstallerVerification_data()
+    {
+        QTest::addColumn<InstallerSignature::Status>("status");
+        QTest::addColumn<QString>("signerName");
+        QTest::addColumn<bool>("accepted");
+        QTest::addColumn<bool>("cached");
+
+        const auto expectedSigner = QString::fromUtf8(APPLICATION_WINDOWS_UPDATE_SIGNER);
+        QTest::newRow("signed by the expected publisher") << InstallerSignature::Status::Trusted << expectedSigner << true << false;
+        QTest::newRow("signed by another publisher") << InstallerSignature::Status::Trusted << u"Example Corp"_s << false << false;
+        QTest::newRow("untrusted signature") << InstallerSignature::Status::Untrusted << expectedSigner << false << false;
+        QTest::newRow("unsigned") << InstallerSignature::Status::Unsigned << QString() << false << false;
+        QTest::newRow("cached, expected publisher") << InstallerSignature::Status::Trusted << expectedSigner << true << true;
+        QTest::newRow("cached, unsigned") << InstallerSignature::Status::Unsigned << QString() << false << true;
+    }
+
+    void testInstallerVerification()
+    {
+        QFETCH(const InstallerSignature::Status, status);
+        QFETCH(const QString, signerName);
+        QFETCH(const bool, accepted);
+        QFETCH(const bool, cached);
+
+        const QTemporaryDir configDir;
+        const QTemporaryDir serverDir;
+        QVERIFY(configDir.isValid() && serverDir.isValid());
+        QVERIFY(ConfigFile::setConfDir(configDir.path()));
+
+        const auto offeredInstaller = FileSystem::joinPath(serverDir.path(), installerFileName);
+        const ConfigFile cfg;
+        const auto downloadedInstaller = FileSystem::joinPath(cfg.configPath(), installerFileName);
+        QVERIFY(writeFile(cached ? downloadedInstaller : offeredInstaller, "this would be the installer"_ba));
+        const auto updateInfoUrl = writeUpdateInfo(serverDir.path(), QUrl::fromLocalFile(offeredInstaller));
+        QVERIFY(updateInfoUrl.isValid());
+
+        NSISUpdater updater(updateInfoUrl);
+        auto ranOnGuiThread = true;
+        QStringList checkedInstallers;
+        updater.setInstallerSignatureReader([&](const QString &installerPath) {
+            ranOnGuiThread = QThread::currentThread() == qApp->thread();
+            checkedInstallers.append(installerPath);
+            return InstallerSignature{status, signerName};
+        });
+        QSignalSpy announcementSpy(&updater, &OCUpdater::newUpdateAvailable);
+
+        updater.checkForUpdate();
+        QTRY_VERIFY(updater.downloadState() == OCUpdater::DownloadComplete || updater.downloadState() == OCUpdater::DownloadFailed);
+
+        QVERIFY(!ranOnGuiThread);
+        QCOMPARE(checkedInstallers.size(), 1);
+        QCOMPARE(QDir::fromNativeSeparators(checkedInstallers.first()), QDir::fromNativeSeparators(downloadedInstaller));
+        QCOMPARE(updater.downloadState(), accepted ? OCUpdater::DownloadComplete : OCUpdater::DownloadFailed);
+        QCOMPARE(QFileInfo::exists(downloadedInstaller), accepted);
+
+        const QSettings settings(cfg.configFile(), QSettings::IniFormat);
+        const auto savedInstaller = settings.value("Updater/updateAvailable"_L1).toString();
+        QCOMPARE(QDir::fromNativeSeparators(savedInstaller), accepted ? QDir::fromNativeSeparators(downloadedInstaller) : QString());
+
+        QCOMPARE(announcementSpy.size(), 1);
+        const auto announcement = announcementSpy.first().at(1).toString();
+        QCOMPARE(announcement.contains(rejectedInstallerStatus), !accepted);
+        QCOMPARE(updater.statusString().contains(rejectedInstallerStatus), !accepted);
     }
 
     void testMsiInstallerArguments_data()
@@ -213,6 +351,9 @@ private Q_SLOTS:
         qInfo() << "Listening on" << baseUrl;
 
         NSISUpdater updater(QUrl("%1/updateinfo.xml"_L1.arg(baseUrl)));
+        updater.setInstallerSignatureReader([](const QString &) {
+            return InstallerSignature{InstallerSignature::Status::Trusted, QString::fromUtf8(APPLICATION_WINDOWS_UPDATE_SIGNER)};
+        });
         QSignalSpy downloadAvailableSpy(&updater, &OCUpdater::newUpdateAvailable);
         updater.checkForUpdate();
         downloadAvailableSpy.wait();
@@ -231,6 +372,43 @@ private Q_SLOTS:
         QCOMPARE(updateContents, "This would be the installer"_ba);
     }
 #endif
+
+    // Last test: without verification slotStartInstaller() would start the installer and quit the application.
+    void testStartInstallerRejectsUnverifiedInstaller()
+    {
+        const QTemporaryDir configDir;
+        QVERIFY(configDir.isValid());
+        QVERIFY(ConfigFile::setConfDir(configDir.path()));
+
+        const ConfigFile cfg;
+        const auto installer = FileSystem::joinPath(cfg.configPath(), installerFileName);
+        QVERIFY(writeFile(installer, "this would be the installer"_ba));
+        {
+            QSettings settings(cfg.configFile(), QSettings::IniFormat);
+            settings.setValue("Updater/updateAvailable"_L1, installer);
+            settings.sync();
+        }
+
+        NSISUpdater updater(QUrl("http://localhost:1/updateinfo.xml"_L1));
+        auto ranOnGuiThread = true;
+        QStringList checkedInstallers;
+        updater.setInstallerSignatureReader([&](const QString &installerPath) {
+            ranOnGuiThread = QThread::currentThread() == qApp->thread();
+            checkedInstallers.append(installerPath);
+            return InstallerSignature{InstallerSignature::Status::Trusted, u"Example Corp"_s};
+        });
+
+        updater.slotStartInstaller();
+        updater.slotStartInstaller();
+
+        QTRY_COMPARE(updater.downloadState(), OCUpdater::DownloadFailed);
+        QVERIFY(!ranOnGuiThread);
+        QCOMPARE(checkedInstallers, QStringList{installer});
+        QVERIFY(!QFileInfo::exists(installer));
+        const QSettings settings(cfg.configFile(), QSettings::IniFormat);
+        QVERIFY(!settings.value("Updater/autoUpdateAttempted"_L1, false).toBool());
+        QVERIFY(!settings.contains("Updater/updateAvailable"_L1));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestUpdater)
