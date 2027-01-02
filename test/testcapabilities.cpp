@@ -464,14 +464,15 @@ private Q_SLOTS:
     void testFileActionsByMimeType_returnContextMenu()
     {
         const auto &capabilities = OCC::Capabilities(QJsonDocument::fromJson(client_integration).object().toVariantMap());
-        QMimeDatabase mimeDb;
+        using namespace Qt::StringLiterals;
+        const auto mimeDb = QMimeDatabase{};
         const auto audio = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForName("audio/mpeg"));
         QCOMPARE(audio.size(), 2);
         QCOMPARE(audio.last().value("name").toString(), QStringLiteral("Transcribe audio using AI"));
 
         const auto csv = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForName("text/csv"));
         QCOMPARE(csv.size(), 4);
-        const auto contact = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForName("text/vcard"));
+        const auto contact = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForFile(u"contact.vcf"_s, QMimeDatabase::MatchExtension));
         QCOMPARE(contact.size(), 4);
         const auto document = capabilities.fileActionsByMimeType(mimeDb.mimeTypeForName("application/vnd.oasis.opendocument.text"));
         QCOMPARE(document.size(), 3);
