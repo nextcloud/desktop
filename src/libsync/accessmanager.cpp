@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <QHttp1Configuration>
 #include <QLoggingCategory>
 #include <QNetworkRequest>
 #include <QNetworkReply>
@@ -25,6 +26,11 @@ using namespace Qt::StringLiterals;
 namespace OCC {
 
 Q_LOGGING_CATEGORY(lcAccessManager, "nextcloud.sync.accessmanager", QtInfoMsg)
+
+namespace {
+// Upper bound only: connections are opened on demand, the sync engine limits how many requests run in parallel.
+constexpr auto maxHttp1ConnectionsPerHost = 32;
+}
 
 AccessManager::AccessManager(QObject *parent)
     : QNetworkAccessManager(parent)
@@ -109,6 +115,10 @@ QNetworkReply *AccessManager::createRequest(QNetworkAccessManager::Operation op,
 
         newRequest.setAttribute(QNetworkRequest::Http2AllowedAttribute, http2EnabledEnv);
     }
+
+    auto http1Configuration = newRequest.http1Configuration();
+    http1Configuration.setNumberOfConnectionsPerHost(maxHttp1ConnectionsPerHost);
+    newRequest.setHttp1Configuration(http1Configuration);
 
     if (!newRequest.attribute(QNetworkRequest::RedirectPolicyAttribute).isValid()) {
         // We handle redirects ourselves in AbstractNetworkJob::slotFinished

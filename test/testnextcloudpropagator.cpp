@@ -23,6 +23,7 @@ using namespace Qt::StringLiterals;
 #ifdef HAVE_QHTTPSERVER
 #include <QHttpServer>
 #include <QTcpServer>
+#include <QTcpSocket>
 #endif
 
 using namespace OCC;
@@ -122,7 +123,63 @@ private Q_SLOTS:
         QCOMPARE(reply->readAll().size(), body.size());
     }
 
+    void testMaximumActiveTransferJob_data()
+    {
+        QTest::addColumn<int>("parallelNetworkJobs");
+        QTest::addColumn<int>("downloadLimit");
+        QTest::addColumn<int>("expected");
+
+        QTest::newRow("parallelism disabled") << 0 << 0 << 1;
+        QTest::newRow("single job") << 1 << 0 << 1;
+        QTest::newRow("server default") << 5 << 0 << 3;
+        QTest::newRow("client default") << 6 << 0 << 3;
+        QTest::newRow("raised by the server") << 32 << 0 << 16;
+        QTest::newRow("bandwidth limit") << 32 << 1000 << 1;
+    }
+
+    void testMaximumActiveTransferJob()
+    {
+        QFETCH(int, parallelNetworkJobs);
+        QFETCH(int, downloadLimit);
+        QFETCH(int, expected);
+
+        FakeFolder fakeFolder{FileInfo{}};
+        QSet<QString> bulkUploadBlackList;
+        OwncloudPropagator propagator(fakeFolder.account(), fakeFolder.localPath(), QString{}, &fakeFolder.syncJournal(), bulkUploadBlackList);
+        SyncOptions options;
+        options._parallelNetworkJobs = parallelNetworkJobs;
+        propagator.setSyncOptions(options);
+        propagator._downloadLimit = downloadLimit;
+
+        QCOMPARE(propagator.maximumActiveTransferJob(), expected);
+    }
+
 #ifdef HAVE_QHTTPSERVER
+    void testMoreThanSixParallelRequests()
+    {
+        constexpr auto requestCount = 16;
+
+        // Accepts requests without answering, so every request needs its own connection
+        QTcpServer tcpServer;
+        QVERIFY(tcpServer.listen(QHostAddress::LocalHost));
+        auto receivedRequests = 0;
+        connect(&tcpServer, &QTcpServer::newConnection, this, [&] {
+            while (const auto socket = tcpServer.nextPendingConnection()) {
+                connect(socket, &QTcpSocket::readyRead, this, [&receivedRequests, socket] {
+                    receivedRequests += socket->readAll().count("GET ");
+                });
+            }
+        });
+
+        AccessManager accessManager;
+        const QUrl url{"http://%1:%2/"_L1.arg(tcpServer.serverAddress().toString(), QString::number(tcpServer.serverPort()))};
+        for (auto i = 0; i < requestCount; ++i) {
+            accessManager.get(QNetworkRequest{url});
+        }
+
+        QTRY_COMPARE(receivedRequests, requestCount);
+    }
+
     void testGETFileJobDecompressionThreshold()
     {
         // generate 50 MiB of easily compressable data, and compress it with
