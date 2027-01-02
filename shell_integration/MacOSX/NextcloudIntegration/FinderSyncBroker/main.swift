@@ -100,6 +100,28 @@ private func verifyListenerIsReachable(serviceName: String) {
     probe.invalidate()
 }
 
+/// The app bundle this broker is embedded in, at `Contents/Library/LoginItems`.
+///
+/// Derived from our own location rather than looked up by bundle identifier, so the relaunch
+/// always targets the installation this broker belongs to.
+private func containingAppURL(expectedIdentifier: String) -> URL? {
+    let appURL = Bundle.main.bundleURL
+        .deletingLastPathComponent() // LoginItems
+        .deletingLastPathComponent() // Library
+        .deletingLastPathComponent() // Contents
+        .deletingLastPathComponent() // the app bundle
+
+    guard Bundle(url: appURL)?.bundleIdentifier == expectedIdentifier else {
+        log.error("""
+            Not inside the \(expectedIdentifier, privacy: .public) app bundle (found \(appURL.path, privacy: .public)); \
+            the app will not be relaunched after an unexpected termination
+            """)
+        return nil
+    }
+
+    return appURL
+}
+
 private func runBroker() {
     guard let identity = readBundleIdentity() else {
         // Exiting non-zero makes launchd relaunch us, which would spin. A misconfigured bundle
@@ -127,7 +149,11 @@ private func runBroker() {
         allowAppleDevelopment: allowAppleDevelopment
     )
 
-    let broker = Broker(log: log, brokerVersion: identity.version)
+    let relauncher = containingAppURL(expectedIdentifier: identity.applicationRevDomain).map {
+        AppRelauncher(appURL: $0, log: log)
+    }
+
+    let broker = Broker(log: log, brokerVersion: identity.version, relauncher: relauncher)
 
     let listener = NSXPCListener(machServiceName: identity.serviceName)
     listener.delegate = broker
