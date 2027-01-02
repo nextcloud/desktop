@@ -95,7 +95,7 @@ public:
     QString name;    // Required
     QString path;    // Required (for files only)
     QUrl link;    // Optional (files only)
-    QString server; // Optional (users only): set for users of another server
+    QString server; // Home server of a federated user. Empty for local users.
 };
 
 struct TalkNotificationData {
@@ -244,11 +244,7 @@ public:
 
     [[nodiscard]] QString compactNotificationTitle() const;
 
-    /**
-     * User ID, on the account's server, of the person the subject names: the parameter "user",
-     * else "actor" or "author", else the first user parameter in subject order.
-     * Guests and users of other servers are skipped. Empty if the subject names no such person.
-     */
+    /// Returns the user ID for the notification avatar, or an empty string if the subject names no local user.
     [[nodiscard]] QString subjectPersonUserId() const;
 
     [[nodiscard]] QString recentActivitySystemIconName() const;
