@@ -254,12 +254,6 @@ public:
     [[nodiscard]] QString recentActivitySystemIconName() const;
 
 private:
-    /**
-     * The rich subject parameter keys in the order their placeholders appear in the rich subject,
-     * followed by keys without a placeholder there, sorted.
-     */
-    [[nodiscard]] QStringList subjectRichParameterKeysInSubjectOrder() const;
-
     static QVariantMap notificationPreviewAction(const QString &label,
                                                  const QString &actionType,
                                                  const int actionIndex = -1,

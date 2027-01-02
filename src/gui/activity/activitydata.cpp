@@ -34,8 +34,7 @@ QUrl stringToUrl(const QUrl &accountUrl, const QString &link) {
 };
 
 // keep the contents inside the {braces} in sync with server's \OCP\RichObjectStrings\IValidator::PLACEHOLDER_REGEX
-const QRegularExpression subjectRichParameterRe(uR"#(({[A-Za-z][A-Za-z0-9\-_.]+}))#"_s);
-const QRegularExpression subjectRichParameterBracesRe(u"[{}]"_s);
+const QRegularExpression subjectRichParameterRe(uR"#({([A-Za-z][A-Za-z0-9\-_.]+)})#"_s);
 
 constexpr auto userRichParameterType = "user"_L1;
 
@@ -134,10 +133,8 @@ OCC::Activity Activity::fromActivityJson(const QJsonObject &json, const AccountP
 
         while (subjectRichParameterMatch.hasNext()) {
             const auto match = subjectRichParameterMatch.next();
-            auto word = match.captured(1);
-            word.remove(subjectRichParameterBracesRe);
-
-            displayString = displayString.replace(match.captured(1), activity._subjectRichParameters[word].value<Activity::RichSubjectParameter>().name);
+            const auto parameter = activity._subjectRichParameters[match.captured(1)].value<Activity::RichSubjectParameter>();
+            displayString.replace(match.captured(), parameter.name);
         }
 
         activity._subjectDisplay = displayString;
@@ -356,31 +353,10 @@ QString Activity::subjectWithoutRichParameter(const QString &parameterKey) const
     return normalizedPreviewText(displayString);
 }
 
-QStringList Activity::subjectRichParameterKeysInSubjectOrder() const
-{
-    auto keys = QStringList{};
-    auto placeholderMatch = subjectRichParameterRe.globalMatch(_subjectRich);
-    while (placeholderMatch.hasNext()) {
-        auto key = placeholderMatch.next().captured(1);
-        key.remove(subjectRichParameterBracesRe);
-        if (_subjectRichParameters.contains(key) && !keys.contains(key)) {
-            keys.append(key);
-        }
-    }
-
-    const auto allKeys = _subjectRichParameters.keys();
-    for (const auto &key : allKeys) {
-        if (!keys.contains(key)) {
-            keys.append(key);
-        }
-    }
-    return keys;
-}
-
 QString Activity::subjectPersonUserId() const
 {
-    const auto localUserId = [this](const QString &key) {
-        const auto parameter = _subjectRichParameters.value(key).value<Activity::RichSubjectParameter>();
+    const auto localUserId = [](const QVariant &value) {
+        const auto parameter = value.value<RichSubjectParameter>();
         if (parameter.type != userRichParameterType || !parameter.server.isEmpty()) {
             return QString{};
         }
@@ -388,14 +364,21 @@ QString Activity::subjectPersonUserId() const
     };
 
     for (const auto key : personRichParameterKeys) {
-        if (const auto userId = localUserId(key); !userId.isEmpty()) {
+        if (const auto userId = localUserId(_subjectRichParameters.value(key)); !userId.isEmpty()) {
             return userId;
         }
     }
 
-    const auto keys = subjectRichParameterKeysInSubjectOrder();
-    for (const auto &key : keys) {
-        if (const auto userId = localUserId(key); !userId.isEmpty()) {
+    auto matches = subjectRichParameterRe.globalMatch(_subjectRich);
+    while (matches.hasNext()) {
+        const auto key = matches.next().captured(1);
+        if (const auto userId = localUserId(_subjectRichParameters.value(key)); !userId.isEmpty()) {
+            return userId;
+        }
+    }
+
+    for (const auto &value : _subjectRichParameters) {
+        if (const auto userId = localUserId(value); !userId.isEmpty()) {
             return userId;
         }
     }
