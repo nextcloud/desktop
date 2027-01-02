@@ -15,15 +15,10 @@ namespace
 
 constexpr auto identifierSeparator = QLatin1Char('/');
 
-QString joinNonEmpty(const QStringList &parts)
+QString joinNonEmpty(QStringList parts)
 {
-    QStringList nonEmptyParts;
-    for (const auto &part : parts) {
-        if (!part.isEmpty()) {
-            nonEmptyParts.append(part);
-        }
-    }
-    return nonEmptyParts.join(identifierSeparator);
+    parts.removeAll(QString{});
+    return parts.join(identifierSeparator);
 }
 
 QString generalCategoryFor(const GuiNotificationContext &context)
@@ -70,9 +65,7 @@ Presentation presentation(const Kind kind, const GuiNotificationContext &context
 
     result.threadIdentifier = joinNonEmpty({context.accountId, context.source});
 
-    const auto requestIdentifierPrefix = requestIdentifierPrefixFor(kind);
-    result.requestIdentifier =
-        context.itemId.isEmpty() ? requestIdentifierPrefix : joinNonEmpty({requestIdentifierPrefix, result.threadIdentifier, context.itemId});
+    result.requestIdentifier = joinNonEmpty({requestIdentifierPrefixFor(kind), result.threadIdentifier, context.itemId});
 
     return result;
 }

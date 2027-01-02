@@ -61,7 +61,7 @@ private Q_SLOTS:
         QTest::newRow("general without context") << UserNotification::Kind::General << GuiNotificationContext{} << QString(UserNotification::generalCategory)
                                                  << QString() << u"NCUserNotification"_s;
         QTest::newRow("general of an account") << UserNotification::Kind::General << makeContext(accountId, {}) << QString(UserNotification::generalCategory)
-                                               << u"0"_s << u"NCUserNotification"_s;
+                                               << u"0"_s << u"NCUserNotification/0"_s;
         QTest::newRow("sync issue about an existing file")
             << UserNotification::Kind::General << makeContext(accountId, u"sync"_s, localFilePath, localFilePath)
             << QString(UserNotification::localFileCategory) << u"0/sync"_s << u"NCUserNotification/0/sync/"_s + localFilePath;
@@ -84,7 +84,8 @@ private Q_SLOTS:
         QTest::newRow("talk message") << UserNotification::Kind::TalkMessage << makeContext(accountId, u"spreed"_s, u"abc123/7"_s)
                                       << QString(UserNotification::talkMessageCategory) << u"0/spreed"_s << u"NCTalkMessageNotification/0/spreed/abc123/7"_s;
         QTest::newRow("talk message without item") << UserNotification::Kind::TalkMessage << makeContext(accountId, u"spreed"_s)
-                                                   << QString(UserNotification::talkMessageCategory) << u"0/spreed"_s << u"NCTalkMessageNotification"_s;
+                                                   << QString(UserNotification::talkMessageCategory) << u"0/spreed"_s
+                                                   << u"NCTalkMessageNotification/0/spreed"_s;
         QTest::newRow("talk message ignores link") << UserNotification::Kind::TalkMessage << makeContext(accountId, u"spreed"_s, u"abc123/7"_s, {}, serverLink)
                                                    << QString(UserNotification::talkMessageCategory) << u"0/spreed"_s
                                                    << u"NCTalkMessageNotification/0/spreed/abc123/7"_s;

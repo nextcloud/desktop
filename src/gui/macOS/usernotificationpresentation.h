@@ -55,8 +55,8 @@ struct Presentation {
  * Notifications of one account and source share a thread ("<account>/<source>").
  * A context with an item ID gets a request identifier of its own, so it stacks with
  * the other notifications of its thread; without one it replaces the previous
- * notification of the same kind. General notifications about a local file or a web
- * page get a category that offers actions on it.
+ * notification of the same kind in that thread. General notifications about a local
+ * file or a web page get a category that offers actions on it.
  */
 [[nodiscard]] Presentation presentation(Kind kind, const GuiNotificationContext &context);
 
