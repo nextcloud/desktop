@@ -14,7 +14,6 @@
 #include "ignorelisteditor.h"
 #include "liveprofile.h"
 #include "owncloudgui.h"
-#include "userstatusselectormodel.h"
 #include "search/unifiedsearchresultslistmodel.h"
 #include "settingsdialog.h"
 #include "sharing/getsharesjob.h"
@@ -23,6 +22,7 @@
 #include "sharingsource.h"
 #include "systray.h"
 #include "tray/usermodel.h"
+#include "userstatusselectormodel.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -425,7 +425,11 @@ bool captureLiveScenario(Application &application,
     } else if (scenario == QStringLiteral("user-status")) {
         using namespace Qt::StringLiterals;
         const auto users = UserModel::instance();
-        if (!waitUntil([&] { return users->isUserConnected(userIndex) && users->data(users->index(userIndex), UserModel::ServerHasUserStatusRole).toBool(); }, timeoutMs)) {
+        if (!waitUntil(
+                [&] {
+                    return users->isUserConnected(userIndex) && users->data(users->index(userIndex), UserModel::ServerHasUserStatusRole).toBool();
+                },
+                timeoutMs)) {
             *error = u"User Status is unavailable. Check the connection and user_status capability."_s;
             return false;
         }
@@ -439,8 +443,9 @@ bool captureLiveScenario(Application &application,
                 },
                 timeoutMs)) {
             const auto model = target ? target->findChild<UserStatusSelectorModel *>() : nullptr;
-            *error = !target ? u"User Status window did not open."_s
-                : model && !model->errorMessage().isEmpty() ? model->errorMessage() : u"User Status request did not finish."_s;
+            *error = !target                                ? u"User Status window did not open."_s
+                : model && !model->errorMessage().isEmpty() ? model->errorMessage()
+                                                            : u"User Status request did not finish."_s;
             return false;
         }
     } else if (scenario == QStringLiteral("assistant-chat")) {

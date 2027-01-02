@@ -61,8 +61,7 @@ std::optional<LiveProfile> liveProfileFromConfig(const QString &configPath, QStr
         }
     }
     if (accounts.size() != 1) {
-        *error = u"NextcloudDev must have exactly one configured test account for capture. Found %1 account(s) in %2 groups."_s
-                     .arg(accounts.size())
+        *error = u"NextcloudDev must have exactly one configured test account for capture. Found %1 account(s) in %2 groups."_s.arg(accounts.size())
                      .arg(groups.size());
         return std::nullopt;
     }

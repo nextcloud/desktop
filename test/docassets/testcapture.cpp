@@ -115,7 +115,10 @@ private Q_SLOTS:
         auto malformedSource = source;
         malformedSource.insert(QStringLiteral("display_name"), QStringLiteral("Other.png"));
         malformedShare.insert(QStringLiteral("sources"), QJsonArray{malformedSource});
-        QVERIFY(sharingSourceProperties(QJsonDocument(QJsonObject{{QStringLiteral("ocs"), QJsonObject{{QStringLiteral("data"), QJsonArray{malformedShare}}}}}), &error).isEmpty());
+        const auto wrongName = QJsonDocument(QJsonObject{
+            {QStringLiteral("ocs"), QJsonObject{{QStringLiteral("data"), QJsonArray{malformedShare}}}},
+        });
+        QVERIFY(sharingSourceProperties(wrongName, &error).isEmpty());
         malformedSource = source;
         malformedSource.remove(QStringLiteral("value"));
         malformedShare.insert(QStringLiteral("sources"), QJsonArray{malformedSource});

@@ -144,7 +144,7 @@ bool exportCatalogue(const QString &executable, const QString &output, const QSt
             *error += u"\nWARNING: Failed captures: "_s + failedScenarios.join(u", "_s);
             if (!failedScenarios.filter(u"sharing-"_s).isEmpty()) {
                 *error += u"\nWARNING: Check unified sharing and Nextcloud.png in the account root. "_s
-                + u"It needs an active user or group share and a public link."_s;
+                    + u"It needs an active user or group share and a public link."_s;
             }
         }
         return false;
