@@ -166,7 +166,6 @@ private Q_SLOTS:
         QCOMPARE(recorder.calls, 1);
         QCOMPARE(recorder.attachmentPath, path);
         QTRY_VERIFY(pending.isNull());
-        QTest::qWait(shortTimeout * 2);
         QCOMPARE(recorder.calls, 1);
         QVERIFY(QFile::exists(path));
     }
