@@ -158,9 +158,8 @@ private Q_SLOTS:
 
         const auto expiry = lockTime.addSecs(halfAnHourInSeconds);
 
-        QTest::newRow("expires later today") << true << qint64{halfAnHourInSeconds} << now << u"Lock expires at %1"_s.arg(shortTime(expiry));
-        QTest::newRow("expires on another day") << true << qint64{halfAnHourInSeconds} << lockTime.addSecs(-halfAnHourInSeconds).addDays(-1)
-                                                << u"Lock expires at %1"_s.arg(QLocale::c().toString(expiry, QLocale::ShortFormat));
+        QTest::newRow("remaining minutes") << true << qint64{halfAnHourInSeconds} << now << u"Expires in 22 minutes"_s;
+        QTest::newRow("partial minute") << true << qint64{halfAnHourInSeconds} << now.addSecs(1) << u"Expires in 21 minutes"_s;
         QTest::newRow("not locked") << false << qint64{halfAnHourInSeconds} << now << QString();
         QTest::newRow("never expires") << true << qint64{0} << now << QString();
         QTest::newRow("negative timeout") << true << qint64{-1} << now << QString();
@@ -179,7 +178,7 @@ private Q_SLOTS:
         info._locked = locked;
         info._lockTimeout = lockTimeout;
 
-        QCOMPARE(FileLockDescription::expiryText(info, currentTime, QLocale::c()), expected);
+        QCOMPARE(FileLockDescription::expiryText(info, currentTime), expected);
     }
 
     void testFormatTime()

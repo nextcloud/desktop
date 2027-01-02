@@ -44,11 +44,11 @@ public:
     ownerText(const SyncJournalFileLockInfo &lockInfo, const QString &currentUserId, const QDateTime &now, const QLocale &locale = {});
 
     /**
-     * Describes when the lock expires, e.g. "Lock expires at 11:12".
+     * Describes the time left before expiry, e.g. "Expires in 22 minutes".
      *
      * Returns an empty string if the file is not locked, the lock never expires or it has already expired.
      */
-    [[nodiscard]] static QString expiryText(const SyncJournalFileLockInfo &lockInfo, const QDateTime &now, const QLocale &locale = {});
+    [[nodiscard]] static QString expiryText(const SyncJournalFileLockInfo &lockInfo, const QDateTime &now);
 
     /**
      * Formats \a time as a short time if it is on the same day as \a now, otherwise as a short date and time.

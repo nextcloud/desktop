@@ -76,7 +76,7 @@ QString FileLockDescription::ownerText(const SyncJournalFileLockInfo &lockInfo, 
     return hasLockTime ? tr("Locked since %1").arg(since) : tr("Locked");
 }
 
-QString FileLockDescription::expiryText(const SyncJournalFileLockInfo &lockInfo, const QDateTime &now, const QLocale &locale)
+QString FileLockDescription::expiryText(const SyncJournalFileLockInfo &lockInfo, const QDateTime &now)
 {
     if (!lockInfo._locked || lockInfo._lockTimeout <= 0) {
         return {};
@@ -87,8 +87,10 @@ QString FileLockDescription::expiryText(const SyncJournalFileLockInfo &lockInfo,
         return {};
     }
 
-    //: %1 is the time the lock expires, e.g. "11:12" or "12/4/26 11:12 AM"
-    return tr("Lock expires at %1").arg(formatTime(expiry, now, locale));
+    constexpr auto secondsPerMinute = 60;
+    const auto minutes = static_cast<int>(now.secsTo(expiry) / secondsPerMinute);
+    //: %1 is the number of whole minutes remaining before the file lock expires.
+    return QCoreApplication::translate("OCC::SocketApi", "Expires in %1 minutes", "remaining time before lock expires", minutes).arg(minutes);
 }
 
 QString FileLockDescription::formatTime(const QDateTime &time, const QDateTime &now, const QLocale &locale)
