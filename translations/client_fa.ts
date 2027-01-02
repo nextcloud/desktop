@@ -4180,6 +4180,12 @@ For advanced users: this issue might be related to multiple sync database files 
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
+        <source>These patterns apply to “%1” and its subfolders. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; and patterns from parent folders also apply.</source>
+        <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/ignorelisteditor.cpp" line="79"/>
         <source>These patterns apply to “%1”. &lt;a href=&quot;%2&quot;&gt;Global exclusion settings&lt;/a&gt; also apply.</source>
         <extracomment>%1 is the local folder name or drive root. %2 is the internal link to the global exclusion settings.</extracomment>
         <translation>این الگوها برای «%1» اعمال می‌شوند. &lt;a href=&quot;%2&quot;&gt;تنظیمات استثنای سراسری&lt;/a&gt; نیز اعمال می‌شوند.</translation>
@@ -5005,6 +5011,28 @@ Downgrading versions is not possible immediately: changing from stable to enterp
         <translation>این نام فایل روی سرور مجاز نیست.</translation>
     </message>
     <message>
+        <location filename="../src/libsync/discovery.cpp" line="1249"/>
+        <source>The upload of %1 exceeds your remaining storage quota of %2.</source>
+        <extracomment>%1 is the upload size and %2 is the available personal storage.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1252"/>
+        <source>The upload of %1 exceeds the remaining storage quota of %2 for folder %3.</source>
+        <extracomment>%1 is the upload size, %2 is the available storage and %3 is the remote folder path.</extracomment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1354"/>
+        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
+        <translation>بارگذاری %1 از فضای باقی‌مانده %2 در فایل‌های شخصی فراتر می‌رود.</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1357"/>
+        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
+        <translation>بارگذاری %1 از فضای باقی‌مانده %2 در پوشه %3 فراتر می‌رود.</translation>
+    </message>
+    <message>
         <location filename="../src/libsync/discovery.cpp" line="2178"/>
         <source>Ignored because it is excluded in &quot;Choose what to sync&quot;</source>
         <translation>نادیده گرفته شد، زیرا در «انتخاب موارد همگام‌سازی» مستثنا شده است</translation>
@@ -5050,16 +5078,6 @@ Downgrading versions is not possible immediately: changing from stable to enterp
         <location filename="../src/libsync/discovery.cpp" line="1338"/>
         <source>Cannot sync due to invalid modification time</source>
         <translation>Cannot sync due to invalid modification time</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1354"/>
-        <source>Upload of %1 exceeds %2 of space left in personal files.</source>
-        <translation>بارگذاری %1 از فضای باقی‌مانده %2 در فایل‌های شخصی فراتر می‌رود.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1357"/>
-        <source>Upload of %1 exceeds %2 of space left in folder %3.</source>
-        <translation>بارگذاری %1 از فضای باقی‌مانده %2 در پوشه %3 فراتر می‌رود.</translation>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1373"/>
