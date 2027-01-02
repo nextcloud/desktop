@@ -202,6 +202,38 @@ private Q_SLOTS:
         QVERIFY(pathExists(destinationPath));
     }
 
+    void testRemoveWindowsShortcut_data()
+    {
+        QTest::addColumn<bool>("removeTargetFirst");
+        QTest::newRow("live-target") << false;
+        QTest::newRow("missing-target") << true;
+    }
+
+    void testRemoveWindowsShortcut()
+    {
+        QFETCH(bool, removeTargetFirst);
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        const auto targetPath = tempDir.filePath(u"target.txt"_s);
+        QFile target(targetPath);
+        QVERIFY(target.open(QIODevice::WriteOnly));
+        target.close();
+
+        const auto shortcutPath = tempDir.filePath(u"shortcut.lnk"_s);
+        QVERIFY(QFile::link(targetPath, shortcutPath));
+        if (removeTargetFirst) {
+            QVERIFY(QFile::remove(targetPath));
+        }
+
+        QVERIFY(FileSystem::fileExists(shortcutPath));
+        QVERIFY(!FileSystem::isSymLink(shortcutPath));
+        QString error;
+        QVERIFY2(FileSystem::remove(shortcutPath, &error), qPrintable(error));
+        QVERIFY(!FileSystem::fileExists(shortcutPath));
+        QCOMPARE(QFileInfo::exists(targetPath), !removeTargetFirst);
+    }
+
     void testAclWithManyDeniedAces()
     {
         // Regression from client versions < 4.0.2; see GH issue nextcloud/desktop#8860
