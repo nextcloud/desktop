@@ -306,6 +306,58 @@ private Q_SLOTS:
 #endif
     }
 
+    void unrelatedAdvancedSettingsKeepFolderLimitPreferences_data()
+    {
+        QTest::addColumn<bool>("enableNewFolderLimit");
+        QTest::addColumn<bool>("notifyExisting");
+        QTest::addColumn<bool>("changeMoveToTrash");
+
+        QTest::newRow("trash-with-limit-disabled") << false << true << true;
+        QTest::newRow("external-storage-with-notifications-disabled") << true << false << false;
+    }
+
+    void unrelatedAdvancedSettingsKeepFolderLimitPreferences()
+    {
+        using namespace Qt::StringLiterals;
+        QFETCH(bool, enableNewFolderLimit);
+        QFETCH(bool, notifyExisting);
+        QFETCH(bool, changeMoveToTrash);
+
+        const QTemporaryDir settingsDir;
+        QVERIFY(settingsDir.isValid());
+        OCC::ConfigFile::setConfDir(settingsDir.path());
+        const auto restoreConfigDir = qScopeGuard([this] {
+            OCC::ConfigFile::setConfDir(_configDir.path());
+        });
+
+        constexpr qint64 folderLimitMb = 256;
+        OCC::ConfigFile config;
+        config.setNewBigFolderSizeLimit(enableNewFolderLimit, folderLimitMb);
+        config.setNotifyExistingFoldersOverLimit(notifyExisting);
+        config.setStopSyncingExistingFoldersOverLimit(true);
+        config.setMoveToTrash(false);
+        config.setConfirmExternalStorage(false);
+
+        OCC::SettingsDialog dialog(nullptr);
+        const auto buttonName = changeMoveToTrash ? u"moveFilesToTrashCheckBox"_s : u"newExternalStorage"_s;
+        const auto button = dialog.findChild<QAbstractButton *>(buttonName);
+        QVERIFY(button);
+        QVERIFY(button->isEnabled());
+        QVERIFY(!button->isChecked());
+        const auto expectedLimit = qMakePair(enableNewFolderLimit, folderLimitMb);
+        QCOMPARE(config.newBigFolderSizeLimit(), expectedLimit);
+        QCOMPARE(config.notifyExistingFoldersOverLimit(), notifyExisting);
+        QVERIFY(config.stopSyncingExistingFoldersOverLimit());
+
+        button->click();
+
+        QCOMPARE(config.moveToTrash(), changeMoveToTrash);
+        QCOMPARE(config.confirmExternalStorage(), !changeMoveToTrash);
+        QCOMPARE(config.newBigFolderSizeLimit(), expectedLimit);
+        QCOMPARE(config.notifyExistingFoldersOverLimit(), notifyExisting);
+        QVERIFY(config.stopSyncingExistingFoldersOverLimit());
+    }
+
     void moveFilesToTrashVfsWarningVisibility()
     {
         using namespace Qt::StringLiterals;
