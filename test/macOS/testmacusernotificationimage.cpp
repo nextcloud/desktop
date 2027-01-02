@@ -203,6 +203,36 @@ private Q_SLOTS:
         QTRY_VERIFY(pending.isNull());
     }
 
+    void requestFileThumbnailWritesPreview()
+    {
+        QTemporaryDir directory;
+        const auto source = directory.filePath(u"source.png"_s);
+        QVERIFY(makeTestImage(Qt::red).save(source));
+
+        CompletionRecorder recorder;
+        const auto pending = new UserNotification::PendingAttachment(longTimeout, recorder.completion());
+        UserNotification::requestFileThumbnail(source, directory.path(), pending);
+
+        QTRY_COMPARE(recorder.calls, 1);
+        QVERIFY(recorder.attachmentPath != source);
+        const QImage thumbnail(recorder.attachmentPath, "PNG");
+        QVERIFY(!thumbnail.isNull());
+        QCOMPARE(thumbnail.pixelColor(thumbnail.rect().center()), QColor(Qt::red));
+    }
+
+    void requestFileThumbnailForMissingFile()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        CompletionRecorder recorder;
+        const auto pending = new UserNotification::PendingAttachment(longTimeout, recorder.completion());
+        UserNotification::requestFileThumbnail(directory.filePath(u"missing.png"_s), directory.path(), pending);
+
+        QTRY_COMPARE(recorder.calls, 1);
+        QVERIFY(recorder.attachmentPath.isEmpty());
+        QVERIFY(filesIn(directory.path()).isEmpty());
+    }
+
     void requestSenderAvatarWritesCircularAvatar()
     {
         _replyFactory = [](QNetworkAccessManager::Operation operation, const QNetworkRequest &request, QObject *parent) {
