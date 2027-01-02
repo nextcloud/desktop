@@ -468,8 +468,8 @@ private Q_SLOTS:
 
     void testPaginatedListingMatchesListingWithoutPages()
     {
-        QFETCH(qint64, entryCount);
-        QFETCH(int, pageCount);
+        QFETCH(const qint64, entryCount);
+        QFETCH(const int, pageCount);
 
         FakeFolder fakeFolder{remoteStateWithBigFolder(entryCount - 1), {}, {}, false};
         fakeFolder.setServerVersion(QString::fromLatin1(paginatingServerVersion));
