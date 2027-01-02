@@ -25,6 +25,23 @@ class TestSyncJournalDB : public QObject
 
     QTemporaryDir _tempDir;
 
+    void setRecord(const QByteArray &path, ItemType type, const QByteArray &etag = "etag"_ba)
+    {
+        auto record = SyncJournalFileRecord{};
+        record._modtime = QDateTime::currentSecsSinceEpoch();
+        record._path = path;
+        record._type = type;
+        record._etag = etag;
+        record._remotePerm = RemotePermissions::fromDbValue("RW");
+        QVERIFY(_db.setFileRecord(record));
+    }
+
+    QByteArray getEtag(const QByteArray &path)
+    {
+        auto record = SyncJournalFileRecord{};
+        return _db.getFileRecord(path, &record) ? record._etag : QByteArray{};
+    }
+
 public:
     TestSyncJournalDB()
         : _db((_tempDir.path() + "/sync.db"))
@@ -749,23 +766,6 @@ private Q_SLOTS:
     }
 
 private:
-    void setRecord(const QByteArray &path, ItemType type, const QByteArray &etag = "etag"_ba)
-    {
-        auto record = SyncJournalFileRecord{};
-        record._modtime = QDateTime::currentSecsSinceEpoch();
-        record._path = path;
-        record._type = type;
-        record._etag = etag;
-        record._remotePerm = RemotePermissions::fromDbValue("RW");
-        QVERIFY(_db.setFileRecord(record));
-    }
-
-    QByteArray getEtag(const QByteArray &path)
-    {
-        auto record = SyncJournalFileRecord{};
-        return _db.getFileRecord(path, &record) ? record._etag : QByteArray{};
-    }
-
     SyncJournalDb _db;
 };
 
