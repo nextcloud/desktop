@@ -125,6 +125,8 @@ Folder::Folder(const FolderDefinition &definition,
     connect(ProgressDispatcher::instance(), &ProgressDispatcher::folderConflicts,
         this, &Folder::slotFolderConflicts);
 
+    connect(_engine.data(), &SyncEngine::deferredUploadsReady, this, &Folder::scheduleThisFolderSoon);
+
     _localDiscoveryTracker.reset(new LocalDiscoveryTracker);
     connect(_engine.data(), &SyncEngine::finished,
         _localDiscoveryTracker.data(), &LocalDiscoveryTracker::slotSyncFinished);
@@ -1283,6 +1285,7 @@ SyncOptions Folder::initializeSyncOptions() const
     opt._newBigFolderSizeLimit = newFolderLimit.first ? newFolderLimit.second * 1000LL * 1000LL : -1; // convert from MB to B
     opt._confirmExternalStorage = cfgFile.confirmExternalStorage();
     opt._moveFilesToTrash = cfgFile.moveToTrash();
+    opt._deferTemporaryUploads = Utility::isWindows();
     opt._vfs = _vfs;
 
     const auto capsMaxConcurrentChunkUploads = account->capabilities().maxConcurrentChunkUploads();

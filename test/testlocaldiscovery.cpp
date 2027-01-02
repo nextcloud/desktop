@@ -29,6 +29,7 @@
 #else
 #include <QProcess>
 #include <QScopeGuard>
+#include <qt_windows.h>
 #endif
 
 using namespace OCC;
@@ -43,6 +44,34 @@ class TestLocalDiscovery : public QObject
 {
     Q_OBJECT
 
+    static void enableUploadDelay(FakeFolder &folder)
+    {
+        auto &engine = folder.syncEngine();
+        auto options = engine.syncOptions();
+        options._deferTemporaryUploads = true;
+        engine.setSyncOptions(options);
+        engine.excludedFiles().addManualExclude(u"~$*"_s);
+    }
+
+    static void insertRecentFile(FakeFolder &folder, const QString &path, int ageSeconds)
+    {
+        auto &local = folder.localModifier();
+        local.insert(path);
+        const auto timestamp = QDateTime::currentDateTimeUtc().addSecs(-ageSeconds);
+#ifdef Q_OS_WIN
+        auto file = local.find(path);
+        const auto opened = file.open(QIODevice::ReadWrite);
+        QVERIFY(opened);
+        QVERIFY(file.setFileTime(timestamp, QFileDevice::FileBirthTime));
+        file.close();
+        if (path.endsWith(u".data")) {
+            const auto nativePath = QDir::toNativeSeparators(file.fileName()).toStdWString();
+            QVERIFY(SetFileAttributesW(nativePath.c_str(), FILE_ATTRIBUTE_TEMPORARY));
+        }
+#endif
+        local.setModTime(path, timestamp);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -50,6 +79,73 @@ private Q_SLOTS:
         OCC::Logger::instance()->setLogDebug(true);
 
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void testDocumentSave()
+    {
+        auto folder = FakeFolder{FileInfo{}};
+        enableUploadDelay(folder);
+        auto &local = folder.localModifier();
+        const auto document = u"Report.xlsb"_s;
+        const auto staging = u"134BB500"_s;
+        local.insert(document, 10);
+        QVERIFY(folder.syncOnce());
+
+        local.insert(u"~$Report.xlsb"_s);
+        local.insert(staging, 100);
+        local.setModTime(staging, QDateTime::currentDateTimeUtc());
+        local.insert(u"other.txt"_s);
+        local.setModTime(u"other.txt"_s, QDateTime::currentDateTimeUtc());
+        QVERIFY(folder.syncOnce());
+        QVERIFY(!folder.currentRemoteState().find(staging));
+        QVERIFY(folder.currentRemoteState().find(u"other.txt"_s));
+
+        local.remove(document);
+        local.rename(staging, document);
+        QVERIFY(folder.syncOnce());
+        auto remote = folder.currentRemoteState();
+        QVERIFY(!remote.find(staging));
+        QVERIFY(remote.find(document));
+        QCOMPARE(remote.find(document)->size, 100);
+    }
+
+    void testDeferredUpload_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<bool>("locked");
+        QTest::newRow("extensionless") << u"A/README"_s << false;
+        QTest::newRow("stale lock") << u"A/README"_s << true;
+#ifdef Q_OS_WIN
+        QTest::newRow("temporary attribute") << u"A/working.data"_s << false;
+#endif
+    }
+
+    void testDeferredUpload()
+    {
+        QFETCH(const QString, path);
+        QFETCH(const bool, locked);
+        auto folder = FakeFolder{FileInfo::A12_B12_C12_S12()};
+        enableUploadDelay(folder);
+        auto &engine = folder.syncEngine();
+        QSignalSpy ready(&engine, &SyncEngine::deferredUploadsReady);
+        if (locked) {
+            folder.localModifier().insert(u"A/~$Report.xlsb"_s);
+        }
+        constexpr auto remainingSeconds = 4;
+        const auto delaySeconds = locked || path.endsWith(u".data") ? 30 : 15;
+        insertRecentFile(folder, path, delaySeconds - remainingSeconds);
+        QVERIFY(folder.syncOnce());
+        QVERIFY(!folder.currentRemoteState().find(path));
+
+        QVERIFY(ready.wait(std::chrono::seconds(remainingSeconds + 2)));
+        engine.setSingleItemDiscoveryOptions({u"/"_s, u"B"_s, {}});
+        engine.setLocalDiscoveryOptions(LocalDiscoveryStyle::DatabaseAndFilesystem, {});
+        QVERIFY(folder.syncOnce());
+        QCOMPARE(engine.isAnotherSyncNeeded(), ImmediateFollowUp);
+
+        engine.setLocalDiscoveryOptions(LocalDiscoveryStyle::DatabaseAndFilesystem, {});
+        QVERIFY(folder.syncOnce());
+        QVERIFY(folder.currentRemoteState().find(path));
     }
 
     void testChildExcludeListKeepsGlobalDirectoryRule()

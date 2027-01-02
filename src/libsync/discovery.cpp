@@ -28,6 +28,8 @@
 
 #include "owncloudpropagator.h"
 
+#include <optional>
+
 namespace
 {
 constexpr const char *editorNamesForDelayedUpload[] = {"PowerPDF"};
@@ -152,9 +154,7 @@ void ProcessDirectoryJob::process()
         return;
     }
 
-    for (auto &e : _localNormalQueryEntries) {
-        entries[e.name].localEntry = e;
-    }
+    addLocalEntries(entries);
     if (isVfsWithSuffix()) {
         // For vfs-suffix the local data for suffixed files should usually be associated
         // with the non-suffixed name. Unless both names exist locally or there's
@@ -1700,6 +1700,11 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         return true;
     };
     const auto isMove = moveCheck();
+    if (!isMove && noServerEntry && item->_instruction == CSYNC_INSTRUCTION_NEW && localEntry.uploadDelaySeconds > 0) {
+        _childIgnored = true;
+        Q_EMIT _discoveryData->uploadDeferred(path._target, localEntry.uploadDelaySeconds);
+        return;
+    }
     const auto isStaleVirtualDirectory = localEntry.type == ItemTypeVirtualDirectory && noServerEntry;
     const auto isE2eeMove = isMove && (base.isE2eEncrypted() || isInsideEncryptedTree());
     const auto isCfApiVfsMode = _discoveryData->_syncOptions._vfs && _discoveryData->_syncOptions._vfs->mode() == Vfs::WindowsCfApi;
@@ -2528,6 +2533,37 @@ DiscoverySingleDirectoryJob *ProcessDirectoryJob::startAsyncServerQuery()
         [this](const RemotePermissions &perms) { _rootPermissions = perms; });
     serverJob->start();
     return serverJob;
+}
+
+void ProcessDirectoryJob::addLocalEntries(std::map<QString, Entries> &entries) const
+{
+    constexpr auto newFileDelaySeconds = 15;
+    constexpr auto documentSaveDelaySeconds = 30;
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    auto hasDocumentLock = std::optional<bool>{};
+    for (const auto &file : _localNormalQueryEntries) {
+        auto &entry = entries[file.name];
+        entry.localEntry = file;
+        if (!_discoveryData->_syncOptions._deferTemporaryUploads || entry.dbEntry.isValid() || entry.serverEntry.isValid() || !file.isFile()) {
+            continue;
+        }
+        const auto created = file.creationTime <= now ? file.creationTime : 0;
+        const auto modified = file.modtime <= now ? file.modtime : 0;
+        const auto age = now - (std::max)(created, modified);
+        if (age >= documentSaveDelaySeconds || (!file.isTemporary && file.name.contains(u'.'))) {
+            continue;
+        }
+        // Document locks can be hidden or excluded, so check the unfiltered listing once.
+        if (!file.isTemporary && !hasDocumentLock) {
+            hasDocumentLock = std::ranges::any_of(_localNormalQueryEntries, [](const LocalInfo &candidate) {
+                return candidate.isFile() && !FileSystem::filePathLockFilePatternMatch(candidate.name).isEmpty();
+            });
+        }
+        const auto delay = file.isTemporary || hasDocumentLock.value_or(false) ? documentSaveDelaySeconds : newFileDelaySeconds;
+        if (age < delay) {
+            entry.localEntry.uploadDelaySeconds = delay - static_cast<int>(age);
+        }
+    }
 }
 
 void ProcessDirectoryJob::setFolderQuota(const FolderQuota &folderQuota)
