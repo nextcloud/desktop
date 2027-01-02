@@ -16,6 +16,7 @@
 #include "syncengine.h"
 #include "vfs/cfapi/cfapiwrapper.h"
 
+#include <QProcess>
 #include <QtTest>
 
 using namespace Qt::StringLiterals;
@@ -1239,6 +1240,44 @@ private Q_SLOTS:
 
         CFVERIFY_NONVIRTUAL(fakeFolder, "online/file1");
         CFVERIFY_VIRTUAL(fakeFolder, "local/file1");
+    }
+
+    void testSmallFileHydration_data()
+    {
+        QTest::addColumn<bool>("shortRead");
+        QTest::newRow("complete") << false;
+        QTest::newRow("one byte missing") << true;
+    }
+
+    void testSmallFileHydration()
+    {
+        QFETCH(bool, shortRead);
+        FakeFolder folder{FileInfo{}};
+        const auto vfs = setupVfs(folder);
+        constexpr auto placeholderSize = 2462;
+        folder.remoteModifier().insert("file", placeholderSize, 'x');
+        QVERIFY(folder.syncOnce());
+        CFVERIFY_VIRTUAL(folder, "file");
+
+        if (shortRead) {
+            folder.remoteModifier().remove("file");
+            folder.remoteModifier().insert("file", placeholderSize - 1);
+        }
+
+        // The client rejects hydration requests from its own process.
+        QSignalSpy finished(vfs.data(), &Vfs::doneHydrating);
+        QProcess reader;
+        reader.setWorkingDirectory(folder.localPath());
+        reader.start(qEnvironmentVariable("ComSpec"), {u"/d"_s, u"/c"_s, u"type"_s, u"file"_s});
+        QTRY_VERIFY(!finished.isEmpty());
+        QTRY_COMPARE(reader.state(), QProcess::NotRunning);
+        if (shortRead) {
+            QVERIFY(reader.readAllStandardOutput().isEmpty());
+            CFVERIFY_VIRTUAL(folder, "file");
+        } else {
+            QCOMPARE(reader.readAllStandardOutput(), QByteArray(placeholderSize, 'x'));
+            CFVERIFY_NONVIRTUAL(folder, "file");
+        }
     }
 
     void testOpeningOnlineFileTriggersDownload_data()
