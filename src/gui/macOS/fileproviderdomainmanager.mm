@@ -16,6 +16,9 @@
 #include <QLoggingCategory>
 #include <QUuid>
 
+#include <atomic>
+#include <memory>
+
 #include "config.h"
 #include "fileprovider.h"
 #include "fileproviderdomainmanager.h"
@@ -62,7 +65,7 @@ public:
     /**
      * @brief Synchronous and logging wrapper for `[NSFileProviderManager disconnectWithReason:]`.
      */
-    void disconnect(NSFileProviderDomain *domain, const QString &message)
+    static void disconnect(NSFileProviderDomain *domain, const QString &message)
     {
         qCInfo(lcMacFileProviderDomainManager) << "Disconnecting domain" << domain.identifier;
         NSFileProviderManager * const manager = [NSFileProviderManager managerForDomain:domain];
@@ -81,7 +84,7 @@ public:
     /**
      * @brief Synchronous and logging wrapper for `[NSFileProviderManager getDomainsWithCompletionHandler:]`.
      */
-    QList<NSFileProviderDomain *> getDomains(bool *success = nullptr)
+    static QList<NSFileProviderDomain *> getDomains(bool *success = nullptr)
     {
         qCInfo(lcMacFileProviderDomainManager) << "Getting all existing domains...";
         const auto domains = FileProviderUtils::fileProviderDomains(success);
@@ -95,9 +98,25 @@ public:
     }
 
     /**
+     * @brief Get the registered domain with the given identifier.
+     * @return The domain, or nil if it is not registered or the domains could not be listed.
+     */
+    static NSFileProviderDomain *domainWithIdentifier(const QString &identifier)
+    {
+        for (const auto &domain : getDomains()) {
+            if (identifier == QString::fromNSString(domain.identifier)) {
+                return domain;
+            }
+        }
+
+        qCWarning(lcMacFileProviderDomainManager) << "No file provider domain found with identifier" << identifier;
+        return nil;
+    }
+
+    /**
      * @brief Reconnect a specific file provider domain.
      */
-    bool reconnect(NSFileProviderDomain *domain, bool enumerate = true)
+    static bool reconnect(NSFileProviderDomain *domain, bool enumerate = true)
     {
         qCInfo(lcMacFileProviderDomainManager) << "Attempt to reconnect domain" << domain.identifier;
         NSFileProviderManager *const manager = [NSFileProviderManager managerForDomain:domain];
@@ -175,7 +194,7 @@ public:
         return QString::fromNSString(preservedDataURL.path);
     }
 
-    void signalEnumerator(NSFileProviderDomain *domain)
+    static void signalEnumerator(NSFileProviderDomain *domain)
     {
         qCInfo(lcMacFileProviderDomainManager) << "Signaling enumerator for domain" << domain.identifier;
         NSFileProviderManager * const manager = [NSFileProviderManager managerForDomain:domain];
@@ -204,6 +223,53 @@ public:
 
         const auto url = FileProviderUtils::userVisibleURLForItem(manager, NSFileProviderRootContainerItemIdentifier);
         return QString::fromNSString(url.path);
+    }
+
+    // MARK: - Requests Waiting Off the Main Thread
+
+    /**
+     * @brief Queue a request for the registered domain with the given identifier.
+     *
+     * fileproviderd can take seconds to answer, so the request waits for it off the main thread. One serial queue keeps
+     * the requests in the order they were queued. Only call this on the main thread.
+     *
+     * @param identifier Passed by value, because a block keeps only a reference to a reference parameter.
+     */
+    static void queueRequest(const QString identifier, void (^request)(NSFileProviderDomain *))
+    {
+        auto cancelled = _queuedRequestsCancelled.value(identifier);
+        if (!cancelled) {
+            cancelled = std::make_shared<std::atomic_bool>(false);
+            _queuedRequestsCancelled.insert(identifier, cancelled);
+        }
+        dispatch_async(requestQueue(), ^{
+            if (*cancelled) {
+                return;
+            }
+            if (const auto domain = domainWithIdentifier(identifier)) {
+                request(domain);
+            }
+        });
+    }
+
+    /**
+     * @brief Cancel the requests queued for the registered domain with the given identifier, then disconnect it.
+     *
+     * Queued requests that have not started yet do nothing, and the one in progress finishes first, so the disconnect is
+     * the last request the domain receives. Only call this on the main thread, which waits until the disconnect has run
+     * after every request queued before it, also for other domains, because the client may quit right after. Every
+     * request on the queue therefore needs a timeout and must never wait for the main thread.
+     */
+    static void cancelQueuedRequestsAndDisconnect(const QString &identifier, const QString &message)
+    {
+        if (const auto cancelled = _queuedRequestsCancelled.take(identifier)) {
+            *cancelled = true;
+        }
+        dispatch_sync(requestQueue(), ^{
+            if (const auto domain = domainWithIdentifier(identifier)) {
+                disconnect(domain, message);
+            }
+        });
     }
 
     // MARK: - Higher Level Domain Management
@@ -378,6 +444,15 @@ public:
     }
 
 private:
+    static dispatch_queue_t requestQueue()
+    {
+        static const auto queue = dispatch_queue_create(APPLICATION_REV_DOMAIN ".FileProviderDomainManager", DISPATCH_QUEUE_SERIAL);
+        return queue;
+    }
+
+    // By domain identifier, the flag that cancels the requests queued for the domain so far. Only used on the main thread.
+    static inline QHash<QString, std::shared_ptr<std::atomic_bool>> _queuedRequestsCancelled;
+
     QHash<QString, QString> _pendingAddIdentifiers;
 };
 
@@ -405,19 +480,7 @@ NSFileProviderDomain *FileProviderDomainManager::domainForAccount(const Account 
         return nil;
     }
 
-    const auto domains = d->getDomains();
-
-    for (NSFileProviderDomain * const domain : domains) {
-        if (identifier == QString::fromNSString(domain.identifier)) {
-            return domain;
-        }
-    }
-
-    qCWarning(lcMacFileProviderDomainManager) << "No file provider domain found for account"
-                                              << account->userIdAtHostWithPort()
-                                              << "with expected identifier"
-                                              << identifier;
-    return nil;
+    return d->domainWithIdentifier(identifier);
 }
 
 void FileProviderDomainManager::start()
@@ -720,34 +783,13 @@ void FileProviderDomainManager::disconnectFileProviderDomainForAccount(const Acc
     Q_ASSERT(accountState);
     const auto account = accountState->account();
     Q_ASSERT(account);
-    NSFileProviderDomain * const domain = domainForAccount(account.data());
+    const auto domainIdentifier = account->fileProviderDomainIdentifier();
 
-    if (!domain) {
+    if (domainIdentifier.isEmpty()) {
         return;
     }
 
-    d->disconnect(domain, reason);
-}
-
-void FileProviderDomainManager::reconnectFileProviderDomainForAccount(const AccountState * const accountState)
-{
-    if (!d) {
-        return;
-    }
-
-    Q_ASSERT(accountState);
-    const auto account = accountState->account();
-    Q_ASSERT(account);
-    if (account->fileProviderDomainNeedsReset()) {
-        return;
-    }
-    NSFileProviderDomain * const domain = domainForAccount(account.data());
-
-    if (!domain) {
-        return;
-    }
-
-    d->reconnect(domain);
+    MacImplementation::cancelQueuedRequestsAndDisconnect(domainIdentifier, reason);
 }
 
 void FileProviderDomainManager::slotAccountStateChanged(const AccountState * const accountState)
@@ -762,6 +804,12 @@ void FileProviderDomainManager::slotAccountStateChanged(const AccountState * con
     qCDebug(lcMacFileProviderDomainManager) << "Account state changed for account:"
                                             << accountState->account()->displayName()
                                             << "changing connection status of file provider domain.";
+
+    const auto account = accountState->account();
+    const auto domainIdentifier = account->fileProviderDomainIdentifier();
+    if (domainIdentifier.isEmpty()) {
+        return;
+    }
 
     switch(state) {
     case AccountState::Disconnected:
@@ -778,12 +826,15 @@ void FileProviderDomainManager::slotAccountStateChanged(const AccountState * con
     {
         // Disconnect File Provider domain while unauthenticated
         const auto trReason = tr("This account is not authenticated. Please check your account state in the %1 application.").arg(APPLICATION_NAME);
-        disconnectFileProviderDomainForAccount(accountState, trReason);
+        MacImplementation::queueRequest(domainIdentifier, ^(NSFileProviderDomain *domain) { MacImplementation::disconnect(domain, trReason); });
         break;
     }
     case AccountState::Connected:
         // Provide credentials
-        reconnectFileProviderDomainForAccount(accountState);
+        if (account->fileProviderDomainNeedsReset()) {
+            break;
+        }
+        MacImplementation::queueRequest(domainIdentifier, ^(NSFileProviderDomain *domain) { MacImplementation::reconnect(domain); });
         break;
     }
 }
