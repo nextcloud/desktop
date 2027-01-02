@@ -173,6 +173,30 @@ private Q_SLOTS:
         QCOMPARE(isAcceptedInstaller(InstallerSignature{status, signerName}, expectedSigner), accepted);
     }
 
+#ifdef Q_OS_WIN
+    void testUnsignedWindowsInstaller()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto installer = directory.filePath(installerFileName);
+        QVERIFY(writeFile(installer, "unsigned"_ba));
+        QVERIFY(readInstallerSignature(installer).status != InstallerSignature::Status::Trusted);
+    }
+
+    void testSignedWindowsInstaller()
+    {
+        const auto installer = qEnvironmentVariable("NEXTCLOUD_TEST_SIGNED_MSI");
+        if (installer.isEmpty()) {
+            QSKIP("Set NEXTCLOUD_TEST_SIGNED_MSI to a signed Nextcloud release installer.");
+        }
+
+        const auto signature = readInstallerSignature(installer);
+        QCOMPARE(signature.status, InstallerSignature::Status::Trusted);
+        QCOMPARE(signature.signerName, u"Nextcloud GmbH"_s);
+        QVERIFY(isAcceptedInstaller(signature, QString::fromUtf8(APPLICATION_WINDOWS_UPDATE_SIGNER)));
+    }
+#endif
+
     void testInstallerVerification_data()
     {
         QTest::addColumn<InstallerSignature::Status>("status");
