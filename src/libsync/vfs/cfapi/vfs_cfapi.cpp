@@ -546,7 +546,7 @@ void VfsCfApi::onHydrationJobFinished(HydrationJob *job)
     }
 }
 
-int VfsCfApi::finalizeHydrationJob(const QString &requestId)
+int VfsCfApi::finalizeHydrationJob(const QString &requestId, bool transferComplete)
 {
     qCDebug(lcCfApi) << "Finalize hydration job" << requestId;
     // Find matching hydration job for request id
@@ -554,7 +554,9 @@ int VfsCfApi::finalizeHydrationJob(const QString &requestId)
 
     // If found, finalize it
     if (hydrationJob) {
-        hydrationJob->finalize(this);
+        if (transferComplete || hydrationJob->status() != HydrationJob::Success) {
+            hydrationJob->finalize(this);
+        }
         d->hydrationJobs.removeAll(hydrationJob);
         hydrationJob->deleteLater();
         if (d->hydrationJobs.isEmpty()) {

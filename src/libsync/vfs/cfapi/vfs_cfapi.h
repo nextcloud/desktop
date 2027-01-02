@@ -57,7 +57,7 @@ public:
 
     void cancelHydration(const QString &requestId, const QString &path);
 
-    int finalizeHydrationJob(const QString &requestId);
+    int finalizeHydrationJob(const QString &requestId, bool transferComplete);
 
     int finalizeNewPlaceholders(const QList<OCC::PlaceholderCreateInfo> &newEntries,
                                 const QString &pathString);

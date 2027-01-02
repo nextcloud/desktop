@@ -394,8 +394,8 @@ void CALLBACK cfApiFetchDataCallback(const CF_CALLBACK_INFO *callbackInfo, const
     int hydrationJobResult = OCC::HydrationJob::Status::Error;
     const auto invokeFinalizeResult = QMetaObject::invokeMethod(
         vfs,
-        [&hydrationJobResult, vfs, requestId] {
-            return vfs->finalizeHydrationJob(requestId);
+        [vfs, requestId, transferComplete = chunker.isComplete()] {
+            return vfs->finalizeHydrationJob(requestId, transferComplete);
         },
         Qt::BlockingQueuedConnection,
         &hydrationJobResult);
