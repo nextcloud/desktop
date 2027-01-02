@@ -494,6 +494,15 @@ private Q_SLOTS:
         QCOMPARE(anonymizer.anonymizeText(u"icon@2x.png"_s), u"icon@2x.png"_s);
     }
 
+    void testEmailAtSeededServer()
+    {
+        Anonymizer anonymizer;
+        anonymizer.seedServer(u"https://corp.example.org"_s);
+        const auto result = anonymizer.anonymizeText(u"bob@corp.example.org https://corp.example.org"_s);
+        QCOMPARE(result, u"email1@example.invalid https://server1.example"_s);
+        QCOMPARE(anonymizer.anonymizeText(result), result);
+    }
+
     void testSeededUserAddressIsNotReplacedTwice()
     {
         Anonymizer anonymizer;
