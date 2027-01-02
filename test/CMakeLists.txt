@@ -105,6 +105,7 @@ nextcloud_add_test(FolderWatcherChangeDetection)
 
 nextcloud_add_test(InvalidFilenameDialog)
 nextcloud_add_test(Capabilities)
+nextcloud_add_test(CapabilitiesRevalidation)
 nextcloud_add_test(UnifiedSharing)
 target_link_libraries(UnifiedSharingTest PRIVATE nextcloudGuiSharing)
 nextcloud_add_test(PermissionModel)
