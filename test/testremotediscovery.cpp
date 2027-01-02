@@ -668,6 +668,10 @@ private Q_SLOTS:
         fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
             if (isBigFolderPropfind(request)) {
                 requests.append(request);
+                if (!serverCacheAvailable && request.hasRawHeader("X-NC-Paginate-Token")) {
+                    fakeFolder.remoteModifier().remove(bigFolderFile(0));
+                    fakeFolder.remoteModifier().insert(u"big/replacement"_s);
+                }
             }
             return nullptr;
         });
@@ -686,6 +690,10 @@ private Q_SLOTS:
 
         QCOMPARE(requests.size(), expectedRequestCount);
         QCOMPARE(requests.first().hasRawHeader("X-NC-Paginate"), paginationRequested);
+        if (!serverCacheAvailable) {
+            QVERIFY(!fakeFolder.currentLocalState().find(bigFolderFile(0)));
+            QVERIFY(fakeFolder.currentLocalState().find(u"big/replacement"_s));
+        }
         QCOMPARE(completeSpy.findItem(bigFolderFile(10))->_instruction, CSYNC_INSTRUCTION_SYNC);
         QCOMPARE(completeSpy.findItem(u"big/file1200-new"_s)->_instruction, CSYNC_INSTRUCTION_NEW);
         QCOMPARE(completeSpy.findItem(bigFolderFile(1500))->_instruction, CSYNC_INSTRUCTION_SYNC);
